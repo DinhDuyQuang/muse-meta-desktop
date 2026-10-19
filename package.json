@@ -1,0 +1,38 @@
+{
+  "name": "muse-desktop",
+  "productName": "Muse Desktop",
+  "version": "0.2.0",
+  "description": "Desktop UI for Muse Code CLI. The CLI (muse serve) stays the execution engine; this app only adds a graphical layer.",
+  "author": "quangdd",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "dist/main/index.js",
+  "scripts": {
+    "gen:msp": "node scripts/gen-msp-types.mjs",
+    "gen:icon": "node scripts/make-icon.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "build:main": "node scripts/build-main.mjs",
+    "build:renderer": "vite build",
+    "build": "npm run typecheck && npm run build:main && npm run build:renderer",
+    "start": "npm run build && electron .",
+    "smoke": "node scripts/smoke-msp.mjs",
+    "dist": "npm run build && npm run gen:icon && electron-builder --win nsis --x64",
+    "dist:dir": "npm run build && npm run gen:icon && electron-builder --win dir --x64"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
+    "@types/node": "22.20.5",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.2",
+    "electron": "44.9.0",
+    "electron-builder": "26.15.3",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3",
+    "vite": "8.3.4"
+  }
+}

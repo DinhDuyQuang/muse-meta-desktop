@@ -1,0 +1,289 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { act } from '../api';
+import { CLI_SUBCOMMANDS, SLASH_COMMANDS, type CommandInfo } from '../commands';
+import { renameSession, setState, toast, useStore, errorText } from '../store';
+import { Markdown } from './Markdown';
+import { Settings } from './Settings';
+import { IconX } from './Icons';
+
+export function Modal({ title, children, onClose, wide, footer }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean; footer?: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    document.addEventListener('keydown', onKey);
+    ref.current?.focus();
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
+        <div className="modal-head">
+          <h2>{title}</h2>
+          <button className="icon-btn" aria-label="Đóng" onClick={onClose}>
+            <IconX />
+          </button>
+        </div>
+        <div className="modal-body">{children}</div>
+        {footer && <div className="modal-foot">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+const close = () => setState({ modal: null });
+
+function Confirm() {
+  const m = useStore((s) => s.modal);
+  const [busy, setBusy] = useState(false);
+  if (!m || m.kind !== 'confirm') return null;
+  return (
+    <Modal
+      title={m.title}
+      onClose={close}
+      footer={
+        <>
+          <button className="btn" onClick={close} disabled={busy}>
+            Huỷ
+          </button>
+          <button
+            className={`btn ${m.danger ? 'danger' : 'primary'}`}
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                close();
+                await m.onConfirm();
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {m.confirmLabel}
+          </button>
+        </>
+      }
+    >
+      <p>{m.body}</p>
+      {m.detail && m.detail.length > 0 && (
+        <ul className="detail-list">
+          {m.detail.map((d, i) => (
+            <li key={i}>
+              <code>{d}</code>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Modal>
+  );
+}
+
+function Rename() {
+  const m = useStore((s) => s.modal);
+  const [name, setName] = useState(m && m.kind === 'rename' ? m.current : '');
+  if (!m || m.kind !== 'rename') return null;
+  const submit = async () => {
+    if (!name.trim()) return;
+    if (await renameSession(m.sessionId, name.trim())) close();
+  };
+  return (
+    <Modal
+      title="Đổi tên session"
+      onClose={close}
+      footer={
+        <>
+          <button className="btn" onClick={close}>
+            Huỷ
+          </button>
+          <button className="btn primary" onClick={() => void submit()} disabled={!name.trim()}>
+            Lưu tên
+          </button>
+        </>
+      }
+    >
+      <p className="small muted">Ghi tên vào log session thông qua Muse CLI (session/rename), giống /rename trong TUI.</p>
+      <input className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void submit()} />
+    </Modal>
+  );
+}
+
+function Recap() {
+  const m = useStore((s) => s.modal);
+  const recaps = useStore((s) => s.recaps);
+  if (!m || m.kind !== 'recap') return null;
+  const r = recaps[m.commandId];
+  return (
+    <Modal
+      title={r?.title || 'Recap'}
+      onClose={close}
+      footer={
+        !r ? (
+          <button
+            className="btn"
+            onClick={async () => {
+              await act('recap/cancel', { commandId: m.commandId, sessionId: m.sessionId });
+              close();
+            }}
+          >
+            Huỷ recap
+          </button>
+        ) : undefined
+      }
+    >
+      {!r && <p className="muted">Đang tạo recap…</p>}
+      {r?.outcome === 'completed' && r.text && <Markdown text={r.text} />}
+      {r && r.outcome !== 'completed' && <p className="error-text">Recap không hoàn tất: {r.outcome}{r.reason ? ` (${r.reason})` : ''}</p>}
+    </Modal>
+  );
+}
+
+function Feedback() {
+  const m = useStore((s) => s.modal);
+  const activeId = useStore((s) => s.activeId);
+  const caps = useStore((s) => (s.host.status === 'ready' ? s.host.init.grantedCapabilities : []));
+  const [cls, setCls] = useState<'bug' | 'badResult' | 'goodResult' | 'other'>(m && m.kind === 'feedback' ? m.classification || 'other' : 'other');
+  const [note, setNote] = useState('');
+  const [withFiles, setWithFiles] = useState(false);
+  const [attach, setAttach] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!m || m.kind !== 'feedback') return null;
+  const canAttach = (cls === 'bug' || cls === 'badResult') && !!activeId && withFiles;
+  const submit = async () => {
+    setBusy(true);
+    const r = await act<{ outcome: string; bundlePath: string; cause?: string }>('feedback/submit', {
+      classification: cls,
+      note,
+      withFiles,
+      ...(activeId ? { sessionId: activeId } : {}),
+      ...(canAttach && attach ? { attachSessionRecord: true } : {}),
+    });
+    setBusy(false);
+    if (!r.ok) return toast(errorText(r.error), 'error');
+    toast(`Phản hồi: ${r.result.outcome}${r.result.cause ? ' — ' + r.result.cause : ''}`, r.result.outcome === 'uploaded' || r.result.outcome === 'recorded' ? 'ok' : 'info');
+    close();
+  };
+  return (
+    <Modal
+      title="Gửi phản hồi cho đội Muse"
+      onClose={close}
+      footer={
+        <>
+          <button className="btn" onClick={close}>
+            Huỷ
+          </button>
+          <button className="btn primary" disabled={busy || !note.trim() || !caps.includes('feedback')} onClick={() => void submit()}>
+            Gửi
+          </button>
+        </>
+      }
+    >
+      {!caps.includes('feedback') && <p className="error-text small">Muse CLI không cấp quyền feedback cho kết nối này.</p>}
+      <p className="small muted">Gửi qua Muse CLI (feedback/submit), dùng cùng cơ chế đồng ý và ẩn dữ liệu như /feedback trong TUI. Không dùng model.</p>
+      <label className="field">
+        <span>Loại</span>
+        <select className="input" value={cls} onChange={(e) => setCls(e.target.value as typeof cls)}>
+          <option value="bug">Lỗi</option>
+          <option value="badResult">Kết quả chưa tốt</option>
+          <option value="goodResult">Kết quả tốt</option>
+          <option value="other">Khác</option>
+        </select>
+      </label>
+      <label className="field">
+        <span>Nội dung</span>
+        <textarea className="input" rows={5} value={note} onChange={(e) => setNote(e.target.value)} />
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={withFiles} onChange={(e) => setWithFiles(e.target.checked)} /> Đồng ý đính kèm file chẩn đoán
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={attach} disabled={!canAttach} onChange={(e) => setAttach(e.target.checked)} /> Đính kèm bản ghi session hiện tại (chỉ cho Lỗi / Kết quả chưa tốt)
+      </label>
+    </Modal>
+  );
+}
+
+const COVERAGE_LABEL: Record<string, string> = { ui: 'Trên Desktop', prompt: 'Gửi như prompt', terminal: 'Qua terminal', na: 'Riêng TUI' };
+
+function CommandTable({ rows }: { rows: CommandInfo[] }) {
+  return (
+    <table className="table">
+      <thead>
+        <tr>
+          <th>Lệnh</th>
+          <th>Chức năng</th>
+          <th>Trên Desktop</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((c) => (
+          <tr key={c.name}>
+            <td>
+              <code>{c.name.startsWith('muse') ? c.name : '/' + c.name}</code>
+              {c.aliases && <div className="small muted">{c.aliases.map((a) => '/' + a).join(' ')}</div>}
+            </td>
+            <td>
+              {c.desc}
+              {c.usesModel && <span className="pill">dùng model</span>}
+            </td>
+            <td>
+              <span className={`pill cov-${c.coverage}`}>{COVERAGE_LABEL[c.coverage]}</span> <span className="small">{c.where}</span>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Help() {
+  const m = useStore((s) => s.modal);
+  if (!m || m.kind !== 'help') return null;
+  return (
+    <Modal title="Trợ giúp" onClose={close} wide>
+      <h3>Phím tắt</h3>
+      <ul className="plain small">
+        <li>
+          <kbd>Enter</kbd> gửi · <kbd>Shift</kbd>+<kbd>Enter</kbd> xuống dòng · <kbd>Esc</kbd> dừng lượt đang chạy
+        </li>
+        <li>
+          <kbd>Ctrl</kbd>+<kbd>T</kbd> tab mới · <kbd>Ctrl</kbd>+<kbd>W</kbd> đóng tab · <kbd>Ctrl</kbd>+<kbd>Tab</kbd> chuyển tab · <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>9</kbd> tới tab · chuột giữa đóng tab · chuột phải trên tab để có thêm lựa chọn
+        </li>
+        <li>
+          Chọn session trong sidebar rồi bấm <kbd>Delete</kbd> để xoá (vào Thùng rác) · menu <kbd>⋯</kbd> của dự án ▸ "Chọn nhiều để xoá"
+        </li>
+        <li>
+          <kbd>/</kbd> gợi ý lệnh và skills (<kbd>↑</kbd>/<kbd>↓</kbd>, <kbd>Tab</kbd>) · <kbd>!lệnh</kbd> chạy shell trong workspace
+        </li>
+      </ul>
+      <h3>Lệnh trong TUI và vị trí trên Desktop</h3>
+      <CommandTable rows={SLASH_COMMANDS} />
+      <h3>Lệnh CLI</h3>
+      <CommandTable rows={CLI_SUBCOMMANDS} />
+      <p className="small muted">Bạn luôn có thể chạy muse trực tiếp trong CMD/PowerShell. Desktop dùng chung cấu hình và session với CLI.</p>
+      <button className="btn" onClick={() => setState({ modal: { kind: 'feedback' } })}>
+        Gửi phản hồi…
+      </button>
+    </Modal>
+  );
+}
+
+export function Modals() {
+  const kind = useStore((s) => s.modal?.kind);
+  if (!kind) return null;
+  // Exactly one dialog mounted at a time, so each starts from fresh state.
+  switch (kind) {
+    case 'settings':
+      return <Settings />;
+    case 'confirm':
+      return <Confirm />;
+    case 'rename':
+      return <Rename />;
+    case 'recap':
+      return <Recap />;
+    case 'feedback':
+      return <Feedback />;
+    case 'help':
+      return <Help />;
+    default:
+      return null;
+  }
+}

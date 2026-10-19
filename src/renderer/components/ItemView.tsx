@@ -1,0 +1,226 @@
+import { useState } from 'react';
+import type { Item } from '../../shared/msp/msp';
+import { muse, read } from '../api';
+import { duration, prettyJson } from '../format';
+import { errorText, toast } from '../store';
+import { Markdown } from './Markdown';
+import { IconChevron, IconCopy } from './Icons';
+
+const STATUS_LABEL: Record<string, string> = {
+  inProgress: 'đang chạy',
+  completed: 'xong',
+  failed: 'lỗi',
+  cancelled: 'đã huỷ',
+  rejected: 'bị từ chối',
+  timedOut: 'hết giờ',
+};
+
+function StatusPill({ status }: { status: string }) {
+  return <span className={`pill ${status}`}>{STATUS_LABEL[status] || status}</span>;
+}
+
+function Collapsible({ head, children, defaultOpen = false, className = '' }: { head: React.ReactNode; children: React.ReactNode; defaultOpen?: boolean; className?: string }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className={`collapsible ${open ? 'open' : ''} ${className}`}>
+      <button className="collapsible-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <IconChevron size={14} className="chev" />
+        {head}
+      </button>
+      {open && <div className="collapsible-body">{children}</div>}
+    </div>
+  );
+}
+
+function FullOutput({ item, sessionId }: { item: Item; sessionId: string }) {
+  const [text, setText] = useState<string | null>(null);
+  const ref = item.outputRef;
+  if (!ref || ref.availability !== 'available') return null;
+  if (text !== null) return <pre className="output">{text}</pre>;
+  return (
+    <button
+      className="btn tiny ghost"
+      onClick={async () => {
+        const r = await read<{ content: string; encoding: string; eof: boolean }>('item/readOutput', { sessionId, itemId: item.itemId, outputRef: ref.id, lengthBytes: 512 * 1024 });
+        if (!r.ok) return toast(errorText(r.error), 'error');
+        setText(r.result.encoding === 'utf8' ? r.result.content + (r.result.eof ? '' : '\n… (còn nữa)') : '[dữ liệu nhị phân]');
+      }}
+    >
+      Xem toàn bộ output ({Math.round(ref.byteLen / 1024)} KB)
+    </button>
+  );
+}
+
+function toolTitle(item: Item): string {
+  const l = item.displayLabel;
+  if (l) return item.status === 'inProgress' ? l.active : item.status === 'completed' ? l.done : l.neutral;
+  return item.tool || 'tool';
+}
+
+function toolArgSummary(item: Item): string {
+  if (!item.args) return '';
+  try {
+    const a = JSON.parse(item.args);
+    const v = a.command ?? a.path ?? a.file_path ?? a.query ?? a.url ?? a.pattern;
+    if (typeof v === 'string') return v.replace(/\s+/g, ' ').slice(0, 140);
+  } catch {
+    /* model may emit almost-JSON */
+  }
+  return '';
+}
+
+export function ItemView({ item, sessionId }: { item: Item; sessionId: string }) {
+  switch (item.kind) {
+    case 'userMessage':
+      // Rendered by Transcript (needs turn context for rewind).
+      return null;
+    case 'agentMessage':
+      return (
+        <div className={`msg agent ${item.messagePhase === 'commentary' ? 'commentary' : ''}`}>
+          <Markdown text={item.text || ''} />
+          {item.status === 'inProgress' && <span className="cursor-blink" aria-hidden="true" />}
+          {item.cutOff && <div className="warn small">Phản hồi bị ngắt giữa chừng.</div>}
+          {item.status !== 'inProgress' && item.text && (
+            <div className="msg-actions">
+              <button className="icon-btn tiny" title="Copy" onClick={() => void muse.shell.copy(item.text || '')}>
+                <IconCopy size={13} />
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    case 'reasoning': {
+      const summary = (item.summary || []).filter(Boolean).join('\n\n') || item.text || '';
+      if (!summary) return item.status === 'inProgress' ? <div className="thinking">Đang suy luận…</div> : null;
+      return (
+        <Collapsible className="reasoning" head={<span className="muted">{item.status === 'inProgress' ? 'Đang suy luận…' : 'Suy luận'}</span>}>
+          <Markdown text={summary} />
+        </Collapsible>
+      );
+    }
+    case 'toolCall': {
+      const summary = toolArgSummary(item);
+      return (
+        <Collapsible
+          className={`tool ${item.status}`}
+          head={
+            <>
+              <span className="tool-name">{toolTitle(item)}</span>
+              {summary && <span className="tool-arg ellipsis">{summary}</span>}
+              {item.patchSummary && (
+                <span className="diffstat">
+                  <span className="add">+{item.patchSummary.added}</span> <span className="del">-{item.patchSummary.removed}</span>
+                </span>
+              )}
+              {item.background && <span className="pill">nền</span>}
+              <StatusPill status={item.status} />
+            </>
+          }
+        >
+          {item.statusLine && <div className="small muted">{item.statusLine}</div>}
+          {item.args && (
+            <>
+              <div className="label">Tham số</div>
+              <pre className="output">{prettyJson(item.args)}</pre>
+            </>
+          )}
+          {item.visibleOutput && (
+            <>
+              <div className="label">Kết quả</div>
+              <pre className="output">{item.visibleOutput}</pre>
+            </>
+          )}
+          {item.truncated && <FullOutput item={item} sessionId={sessionId} />}
+          {item.failureReason && <div className="error-text small">{item.failureReason}</div>}
+        </Collapsible>
+      );
+    }
+    case 'userShell':
+      return (
+        <Collapsible
+          defaultOpen
+          className={`tool shell ${item.status}`}
+          head={
+            <>
+              <span className="tool-name">$ {item.commandText}</span>
+              {typeof item.exitCode === 'number' && <span className="pill">exit {item.exitCode}</span>}
+              <StatusPill status={item.status} />
+            </>
+          }
+        >
+          {item.visibleOutput && <pre className="output">{item.visibleOutput}</pre>}
+          {item.truncated && <FullOutput item={item} sessionId={sessionId} />}
+        </Collapsible>
+      );
+    case 'subagent':
+      return (
+        <div className={`card subagent ${item.status}`}>
+          <div className="card-head">
+            <strong>Subagent{item.role ? ` · ${item.role}` : ''}</strong>
+            <StatusPill status={item.status} />
+            {item.durationMs ? <span className="muted small">{duration(item.durationMs)}</span> : null}
+          </div>
+          {item.objective && <div className="small">{item.objective}</div>}
+          {item.result?.summary && (
+            <Collapsible head={<span className="muted small">Kết quả</span>}>
+              <Markdown text={item.result.text || item.result.summary} />
+            </Collapsible>
+          )}
+          {item.failureReason && <div className="error-text small">{item.failureReason}</div>}
+        </div>
+      );
+    case 'workflow':
+      return (
+        <div className={`card workflow ${item.status}`}>
+          <div className="card-head">
+            <strong>Workflow{item.entryId ? ` · ${item.entryId}` : ''}</strong>
+            {item.paused && <span className="pill">tạm dừng</span>}
+            <StatusPill status={item.status} />
+          </div>
+          {item.children && item.children.length > 0 && (
+            <ul className="small plain">
+              {item.children.map((c: any) => (
+                <li key={`${c.childId}-${c.attempt}`}>
+                  <StatusPill status={c.status} /> {c.label || c.childId}
+                </li>
+              ))}
+            </ul>
+          )}
+          {item.finalSummary && <Markdown text={item.finalSummary} />}
+          {item.message && <div className="small muted">{item.message}</div>}
+        </div>
+      );
+    case 'compaction':
+      return (
+        <div className="divider">
+          <span>
+            Nén ngữ cảnh{item.outcome ? `: ${item.outcome}` : item.status === 'inProgress' ? '…' : ''}
+            {item.tokensBefore && item.tokensAfter ? ` (${item.tokensBefore.toLocaleString()} → ${item.tokensAfter.toLocaleString()} tokens)` : ''}
+          </span>
+        </div>
+      );
+    case 'sideChat':
+      return <div className="internal small">Side chat đã mở{item.sideSessionId ? ` (${item.sideSessionId.slice(0, 8)})` : ''}</div>;
+    case 'webSearch':
+      return <div className="internal small">🔎 {item.fallbackText || 'Tìm kiếm web'} · {STATUS_LABEL[item.status] || item.status}</div>;
+    case 'reminderChild':
+    case 'hookRun':
+    case 'monitorFeed':
+      return (
+        <div className={`internal small ${item.status === 'failed' ? 'failed' : ''}`} title={item.failureReason || ''}>
+          {item.kind === 'hookRun' ? `Hook ${item.event || ''} ${item.label || ''}` : item.kind === 'reminderChild' ? `Reminder: ${item.reminderAgentId || ''}` : item.monitorDescription || item.fallbackText}
+          {' · '}
+          {STATUS_LABEL[item.status] || item.status}
+        </div>
+      );
+    default:
+      // Unknown kinds: MSP requires generic rendering (kind + status + fallbackText).
+      return (
+        <div className="internal small">
+          [{item.kind}] {item.fallbackText || ''} · {STATUS_LABEL[item.status] || item.status}
+        </div>
+      );
+  }
+}
+
+export const INTERNAL_KINDS = new Set(['reminderChild', 'hookRun', 'monitorFeed']);

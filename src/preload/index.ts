@@ -1,0 +1,57 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import type { MuseApi } from '../shared/ipc';
+
+function on(channel: string, cb: (...args: any[]) => void): () => void {
+  const listener = (_e: IpcRendererEvent, ...args: any[]) => cb(...args);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
+const api: MuseApi = {
+  host: {
+    state: () => ipcRenderer.invoke('host:state'),
+    start: () => ipcRenderer.invoke('host:start'),
+    restart: () => ipcRenderer.invoke('host:restart'),
+    stop: () => ipcRenderer.invoke('host:stop'),
+    stderr: () => ipcRenderer.invoke('host:stderr'),
+    onState: (cb) => on('host:state', cb),
+  },
+  msp: {
+    call: (method, params, opts) => ipcRenderer.invoke('msp:call', method, params, opts ?? {}),
+    onNotification: (cb) => on('msp:notification', cb),
+    onServerRequest: (cb) => on('msp:serverRequest', cb),
+    activity: () => ipcRenderer.invoke('msp:activity'),
+  },
+  sessions: {
+    trash: (req) => ipcRenderer.invoke('sessions:trash', req),
+  },
+  cli: {
+    locate: () => ipcRenderer.invoke('cli:locate'),
+    files: () => ipcRenderer.invoke('cli:files'),
+    openTerminal: (req) => ipcRenderer.invoke('cli:openTerminal', req),
+    exportSession: (req) => ipcRenderer.invoke('cli:export', req),
+    installCommand: () => ipcRenderer.invoke('cli:installCommand'),
+  },
+  prefs: {
+    get: () => ipcRenderer.invoke('prefs:get'),
+    set: async (patch) => (await ipcRenderer.invoke('prefs:set', patch)).next,
+  },
+  dialog: {
+    pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+    pickImage: () => ipcRenderer.invoke('dialog:pickImage'),
+  },
+  shell: {
+    openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+    showItemInFolder: (p) => ipcRenderer.invoke('shell:showItemInFolder', p),
+    copy: (t) => ipcRenderer.invoke('shell:copy', t),
+  },
+  fs: {
+    isDirectory: (p) => ipcRenderer.invoke('fs:isDirectory', p),
+    gitBranch: (p) => ipcRenderer.invoke('fs:gitBranch', p),
+  },
+  app: {
+    version: () => ipcRenderer.invoke('app:version'),
+  },
+};
+
+contextBridge.exposeInMainWorld('muse', api);

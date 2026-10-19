@@ -1,0 +1,222 @@
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell, Menu } from 'electron';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { extname, join } from 'node:path';
+import type { DesktopPrefs, ExportRequest, TerminalRequest, TrashRequest } from '../shared/ipc';
+import { trashSession } from './session-trash';
+import { locateCli, OFFICIAL_INSTALL_COMMAND } from './cli-locator';
+import { readCliFiles } from './cli-files';
+import { exportSession, gitBranch, openTerminal } from './cli-commands';
+import { HostManager } from './host-manager';
+import { getPrefs, setPrefs } from './prefs';
+
+const host = new HostManager();
+let win: BrowserWindow | null = null;
+
+const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
+function send(channel: string, ...args: unknown[]): void {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
+}
+
+host.on('state', (s) => send('host:state', s));
+host.on('notification', (m, p) => {
+  // Keep a display cache of the last usage observation (desktop prefs only).
+  if (m === 'usage/changed') setPrefs({ lastUsage: p });
+  send('msp:notification', m, p);
+});
+host.on('serverRequest', (m, p) => send('msp:serverRequest', m, p));
+
+function createWindow(): void {
+  nativeTheme.themeSource = 'dark';
+  win = new BrowserWindow({
+    width: 1360,
+    height: 880,
+    minWidth: 920,
+    minHeight: 600,
+    title: 'Muse Desktop',
+    backgroundColor: '#1e1e2e',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+    },
+  });
+  Menu.setApplicationMenu(null);
+
+  // Never navigate the app window; open http(s) links in the system browser.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith('file://') && !url.startsWith('http://localhost:5183')) {
+      e.preventDefault();
+      if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    }
+  });
+  win.webContents.on('before-input-event', (_e, input) => {
+    if (input.type === 'keyDown' && input.key === 'F12' && !app.isPackaged) win?.webContents.toggleDevTools();
+  });
+
+  const devUrl = process.env.MUSE_DESKTOP_DEV_URL;
+  if (devUrl) void win.loadURL(devUrl);
+  else void win.loadFile(join(__dirname, '../renderer/index.html'));
+
+  // Verification hook: MUSE_DESKTOP_SCREENSHOT=<png> captures the window and quits.
+  // With MUSE_DESKTOP_SCREENSHOT_SERIES=ms1,ms2,… it captures <png>-1.png, -2.png … instead.
+  const shot = process.env.MUSE_DESKTOP_SCREENSHOT;
+  const series = (process.env.MUSE_DESKTOP_SCREENSHOT_SERIES || '').split(',').map(Number).filter((n) => n > 0);
+  if (shot && series.length) {
+    win.webContents.once('did-finish-load', () => {
+      const js = process.env.MUSE_DESKTOP_SCREENSHOT_JS;
+      if (js) setTimeout(() => void win?.webContents.executeJavaScript(js).catch(() => undefined), 5000);
+      series.forEach((ms, i) =>
+        setTimeout(async () => {
+          try {
+            const img = await win!.webContents.capturePage();
+            writeFileSync(shot.replace(/\.png$/i, '') + `-${i + 1}.png`, img.toPNG());
+          } finally {
+            if (i === series.length - 1) app.quit();
+          }
+        }, ms),
+      );
+    });
+  } else if (shot) {
+    const delay = Number(process.env.MUSE_DESKTOP_SCREENSHOT_DELAY || 9000);
+    win.webContents.once('did-finish-load', () => {
+      const js = process.env.MUSE_DESKTOP_SCREENSHOT_JS;
+      if (js) setTimeout(() => void win?.webContents.executeJavaScript(js).catch(() => undefined), 5000);
+      setTimeout(async () => {
+        try {
+          const img = await win!.webContents.capturePage();
+          writeFileSync(shot, img.toPNG());
+        } finally {
+          app.quit();
+        }
+      }, delay);
+    });
+  }
+
+  win.on('closed', () => {
+    win = null;
+  });
+}
+
+function registerIpc(): void {
+  ipcMain.handle('host:state', () => host.getState());
+  ipcMain.handle('host:start', () => host.start());
+  ipcMain.handle('host:restart', () => host.restart());
+  ipcMain.handle('host:stop', () => host.stop());
+  ipcMain.handle('host:stderr', () => host.stderr);
+
+  ipcMain.handle('msp:call', (_e, method: unknown, params: unknown, opts: unknown) => {
+    if (typeof method !== 'string') return { ok: false, error: { code: -1, message: 'bad method' } };
+    const o = (opts && typeof opts === 'object' ? opts : {}) as { userGesture?: boolean; timeoutMs?: number };
+    return host.call(method, params, { userGesture: o.userGesture === true, timeoutMs: typeof o.timeoutMs === 'number' ? o.timeoutMs : undefined });
+  });
+  ipcMain.handle('msp:activity', () => host.activity);
+
+  ipcMain.handle('cli:locate', () => locateCli(getPrefs().cliPathOverride));
+  ipcMain.handle('cli:files', () => readCliFiles());
+  ipcMain.handle('cli:installCommand', () => OFFICIAL_INSTALL_COMMAND);
+  ipcMain.handle('cli:openTerminal', async (_e, req: TerminalRequest) => {
+    const cli = await locateCli(getPrefs().cliPathOverride);
+    if (!cli.found) return { ok: false, error: 'Không tìm thấy Muse Code CLI.' };
+    const args = Array.isArray(req?.args) ? req.args.filter((a) => typeof a === 'string') : [];
+    return openTerminal(cli, args, typeof req?.cwd === 'string' ? req.cwd : undefined);
+  });
+  ipcMain.handle('cli:export', async (_e, req: ExportRequest) => {
+    const cli = await locateCli(getPrefs().cliPathOverride);
+    if (!cli.found) return { ok: false, error: 'Không tìm thấy Muse Code CLI.' };
+    const pick = await dialog.showSaveDialog(win!, {
+      title: 'Xuất session (muse export)',
+      defaultPath: join(app.getPath('documents'), `muse-session-${String(req.sessionId).slice(0, 8)}.json`),
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (pick.canceled || !pick.filePath) return { ok: false, canceled: true };
+    return exportSession(cli, String(req.sessionId), pick.filePath, !!req.redacted);
+  });
+
+  ipcMain.handle('sessions:trash', (_e, req: TrashRequest) => {
+    const s = host.getState();
+    return trashSession(req, s.status === 'ready' ? s.init.museHome : undefined);
+  });
+
+  ipcMain.handle('prefs:get', () => getPrefs());
+  ipcMain.handle('prefs:set', (_e, patch: Partial<DesktopPrefs>) => {
+    const before = getPrefs();
+    const next = setPrefs(patch || {});
+    return { next, hostChanged: JSON.stringify(before.hostFlags) !== JSON.stringify(next.hostFlags) || before.launchMode !== next.launchMode || before.cliPathOverride !== next.cliPathOverride };
+  });
+
+  ipcMain.handle('dialog:pickFolder', async () => {
+    const r = await dialog.showOpenDialog(win!, { title: 'Chọn thư mục dự án', properties: ['openDirectory'] });
+    return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+  });
+  ipcMain.handle('dialog:pickImage', async () => {
+    const r = await dialog.showOpenDialog(win!, {
+      title: 'Đính kèm ảnh',
+      properties: ['openFile'],
+      filters: [{ name: 'Ảnh', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }],
+    });
+    const f = r.filePaths[0];
+    if (r.canceled || !f) return null;
+    const mediaType = IMAGE_TYPES[extname(f).toLowerCase()];
+    if (!mediaType) return null;
+    if (statSync(f).size > MAX_IMAGE_BYTES) throw new Error('Ảnh lớn hơn 8 MB.');
+    return { name: f.split(/[\\/]/).pop(), mediaType, base64: readFileSync(f).toString('base64') };
+  });
+
+  ipcMain.handle('shell:openExternal', (_e, url: string) => {
+    if (typeof url === 'string' && /^https:\/\//i.test(url)) return shell.openExternal(url);
+  });
+  ipcMain.handle('shell:showItemInFolder', (_e, p: string) => {
+    if (typeof p === 'string' && p) shell.showItemInFolder(p);
+  });
+  ipcMain.handle('shell:copy', (_e, text: string) => clipboard.writeText(String(text ?? '')));
+
+  ipcMain.handle('fs:isDirectory', (_e, p: string) => {
+    try {
+      return typeof p === 'string' && statSync(p).isDirectory();
+    } catch {
+      return false;
+    }
+  });
+  ipcMain.handle('fs:gitBranch', (_e, p: string) => gitBranch(String(p || '')));
+  ipcMain.handle('app:version', () => app.getVersion());
+}
+
+// Verification only: isolated profile so tests never touch the real desktop prefs.
+if (process.env.MUSE_DESKTOP_USER_DATA) app.setPath('userData', process.env.MUSE_DESKTOP_USER_DATA);
+
+const single = app.requestSingleInstanceLock();
+if (!single) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (win) {
+      if (win.isMinimized()) win.restore();
+      win.focus();
+    }
+  });
+  app.whenReady().then(() => {
+    registerIpc();
+    createWindow();
+    void host.start();
+  });
+  app.on('window-all-closed', () => {
+    app.quit();
+  });
+  let quitting = false;
+  app.on('before-quit', (e) => {
+    if (quitting) return;
+    quitting = true;
+    e.preventDefault();
+    // Let the CLI host close its sessions in an orderly way before exiting.
+    host.stop().finally(() => app.exit(0));
+  });
+}

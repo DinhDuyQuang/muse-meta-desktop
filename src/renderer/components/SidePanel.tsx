@@ -1,0 +1,337 @@
+import { useEffect, useState } from 'react';
+import type { TaskListEntry } from '../../shared/msp/msp';
+import { act, read } from '../api';
+import { compact as fmtCompact, dateTime, num, relTime, untilTime } from '../format';
+import { compact as runCompact, requestRecap, setState, stopAllTasks, toast, useStore, errorText } from '../store';
+import { uuidv7 } from '../../shared/uuid';
+import { IconX } from './Icons';
+
+function Bar({ pct, level }: { pct: number; level?: string }) {
+  const lv = level || (pct >= 90 ? 'blocked' : pct >= 70 ? 'warning' : 'normal');
+  return (
+    <div className={`bar ${lv}`} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+      <span style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
+    </div>
+  );
+}
+
+function UsagePanel() {
+  const usage = useStore((s) => s.usage);
+  const fromCache = useStore((s) => s.usageFromCache);
+  const view = useStore((s) => (s.activeId ? s.views[s.activeId] : undefined));
+  const tu = view?.tokenUsage;
+  const ctx = view?.contextUsage;
+
+  return (
+    <>
+      <section>
+        <h3>Gói đăng ký</h3>
+        {usage ? (
+          <>
+            <div className="kv">
+              <span>Tier</span>
+              <strong>{usage.tier}</strong>
+            </div>
+            <div className="usage-block">
+              <div className="row between">
+                <span>Cửa sổ {Math.round(usage.window.windowDurationMins / 60)} giờ</span>
+                <strong>{usage.window.usedPercent}%</strong>
+              </div>
+              <Bar pct={usage.window.usedPercent} />
+              <div className="small muted">Đặt lại sau {untilTime(usage.window.resetsAtMs)} ({dateTime(usage.window.resetsAtMs)})</div>
+            </div>
+            <div className="usage-block">
+              <div className="row between">
+                <span>Tuần</span>
+                <strong>{usage.weekly.usedPercent}%</strong>
+              </div>
+              <Bar pct={usage.weekly.usedPercent} />
+              <div className="small muted">Đặt lại sau {untilTime(usage.weekly.resetsAtMs)} ({dateTime(usage.weekly.resetsAtMs)})</div>
+            </div>
+            <div className="small muted">
+              Quan sát lúc {dateTime(usage.observedAtMs)} ({relTime(usage.observedAtMs)}){fromCache ? ' · giá trị lưu từ lần chạy trước' : ''}.
+            </div>
+          </>
+        ) : (
+          <p className="small muted">Muse CLI chưa quan sát được dữ liệu mức dùng gói trong lần chạy này. Số liệu sẽ tự xuất hiện sau lượt chat kế tiếp.</p>
+        )}
+        <p className="small muted note">
+          Desktop đọc giá trị mà Muse CLI đã ghi nhận từ phản hồi của các lượt chat (<code>usage/read</code>, <code>usage/changed</code>) và không gửi yêu cầu nào tới model để lấy thông tin này.
+        </p>
+      </section>
+
+      <section>
+        <h3>Session hiện tại</h3>
+        {view ? (
+          <>
+            <div className="kv">
+              <span>Prompt tokens</span>
+              <span>{num(tu?.promptTokens)}</span>
+            </div>
+            <div className="kv">
+              <span>Output tokens</span>
+              <span>{num(tu?.outputTokens)}</span>
+            </div>
+            <div className="kv">
+              <span>Tổng tokens</span>
+              <strong>{num(tu?.totalTokens)}</strong>
+            </div>
+            {(tu?.cacheReadTokens || tu?.cacheWriteTokens) && (
+              <div className="kv">
+                <span>Cache đọc / ghi</span>
+                <span>
+                  {num(tu?.cacheReadTokens ?? 0)} / {num(tu?.cacheWriteTokens ?? 0)}
+                </span>
+              </div>
+            )}
+            {tu?.cost && (
+              <div className="kv">
+                <span>Chi phí ước tính</span>
+                <span>
+                  ${tu.cost.usd.toFixed(4)}
+                  {tu.cost.partial ? ' (một phần)' : ''}
+                </span>
+              </div>
+            )}
+            {ctx && (
+              <div className="usage-block">
+                <div className="row between">
+                  <span>Ngữ cảnh</span>
+                  <span>
+                    {fmtCompact(ctx.usedTokens)} / {ctx.windowTokens ? fmtCompact(ctx.windowTokens) : '∞'}
+                  </span>
+                </div>
+                {ctx.windowTokens ? <Bar pct={Math.round((ctx.usedTokens / ctx.windowTokens) * 100)} level={ctx.pressure} /> : null}
+              </div>
+            )}
+            {!tu && (
+              <p className="small muted">
+                {view.mode === 'read'
+                  ? 'Chế độ chỉ đọc (session/read) không kèm số liệu token. Số liệu hiển thị khi session được tiếp tục trên Desktop.'
+                  : 'Chưa có số liệu token cho session này.'}
+              </p>
+            )}
+            {view.mode === 'live' && (
+              <button
+                className="btn small"
+                onClick={() =>
+                  setState({
+                    modal: { kind: 'confirm', title: 'Nén ngữ cảnh', body: 'Muse CLI sẽ dùng model để tóm tắt hội thoại (/compact). Thao tác này có tính vào mức sử dụng.', confirmLabel: 'Nén', onConfirm: () => runCompact() },
+                  })
+                }
+              >
+                Nén ngữ cảnh…
+              </button>
+            )}
+          </>
+        ) : (
+          <p className="small muted">Chọn một session để xem số liệu.</p>
+        )}
+      </section>
+    </>
+  );
+}
+
+function StatusPanel() {
+  const host = useStore((s) => s.host);
+  const activeId = useStore((s) => s.activeId);
+  const row = useStore((s) => (s.activeId ? s.sessions.find((x) => x.sessionId === s.activeId) : undefined));
+  const view = useStore((s) => (s.activeId ? s.views[s.activeId] : undefined));
+  const items = view ? view.order.map((k) => view.items[k]).filter(Boolean) : [];
+  const subagents = items.filter((i) => i.kind === 'subagent');
+  const workflows = items.filter((i) => i.kind === 'workflow');
+
+  return (
+    <>
+      <section>
+        <h3>Session</h3>
+        {activeId ? (
+          <>
+            <div className="kv">
+              <span>ID</span>
+              <code className="small">{activeId}</code>
+            </div>
+            <div className="kv">
+              <span>Trạng thái</span>
+              <span>{view?.mode === 'live' ? (view.activeTurnId ? 'đang chạy' : 'đang mở trên Desktop') : row?.status === 'notLoaded' ? 'chưa nạp (chỉ đọc)' : row?.status}</span>
+            </div>
+            <div className="kv">
+              <span>Workspace</span>
+              <span className="ellipsis" title={row?.workspaceRoot || ''}>
+                {row?.workspaceRoot || '—'}
+              </span>
+            </div>
+            <div className="kv">
+              <span>Model</span>
+              <span>{view?.modelId || row?.modelId || 'mặc định'}</span>
+            </div>
+            <div className="kv">
+              <span>Effort</span>
+              <span>{view?.effort || 'mặc định'}</span>
+            </div>
+            <div className="kv">
+              <span>Phê duyệt</span>
+              <span>{view?.approvalMode || '—'}</span>
+            </div>
+            <div className="kv">
+              <span>Quyền</span>
+              <span>{view?.permissionProfileId || '—'}</span>
+            </div>
+            <div className="kv">
+              <span>Số lượt</span>
+              <span>{row?.turnCount ?? '—'}</span>
+            </div>
+            <div className="kv">
+              <span>Tạo lúc</span>
+              <span>{dateTime(row?.createdAt)}</span>
+            </div>
+            {view?.lastTurn && (
+              <div className="kv">
+                <span>Lượt cuối</span>
+                <span>{view.lastTurn.terminal}</span>
+              </div>
+            )}
+            {view?.mode === 'live' && (
+              <button
+                className="btn small"
+                onClick={() =>
+                  setState({
+                    modal: { kind: 'confirm', title: 'Tạo recap', body: 'Muse CLI sẽ gọi model để tóm tắt hoạt động gần đây (/recap). Thao tác này có tính vào mức sử dụng.', confirmLabel: 'Tạo recap', onConfirm: () => requestRecap() },
+                  })
+                }
+              >
+                Recap…
+              </button>
+            )}
+          </>
+        ) : (
+          <p className="small muted">Chưa chọn session.</p>
+        )}
+      </section>
+      {view?.todo && view.todo.length > 0 && (
+        <section>
+          <h3>Việc cần làm</h3>
+          <ul className="todo">
+            {view.todo.map((t, i) => (
+              <li key={i} className={t.status}>
+                <span className="todo-mark">{t.status === 'completed' ? '✓' : t.status === 'inProgress' ? '▸' : t.status === 'cancelled' ? '×' : '○'}</span>
+                {t.status === 'inProgress' && t.activeForm ? t.activeForm : t.text}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {(subagents.length > 0 || workflows.length > 0) && (
+        <section>
+          <h3>Subagents & workflows</h3>
+          <ul className="plain small">
+            {subagents.map((s) => (
+              <li key={s.itemId}>
+                Subagent {s.role || ''} · {s.status}
+              </li>
+            ))}
+            {workflows.map((w) => (
+              <li key={w.itemId}>
+                Workflow {w.entryId || ''} · {w.status}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {host.status === 'ready' && (
+        <section>
+          <h3>Muse CLI</h3>
+          <div className="kv">
+            <span>Phiên bản</span>
+            <span>{host.init.serverInfo.version}</span>
+          </div>
+          <div className="kv">
+            <span>Sandbox</span>
+            <span>{host.init.sandboxAvailability || 'không rõ'}</span>
+          </div>
+          <div className="kv">
+            <span>Lưu session</span>
+            <span>{host.init.sessionDurability || 'durable'}</span>
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
+
+function TasksPanel() {
+  const activeId = useStore((s) => s.activeId);
+  const live = useStore((s) => (s.activeId ? s.views[s.activeId]?.mode === 'live' : false));
+  const [tasks, setTasks] = useState<TaskListEntry[] | null>(null);
+  const [err, setErr] = useState('');
+
+  const load = async () => {
+    if (!activeId || !live) return;
+    const r = await read<{ tasks: TaskListEntry[] }>('task/list', { sessionId: activeId });
+    if (r.ok) {
+      setTasks(r.result.tasks);
+      setErr('');
+    } else setErr(errorText(r.error));
+  };
+
+  useEffect(() => {
+    setTasks(null);
+    void load();
+  }, [activeId, live]);
+
+  if (!activeId || !live) return <p className="small muted">Tác vụ nền chỉ có khi session đang mở trên Desktop.</p>;
+  return (
+    <section>
+      <div className="row between">
+        <h3>Tác vụ nền</h3>
+        <button className="btn tiny ghost" onClick={() => void load()}>
+          Làm mới
+        </button>
+      </div>
+      {err && <div className="error-text small">{err}</div>}
+      {tasks && tasks.length === 0 && <p className="small muted">Không có tác vụ nền nào đang chạy.</p>}
+      {tasks?.map((t) => (
+        <div key={t.taskId} className="task-row">
+          <span className="ellipsis">
+            {t.tool || t.kind} <span className="muted small">{relTime(t.startedAt)}</span>
+          </span>
+          <button
+            className="btn tiny danger"
+            onClick={async () => {
+              const r = await act('task/stop', { commandId: uuidv7(), sessionId: activeId, taskId: t.taskId });
+              if (!r.ok) toast(errorText(r.error), 'error');
+              void load();
+            }}
+          >
+            Dừng
+          </button>
+        </div>
+      ))}
+      {tasks && tasks.length > 0 && (
+        <button className="btn small danger" onClick={() => void stopAllTasks().then(load)}>
+          Dừng tất cả (/stop)
+        </button>
+      )}
+    </section>
+  );
+}
+
+export function SidePanel() {
+  const panel = useStore((s) => s.panel);
+  const title = panel === 'usage' ? 'Usage' : panel === 'status' ? 'Trạng thái' : 'Tác vụ';
+  return (
+    <aside className="sidepanel" aria-label={title}>
+      <div className="sidepanel-head">
+        <h2>{title}</h2>
+        <button className="icon-btn" aria-label="Đóng" onClick={() => setState({ panel: null })}>
+          <IconX />
+        </button>
+      </div>
+      <div className="sidepanel-body">
+        {panel === 'usage' && <UsagePanel />}
+        {panel === 'status' && <StatusPanel />}
+        {panel === 'tasks' && <TasksPanel />}
+      </div>
+    </aside>
+  );
+}

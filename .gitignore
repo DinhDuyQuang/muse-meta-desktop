@@ -1,0 +1,9 @@
+node_modules/
+dist/
+release/
+build/icon.ico
+build/icon.png
+build/installerSidebar.bmp
+build/installerHeader.bmp
+.probe/
+*.log

@@ -1,0 +1,1271 @@
+import { useSyncExternalStore } from 'react';
+import type {
+  AccountState,
+  ApprovalRequestParams,
+  ContextUsage,
+  CumulativeTokenUsage,
+  Goal,
+  Item,
+  LastTurn,
+  ModelListResult,
+  PermissionProfileRow,
+  ReasoningEffort,
+  Session,
+  SessionHistory,
+  SnapshotState,
+  SubscriptionUsage,
+  TodoItem,
+  TurnError,
+  TurnRef,
+  UserInputRequestParams,
+} from '../shared/msp/msp';
+import type { CliFilesSnapshot, DesktopPrefs, HostState, RpcErrorShape, RpcOutcome } from '../shared/ipc';
+import { uuidv7 } from '../shared/uuid';
+import { act, muse, read } from './api';
+import { samePath } from './format';
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+
+export interface SessionView {
+  sessionId: string;
+  /** `read`: point-in-time `session/read` (not loaded here). `live`: loaded on this desktop host. */
+  mode: 'read' | 'live';
+  loading: boolean;
+  error?: string;
+  order: string[];
+  items: Record<string, Item>;
+  viewCursor?: string;
+  tokenUsage?: CumulativeTokenUsage;
+  contextUsage?: ContextUsage | null;
+  todo?: TodoItem[] | null;
+  goal?: Goal | null;
+  activeTurnId: string | null;
+  queued: TurnRef[];
+  lastTurn?: LastTurn;
+  turnError?: TurnError & { turnId: string };
+  approvals: Record<string, ApprovalRequestParams>;
+  inputs: Record<string, UserInputRequestParams>;
+  modelId?: string | null;
+  providerId?: string | null;
+  effort?: ReasoningEffort | null;
+  approvalMode?: string;
+  permissionProfileId?: string | null;
+  branch?: string | null;
+  historyNote?: string;
+}
+
+export interface Toast {
+  id: number;
+  kind: 'info' | 'error' | 'ok';
+  text: string;
+}
+
+export type Panel = null | 'usage' | 'status' | 'tasks';
+export type ModalState =
+  | null
+  | { kind: 'settings'; tab?: string }
+  | { kind: 'help' }
+  | { kind: 'feedback'; classification?: 'bug' | 'badResult' | 'goodResult' | 'other' }
+  | { kind: 'recap'; sessionId: string; commandId: string }
+  | { kind: 'rename'; sessionId: string; current: string }
+  | { kind: 'confirm'; title: string; body: string; detail?: string[]; confirmLabel: string; danger?: boolean; onConfirm: () => void | Promise<void> };
+
+export interface RecapResult {
+  sessionId: string;
+  outcome?: string;
+  text?: string;
+  title?: string;
+  reason?: string;
+}
+
+export interface LoginFlow {
+  verificationUrl?: string;
+  userCode?: string;
+  outcome?: string;
+  message?: string;
+}
+
+export interface Draft {
+  modelId?: string;
+  effort?: ReasoningEffort;
+  profileId?: string;
+}
+
+/** One open tab: an existing session, or a draft that becomes one on first send. */
+export interface Tab {
+  key: string;
+  sessionId: string | null;
+  workspace: string;
+  draft: Draft;
+}
+
+/** The sidebar's session list for one project workspace (ids into `sessions`). */
+export interface WsList {
+  ids: string[];
+  cursor: string | null;
+  loading: boolean;
+  loaded: boolean;
+  error?: string;
+}
+
+export const OTHER_WS = '__other__';
+
+export interface State {
+  host: HostState;
+  prefs: DesktopPrefs | null;
+  cliFiles: CliFilesSnapshot | null;
+  /** Workspace of the active tab (kept in sync by activateTab). */
+  project: string;
+  projectBranch: string | null;
+  /** Every session row seen so far, any workspace (lookup cache). */
+  sessions: Session[];
+  /** Per-workspace ordered lists, keyed by wsKey(); OTHER_WS = not pinned. */
+  wsLists: Record<string, WsList>;
+  search: string;
+  tabs: Tab[];
+  activeTab: string | null;
+  /** Session of the active tab (kept in sync by activateTab). */
+  activeId: string | null;
+  /** Sidebar multi-select (for bulk delete); null when not selecting. */
+  selection: string[] | null;
+  /** Sessions moved to the Recycle Bin during this run (hidden until the CLI index catches up). */
+  deleted: string[];
+  views: Record<string, SessionView>;
+  usage: SubscriptionUsage | null;
+  usageFromCache: boolean;
+  models: ModelListResult | null;
+  profiles: PermissionProfileRow[];
+  account: AccountState | null;
+  /** Draft settings of the active tab (kept in sync by activateTab). */
+  draft: Draft;
+  panel: Panel;
+  modal: ModalState;
+  toasts: Toast[];
+  recaps: Record<string, RecapResult>;
+  login: LoginFlow | null;
+  composerSeed: { text: string; nonce: number } | null;
+}
+
+const initial: State = {
+  host: { status: 'idle' },
+  prefs: null,
+  cliFiles: null,
+  project: '',
+  projectBranch: null,
+  sessions: [],
+  wsLists: {},
+  search: '',
+  tabs: [],
+  activeTab: null,
+  activeId: null,
+  selection: null,
+  deleted: [],
+  views: {},
+  usage: null,
+  usageFromCache: false,
+  models: null,
+  profiles: [],
+  account: null,
+  draft: {},
+  panel: null,
+  modal: null,
+  toasts: [],
+  recaps: {},
+  login: null,
+  composerSeed: null,
+};
+
+let state: State = initial;
+const listeners = new Set<() => void>();
+
+export function getState(): State {
+  return state;
+}
+
+export function setState(patch: Partial<State> | ((s: State) => Partial<State>)): void {
+  const p = typeof patch === 'function' ? patch(state) : patch;
+  state = { ...state, ...p };
+  for (const l of listeners) l();
+}
+
+export function useStore<T>(selector: (s: State) => T): T {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    () => selector(state),
+  );
+}
+
+function patchView(id: string, fn: (v: SessionView) => Partial<SessionView>): void {
+  setState((s) => {
+    const v = s.views[id];
+    if (!v) return {};
+    return { views: { ...s.views, [id]: { ...v, ...fn(v) } } };
+  });
+}
+
+function emptyView(sessionId: string, mode: SessionView['mode']): SessionView {
+  return { sessionId, mode, loading: true, order: [], items: {}, activeTurnId: null, queued: [], approvals: {}, inputs: {} };
+}
+
+// ---------------------------------------------------------------------------
+// Toasts and errors
+// ---------------------------------------------------------------------------
+
+let toastId = 1;
+export function toast(text: string, kind: Toast['kind'] = 'info'): void {
+  const id = toastId++;
+  setState((s) => ({ toasts: [...s.toasts, { id, kind, text }].slice(-5) }));
+  setTimeout(() => setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === 'error' ? 9000 : 4500);
+}
+
+const KIND_TEXT: Record<string, string> = {
+  sessionInUse: 'Session đang được mở bởi một tiến trình Muse khác (ví dụ một terminal đang chạy muse). Hãy đóng nó ở đó trước, hoặc xem ở chế độ chỉ đọc.',
+  sessionNotFound: 'Không tìm thấy session.',
+  sessionNotLoaded: 'Session chưa được nạp trên host của Desktop.',
+  capabilityRequired: 'Muse CLI không cấp quyền cho thao tác này trên kết nối hiện tại.',
+  methodNotFound: 'Phiên bản Muse CLI hiện tại không hỗ trợ thao tác này (hoặc không cấp cho kết nối này).',
+  experimentalRequired: 'Thao tác này thuộc nhóm thử nghiệm của Muse CLI.',
+  hostNotReady: 'Muse CLI chưa sẵn sàng.',
+  backpressured: 'Muse CLI đang bận, thử lại sau giây lát.',
+  overloaded: 'Muse CLI đang quá tải, thử lại sau.',
+};
+
+export function errorText(e: RpcErrorShape): string {
+  const kind = e.data?.kind;
+  const base = (kind && KIND_TEXT[kind]) || e.message;
+  const reason = typeof e.data?.reason === 'string' ? ` (${e.data.reason})` : '';
+  return base + reason;
+}
+
+function fail(o: RpcOutcome, prefix?: string): void {
+  if (!o.ok) toast((prefix ? prefix + ': ' : '') + errorText(o.error), 'error');
+}
+
+// ---------------------------------------------------------------------------
+// View folding (MSP view events -> transcript state)
+// ---------------------------------------------------------------------------
+
+function upsertItem(v: SessionView, item: Item, force = false): Partial<SessionView> {
+  const prev = v.items[item.itemId];
+  if (prev && !force && prev.revision > item.revision) return {};
+  const items = { ...v.items, [item.itemId]: prev && prev.revision === item.revision && !force ? { ...prev, ...item } : item };
+  const order = prev ? v.order : [...v.order, item.itemId];
+  return { items, order };
+}
+
+function appendDelta(item: Item, field: string | undefined, delta: string): Item {
+  const f = field || 'text';
+  const next: any = { ...item };
+  if (f === 'text') next.text = (item.text || '') + delta;
+  else if (f === 'output') next.visibleOutput = (item.visibleOutput || '') + delta;
+  else if (f.startsWith('summary.')) {
+    const i = Number(f.slice(8));
+    const arr = [...(item.summary || [])];
+    while (arr.length <= i) arr.push('');
+    arr[i] = (arr[i] || '') + delta;
+    next.summary = arr;
+  } else {
+    // Generic dotted path append (forward compatible).
+    const parts = f.split('.');
+    let o = next;
+    for (let k = 0; k < parts.length - 1; k++) {
+      o[parts[k]] = Array.isArray(o[parts[k]]) ? [...o[parts[k]]] : { ...(o[parts[k]] || {}) };
+      o = o[parts[k]];
+    }
+    const last = parts[parts.length - 1];
+    o[last] = (typeof o[last] === 'string' ? o[last] : '') + delta;
+  }
+  return next as Item;
+}
+
+/** Apply one view/command-plane event to a session view. Returns the patch. */
+function foldEvent(v: SessionView, method: string, p: any): Partial<SessionView> {
+  if (p.viewCursor && typeof p.viewCursor === 'string') v = { ...v, viewCursor: p.viewCursor };
+  const cur = p.viewCursor ? { viewCursor: p.viewCursor as string } : {};
+  switch (method) {
+    case 'item/started':
+    case 'item/updated':
+      return { ...cur, ...upsertItem(v, p.item) };
+    case 'item/completed':
+      return { ...cur, ...upsertItem(v, p.item, (v.items[p.item.itemId]?.revision ?? 0) <= p.item.revision) };
+    case 'item/delta': {
+      const it = v.items[p.itemId];
+      if (!it) return cur;
+      return { ...cur, items: { ...v.items, [p.itemId]: appendDelta(it, p.field, p.delta || '') } };
+    }
+    case 'turn/started':
+      return { ...cur, activeTurnId: p.turnId, turnError: undefined, queued: v.queued.filter((q) => q.turnId !== p.turnId) };
+    case 'turn/completed': {
+      const lastTurn: LastTurn = { turnId: p.turnId, terminal: p.terminal, error: p.error, reason: p.reason };
+      return {
+        ...cur,
+        activeTurnId: v.activeTurnId === p.turnId ? null : v.activeTurnId,
+        lastTurn,
+        turnError: p.terminal === 'failed' && p.error ? { ...p.error, turnId: p.turnId } : undefined,
+      };
+    }
+    case 'turn/unqueued':
+    case 'turn/retracted':
+      return { ...cur, queued: v.queued.filter((q) => q.turnId !== p.turnId) };
+    case 'session/tokenUsage':
+      return { ...cur, tokenUsage: p.cumulative };
+    case 'session/contextUsage':
+      return { ...cur, contextUsage: { pressure: p.pressure, usedTokens: p.usedTokens, windowTokens: p.windowTokens } };
+    case 'session/todoListChanged':
+      return { ...cur, todo: p.items };
+    case 'session/goalChanged':
+      return { ...cur, goal: p.goal };
+    case 'session/modelChanged':
+      return { ...cur, modelId: p.modelId, providerId: p.providerId };
+    case 'session/reasoningEffortChanged':
+      return { ...cur, effort: p.reasoningEffort };
+    case 'session/approvalModeChanged':
+      return { ...cur, approvalMode: p.mode };
+    case 'session/permissionProfileChanged':
+      return { ...cur, permissionProfileId: p.profileId };
+    case 'session/branchChanged':
+      return { ...cur, branch: p.branch };
+    case 'approval/requested':
+    case 'approval/updated': {
+      const prev = v.approvals[p.approvalId];
+      const merged = { ...(prev || {}), ...p } as ApprovalRequestParams;
+      return { ...cur, approvals: { ...v.approvals, [p.approvalId]: merged } };
+    }
+    case 'approval/resolved': {
+      const { [p.approvalId]: _gone, ...rest } = v.approvals;
+      return { ...cur, approvals: rest };
+    }
+    case 'userInput/requested':
+      return { ...cur, inputs: { ...v.inputs, [p.userInputId]: p } };
+    case 'userInput/settled': {
+      const { [p.userInputId]: _gone, ...rest } = v.inputs;
+      return { ...cur, inputs: rest };
+    }
+    default:
+      return cur;
+  }
+}
+
+function applySnapshotState(st: SnapshotState): Partial<SessionView> {
+  const items: Record<string, Item> = {};
+  const order: string[] = [];
+  for (const it of st.items || []) {
+    items[it.itemId] = it;
+    order.push(it.itemId);
+  }
+  const approvals: Record<string, ApprovalRequestParams> = {};
+  return {
+    items,
+    order,
+    tokenUsage: st.tokenUsage,
+    contextUsage: st.contextUsage ?? null,
+    todo: st.todoList?.items ?? null,
+    goal: st.goal,
+    activeTurnId: st.activeTurn?.turnId ?? null,
+    queued: st.queuedTurns || [],
+    modelId: st.effectiveModel?.modelId,
+    providerId: st.effectiveModel?.providerId,
+    effort: st.reasoningEffort?.reasoningEffort ?? null,
+    approvalMode: st.approvalMode?.mode,
+    branch: st.branch?.branch ?? null,
+    approvals,
+  };
+}
+
+async function foldHistory(sessionId: string, history: SessionHistory, viewCursor: string): Promise<Partial<SessionView>> {
+  if (history.mode === 'inline' && history.items) {
+    const items: Record<string, Item> = {};
+    const order: string[] = [];
+    for (const it of history.items) {
+      items[it.itemId] = it;
+      order.push(it.itemId);
+    }
+    return { items, order, viewCursor };
+  }
+  if ((history.mode === 'snapshot' || history.mode === 'anchoredSnapshot') && history.snapshot) {
+    return { ...applySnapshotState(history.snapshot.state), viewCursor: history.snapshot.viewCursor || viewCursor };
+  }
+  // mode "none" (budget/unavailable): page the view from the start, bounded.
+  let v = emptyView(sessionId, 'read');
+  let cursor: string | undefined;
+  for (let page = 0; page < 30; page++) {
+    const r = await read<{ events: Array<{ method: string; params: any }>; nextCursor: string | null }>('view/page', {
+      sessionId,
+      limit: 1000,
+      direction: 'forward',
+      ...(cursor ? { cursor } : {}),
+    });
+    if (!r.ok) {
+      return { ...pick(v), historyNote: `Không tải được lịch sử: ${errorText(r.error)}` };
+    }
+    for (const ev of r.result.events) v = { ...v, ...foldEvent(v, ev.method, ev.params) };
+    if (!r.result.nextCursor) return { ...pick(v), viewCursor };
+    cursor = r.result.nextCursor;
+  }
+  return { ...pick(v), viewCursor, historyNote: 'Lịch sử dài: chỉ hiển thị phần đầu. Mở trong terminal để xem đầy đủ.' };
+}
+
+function pick(v: SessionView): Partial<SessionView> {
+  const { sessionId: _a, mode: _b, loading: _c, ...rest } = v;
+  return rest;
+}
+
+function sessionFacts(s: Session): Partial<SessionView> {
+  const anyS = s as any;
+  return {
+    modelId: s.modelId,
+    providerId: s.providerId,
+    approvalMode: s.approvalMode?.mode,
+    permissionProfileId: anyS.permissionState?.profileId ?? undefined,
+    branch: s.branch ?? undefined,
+    activeTurnId: s.activeTurnId,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Notification routing
+// ---------------------------------------------------------------------------
+
+/** Stable key for a workspace path (case/slash-insensitive on Windows). */
+export function wsKey(p: string | null | undefined): string {
+  return (p || '').replace(/[\\/]+$/, '').replace(/\//g, '\\').toLowerCase();
+}
+
+/** Which sidebar group a session belongs to. */
+function groupOf(s: State, row: Session): string {
+  const k = wsKey(row.workspaceRoot);
+  return (s.prefs?.workspaces || []).some((w) => wsKey(w) === k) ? k : OTHER_WS;
+}
+
+function upsertSessionRow(row: Session): void {
+  setState((s) => {
+    if (s.deleted.includes(row.sessionId)) return {};
+    const i = s.sessions.findIndex((x) => x.sessionId === row.sessionId);
+    const sessions = [...s.sessions];
+    if (i >= 0) sessions[i] = { ...sessions[i], ...row };
+    else sessions.unshift(row);
+    if (i >= 0 || (row.kind && row.kind !== 'root')) return { sessions };
+    // New root session: put it on top of its workspace group (if that group is loaded).
+    const g = groupOf(s, row);
+    const list = s.wsLists[g];
+    if (!list || !list.loaded || list.ids.includes(row.sessionId)) return { sessions };
+    return { sessions, wsLists: { ...s.wsLists, [g]: { ...list, ids: [row.sessionId, ...list.ids] } } };
+  });
+}
+
+function patchSessionRow(id: string, patch: Partial<Session>): void {
+  setState((s) => {
+    const i = s.sessions.findIndex((x) => x.sessionId === id);
+    if (i < 0) return {};
+    const next = [...s.sessions];
+    next[i] = { ...next[i], ...patch };
+    return { sessions: next };
+  });
+}
+
+export function handleNotification(method: string, p: any): void {
+  switch (method) {
+    case 'usage/changed':
+      setState({ usage: p as SubscriptionUsage, usageFromCache: false });
+      return;
+    case 'session/started':
+      upsertSessionRow(p.session);
+      return;
+    case 'session/listChanged':
+      upsertSessionRow(p.session);
+      return;
+    case 'session/statusChanged':
+      patchSessionRow(p.sessionId, { status: p.status, attention: p.attention });
+      if (p.status === 'idle') patchView(p.sessionId, (v) => ({ activeTurnId: null, queued: v.queued }));
+      return;
+    case 'session/closed':
+      patchSessionRow(p.sessionId, { status: 'notLoaded', activeTurnId: null });
+      patchView(p.sessionId, () => ({ mode: 'read', activeTurnId: null, approvals: {}, inputs: {} }));
+      return;
+    case 'session/nameChanged':
+      patchSessionRow(p.sessionId, { name: p.name, generatedName: p.generatedName });
+      break;
+    case 'account/changed':
+      setState({ account: p });
+      return;
+    case 'account/loginCompleted':
+      setState((s) => ({ login: { ...(s.login || {}), outcome: p.outcome, message: p.message } }));
+      void refreshAccount();
+      toast(p.outcome === 'granted' ? 'Đăng nhập thành công.' : `Đăng nhập: ${p.outcome}${p.message ? ' — ' + p.message : ''}`, p.outcome === 'granted' ? 'ok' : 'error');
+      return;
+    case 'recap/completed':
+      setState((s) => ({ recaps: { ...s.recaps, [p.commandId]: { sessionId: p.sessionId, outcome: p.outcome, text: p.text, title: p.title, reason: p.reason } } }));
+      return;
+    case 'view/gap':
+      void fillGap(p.sessionId, p.after, p.next);
+      return;
+  }
+  const sid = p?.sessionId;
+  if (typeof sid === 'string' && state.views[sid]) {
+    patchView(sid, (v) => foldEvent(v, method, p));
+  }
+}
+
+export function handleServerRequest(method: string, p: any): void {
+  // Same payload as the paired *requested notification; dedupe by id.
+  if (method === 'approval/request') handleNotification('approval/requested', p);
+  else if (method === 'userInput/request') handleNotification('userInput/requested', p);
+}
+
+async function fillGap(sessionId: string, after: string, next: string): Promise<void> {
+  type Page = { events: Array<{ method: string; params: any }>; nextCursor: string | null };
+  let cursor: string | undefined = after;
+  for (let i = 0; i < 20 && cursor; i++) {
+    const r: RpcOutcome<Page> = await read<Page>('view/page', { sessionId, cursor, limit: 1000, direction: 'forward' });
+    if (!r.ok) return;
+    for (const ev of r.result.events) {
+      if (ev.params?.viewCursor === next) return;
+      patchView(sessionId, (v) => foldEvent(v, ev.method, ev.params));
+    }
+    cursor = r.result.nextCursor ?? undefined;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Host / bootstrap
+// ---------------------------------------------------------------------------
+
+export async function bootstrap(): Promise<void> {
+  const [prefs, cliFiles, host] = await Promise.all([muse.prefs.get(), muse.cli.files(), muse.host.state()]);
+  setState({ prefs, cliFiles, host });
+  restoreTabs(prefs);
+  muse.host.onState((h) => {
+    const wasReady = state.host.status === 'ready';
+    setState({ host: h });
+    if (h.status === 'ready' && !wasReady) void onHostReady();
+    if (h.status !== 'ready' && wasReady) {
+      // Host gone: every live view falls back to read mode.
+      setState((s) => {
+        const views: Record<string, SessionView> = {};
+        for (const [k, v] of Object.entries(s.views)) views[k] = { ...v, mode: 'read', activeTurnId: null, approvals: {}, inputs: {} };
+        return { views };
+      });
+    }
+  });
+  muse.msp.onNotification(handleNotification);
+  muse.msp.onServerRequest(handleServerRequest);
+  if (host.status === 'ready') void onHostReady();
+}
+
+/** Everything here is read-only and local to the CLI host (no model call). */
+async function onHostReady(): Promise<void> {
+  const prefs = state.prefs;
+  const [usage, models, profiles] = await Promise.all([
+    read<{ usage?: SubscriptionUsage }>('usage/read'),
+    read<ModelListResult>('model/list', {}),
+    read<{ profiles: PermissionProfileRow[] }>('permissionProfile/list', {}),
+  ]);
+  if (usage.ok && usage.result.usage) setState({ usage: usage.result.usage, usageFromCache: false });
+  else if (prefs?.lastUsage) setState({ usage: prefs.lastUsage as SubscriptionUsage, usageFromCache: true });
+  if (models.ok) setState({ models: models.result });
+  if (profiles.ok) setState({ profiles: profiles.result.profiles });
+  void refreshAccount();
+  // `deleted` is kept for the whole run: a host started before the deletion
+  // still lists the session until the next host start rebuilds its index.
+  await refreshSessions();
+  // Restored tabs open read-only (session/read): no lease, no durable record.
+  for (const t of state.tabs) if (t.sessionId && !state.views[t.sessionId]) void loadView(t.sessionId);
+}
+
+export async function refreshAccount(): Promise<void> {
+  const a = await read<AccountState>('account/read');
+  if (a.ok) setState({ account: a.result });
+}
+
+export async function refreshCliFiles(): Promise<void> {
+  setState({ cliFiles: await muse.cli.files() });
+}
+
+// ---------------------------------------------------------------------------
+// Sessions list
+// ---------------------------------------------------------------------------
+
+function mergeRows(rows: Session[]): void {
+  setState((s) => {
+    const sessions = [...s.sessions];
+    for (const row of rows) {
+      const i = sessions.findIndex((x) => x.sessionId === row.sessionId);
+      if (i >= 0) sessions[i] = { ...sessions[i], ...row };
+      else sessions.push(row);
+    }
+    return { sessions };
+  });
+}
+
+function patchList(key: string, patch: Partial<WsList>): void {
+  const empty: WsList = { ids: [], cursor: null, loading: false, loaded: false };
+  setState((s) => ({ wsLists: { ...s.wsLists, [key]: { ...(s.wsLists[key] ?? empty), ...patch } } }));
+}
+
+const PAGE = 40;
+
+/**
+ * Loads one sidebar group with `session/list` (read-only, no lease).
+ * A pinned workspace uses the server-side `workspaceRoot` filter; the
+ * "other" group pages the unfiltered list and keeps rows of unpinned folders.
+ */
+export async function loadWorkspace(ws: string, more = false): Promise<void> {
+  if (state.host.status !== 'ready') return;
+  const key = ws === OTHER_WS ? OTHER_WS : wsKey(ws);
+  const cur = state.wsLists[key];
+  if (cur?.loading) return;
+  patchList(key, { loading: true, error: undefined });
+  const q = state.search.trim();
+  const base: Record<string, unknown> = { limit: ws === OTHER_WS ? 100 : PAGE };
+  if (ws !== OTHER_WS) base.workspaceRoot = ws;
+  if (q) base.filter = { text: { allOf: q.split(/\s+/).slice(0, 8), fields: ['name', 'title'] } };
+
+  let cursor = more ? cur?.cursor ?? null : null;
+  const found: Session[] = [];
+  // For the "other" group, keep paging until we have something to show (bounded).
+  for (let page = 0; page < (ws === OTHER_WS ? 5 : 1); page++) {
+    const r = await read<{ sessions: Session[]; nextCursor: string | null }>('session/list', { ...base, ...(cursor ? { cursor } : {}) });
+    if (!r.ok) {
+      patchList(key, { loading: false, error: errorText(r.error) });
+      return;
+    }
+    let rows = r.result.sessions.filter((x) => (!x.kind || x.kind === 'root') && !state.deleted.includes(x.sessionId));
+    if (ws === OTHER_WS) rows = rows.filter((x) => groupOf(state, x) === OTHER_WS);
+    found.push(...rows);
+    cursor = r.result.nextCursor;
+    if (!cursor || found.length >= PAGE) break;
+  }
+  mergeRows(found);
+  const ids = found.map((x) => x.sessionId);
+  setState((s) => {
+    const prev = s.wsLists[key];
+    const merged = more && prev ? [...prev.ids, ...ids.filter((i) => !prev.ids.includes(i))] : ids;
+    return { wsLists: { ...s.wsLists, [key]: { ids: merged, cursor, loading: false, loaded: true } } };
+  });
+}
+
+/** Reloads every expanded sidebar group. */
+export async function refreshSessions(): Promise<void> {
+  const prefs = state.prefs;
+  if (!prefs || state.host.status !== 'ready') return;
+  const expanded = new Set(prefs.expandedProjects.map(wsKey));
+  const jobs = prefs.workspaces.filter((w) => expanded.has(wsKey(w))).map((w) => loadWorkspace(w));
+  if (expanded.has(OTHER_WS)) jobs.push(loadWorkspace(OTHER_WS));
+  // Unexpanded groups are stale now; they reload when opened.
+  setState((s) => {
+    const wsLists: Record<string, WsList> = {};
+    for (const [k, v] of Object.entries(s.wsLists)) wsLists[k] = expanded.has(k) ? v : { ...v, loaded: false };
+    return { wsLists };
+  });
+  await Promise.all(jobs);
+}
+
+export async function toggleWorkspace(ws: string): Promise<void> {
+  const prefs = state.prefs;
+  if (!prefs) return;
+  const key = ws === OTHER_WS ? OTHER_WS : wsKey(ws);
+  const open = prefs.expandedProjects.some((p) => (p === OTHER_WS ? OTHER_WS : wsKey(p)) === key);
+  const expandedProjects = open ? prefs.expandedProjects.filter((p) => (p === OTHER_WS ? OTHER_WS : wsKey(p)) !== key) : [...prefs.expandedProjects, ws];
+  await updatePrefs({ expandedProjects });
+  if (!open && !state.wsLists[key]?.loaded) await loadWorkspace(ws);
+}
+
+/** Pins a project folder in the sidebar (desktop prefs only) and expands it. */
+export async function addWorkspace(dir: string, openDraft = true): Promise<void> {
+  const prefs = state.prefs;
+  if (!prefs) return;
+  const exists = prefs.workspaces.some((w) => samePath(w, dir));
+  const workspaces = exists ? prefs.workspaces : [...prefs.workspaces, dir];
+  const expandedProjects = prefs.expandedProjects.some((p) => samePath(p, dir)) ? prefs.expandedProjects : [...prefs.expandedProjects, dir];
+  const recentProjects = [dir, ...prefs.recentProjects.filter((p) => !samePath(p, dir))].slice(0, 12);
+  await updatePrefs({ workspaces, expandedProjects, recentProjects, lastProject: dir });
+  // Rows of this folder may have been listed under "other" until now.
+  if (!exists && state.wsLists[OTHER_WS]?.loaded) void loadWorkspace(OTHER_WS);
+  await loadWorkspace(dir);
+  if (openDraft) newDraft(dir);
+}
+
+export async function pickProject(): Promise<void> {
+  const dir = await muse.dialog.pickFolder();
+  if (dir) await addWorkspace(dir);
+}
+
+/** Unpins a project from the sidebar. Its sessions stay on disk (and under "Khác"). */
+export async function removeWorkspace(dir: string): Promise<void> {
+  const prefs = state.prefs;
+  if (!prefs) return;
+  await updatePrefs({
+    workspaces: prefs.workspaces.filter((w) => !samePath(w, dir)),
+    expandedProjects: prefs.expandedProjects.filter((w) => !samePath(w, dir)),
+  });
+  setState((s) => {
+    const { [wsKey(dir)]: _gone, ...rest } = s.wsLists;
+    return { wsLists: { ...rest, ...(rest[OTHER_WS] ? { [OTHER_WS]: { ...rest[OTHER_WS], loaded: false } } : {}) } };
+  });
+  if (prefs.expandedProjects.includes(OTHER_WS)) void loadWorkspace(OTHER_WS);
+}
+
+// ---------------------------------------------------------------------------
+// Tabs
+// ---------------------------------------------------------------------------
+
+let tabSeq = 1;
+const newKey = () => `t${Date.now().toString(36)}${tabSeq++}`;
+
+function persistTabs(): void {
+  const s = state;
+  if (!s.prefs) return;
+  const openTabs = s.tabs.map((t) => (t.sessionId ? { kind: 'session' as const, sessionId: t.sessionId, workspace: t.workspace } : { kind: 'draft' as const, workspace: t.workspace }));
+  const activeTabIndex = Math.max(0, s.tabs.findIndex((t) => t.key === s.activeTab));
+  void muse.prefs.set({ openTabs, activeTabIndex }).then((prefs) => setState({ prefs }));
+}
+
+/** Makes `key` the active tab and mirrors its facts into activeId/project/draft. */
+export function activateTab(key: string | null): void {
+  const tab = key ? state.tabs.find((t) => t.key === key) : undefined;
+  const project = tab?.workspace || '';
+  const changedWs = project !== state.project;
+  setState({ activeTab: tab?.key ?? null, activeId: tab?.sessionId ?? null, project, draft: tab?.draft ?? {}, ...(changedWs ? { projectBranch: null } : {}) });
+  if (changedWs && project) void muse.fs.gitBranch(project).then((b) => state.project === project && setState({ projectBranch: b }));
+  persistTabs();
+}
+
+function updateActiveTab(patch: Partial<Tab>): void {
+  const key = state.activeTab;
+  if (!key) return;
+  setState((s) => ({ tabs: s.tabs.map((t) => (t.key === key ? { ...t, ...patch } : t)) }));
+  activateTab(key);
+}
+
+function restoreTabs(prefs: DesktopPrefs): void {
+  const tabs: Tab[] = (prefs.openTabs || [])
+    .filter((t) => t && typeof t.workspace === 'string')
+    .map((t) => ({ key: newKey(), sessionId: t.kind === 'session' && t.sessionId ? t.sessionId : null, workspace: t.workspace, draft: {} }));
+  if (!tabs.length && prefs.lastProject) tabs.push({ key: newKey(), sessionId: null, workspace: prefs.lastProject, draft: {} });
+  setState({ tabs });
+  activateTab(tabs[Math.min(prefs.activeTabIndex || 0, tabs.length - 1)]?.key ?? null);
+}
+
+/** Opens a new draft tab ("Session mới") in a workspace (defaults to the active one). */
+export function newDraft(workspace?: string): void {
+  const ws = workspace || state.project || state.prefs?.workspaces[0] || '';
+  // Reuse an untouched draft tab of the same workspace instead of piling them up.
+  const reuse = state.tabs.find((t) => !t.sessionId && samePath(t.workspace, ws));
+  if (reuse) return activateTab(reuse.key);
+  const tab: Tab = { key: newKey(), sessionId: null, workspace: ws, draft: {} };
+  setState((s) => ({ tabs: [...s.tabs, tab] }));
+  activateTab(tab.key);
+}
+
+function openTabFor(sessionId: string, workspace: string): void {
+  const existing = state.tabs.find((t) => t.sessionId === sessionId);
+  if (existing) return activateTab(existing.key);
+  const tab: Tab = { key: newKey(), sessionId, workspace, draft: {} };
+  setState((s) => {
+    // Insert right after the active tab, like browsers do.
+    const i = s.tabs.findIndex((t) => t.key === s.activeTab);
+    const tabs = [...s.tabs];
+    tabs.splice(i >= 0 ? i + 1 : tabs.length, 0, tab);
+    return { tabs };
+  });
+  activateTab(tab.key);
+}
+
+/**
+ * Closes a tab. Closing never deletes or stops anything: a running turn keeps
+ * running in the CLI, and its view stays cached so reopening shows it again.
+ */
+export function closeTab(key: string): void {
+  const i = state.tabs.findIndex((t) => t.key === key);
+  if (i < 0) return;
+  const tabs = state.tabs.filter((t) => t.key !== key);
+  setState({ tabs });
+  if (state.activeTab === key) activateTab((tabs[i] || tabs[i - 1])?.key ?? null);
+  else persistTabs();
+}
+
+export function closeOtherTabs(key: string): void {
+  setState((s) => ({ tabs: s.tabs.filter((t) => t.key === key) }));
+  activateTab(key);
+}
+
+export function moveTab(from: string, to: string): void {
+  setState((s) => {
+    const tabs = [...s.tabs];
+    const a = tabs.findIndex((t) => t.key === from);
+    const b = tabs.findIndex((t) => t.key === to);
+    if (a < 0 || b < 0) return {};
+    const [t] = tabs.splice(a, 1);
+    tabs.splice(b, 0, t);
+    return { tabs };
+  });
+  persistTabs();
+}
+
+export function cycleTab(dir: 1 | -1): void {
+  const n = state.tabs.length;
+  if (!n) return;
+  const i = state.tabs.findIndex((t) => t.key === state.activeTab);
+  activateTab(state.tabs[(i + dir + n) % n].key);
+}
+
+// ---------------------------------------------------------------------------
+// Deleting sessions (Recycle Bin; see main/session-trash.ts)
+// ---------------------------------------------------------------------------
+
+function forgetSession(id: string): void {
+  setState((s) => {
+    const { [id]: _v, ...views } = s.views;
+    const wsLists: Record<string, WsList> = {};
+    for (const [k, l] of Object.entries(s.wsLists)) wsLists[k] = { ...l, ids: l.ids.filter((x) => x !== id) };
+    return {
+      views,
+      wsLists,
+      sessions: s.sessions.filter((x) => x.sessionId !== id),
+      deleted: [...s.deleted, id],
+      selection: s.selection ? s.selection.filter((x) => x !== id) : null,
+    };
+  });
+  for (const t of state.tabs.filter((t) => t.sessionId === id)) closeTab(t.key);
+}
+
+/**
+ * Moves sessions to the Windows Recycle Bin after confirmation. Sessions held
+ * by this desktop host are released first by restarting the host (an orderly
+ * shutdown: the CLI closes them normally); sessions open in another muse
+ * process (e.g. a terminal) are refused.
+ */
+export function confirmDeleteSessions(ids: string[]): void {
+  const rows = ids.map((id) => state.sessions.find((s) => s.sessionId === id)).filter((s): s is Session => !!s);
+  if (!rows.length) return;
+  const running = rows.filter((r) => r.status === 'running' || state.views[r.sessionId]?.activeTurnId);
+  if (running.length) {
+    toast('Không thể xoá session đang chạy. Hãy dừng lượt chat trước.', 'error');
+    return;
+  }
+  const heldHere = rows.some((r) => state.views[r.sessionId]?.mode === 'live' || r.status === 'idle');
+  const anyRunning = Object.values(state.views).some((v) => v.mode === 'live' && v.activeTurnId);
+  if (heldHere && anyRunning) {
+    toast('Có session khác đang chạy trên Desktop. Chờ xong rồi xoá lại (cần khởi động lại kết nối CLI để giải phóng session).', 'error');
+    return;
+  }
+  const names = rows.slice(0, 8).map((r) => {
+    const t = r.name || r.title || r.firstUserPrompt || r.sessionId;
+    return t.length > 70 ? t.slice(0, 68) + '…' : t;
+  });
+  if (rows.length > 8) names.push(`… và ${rows.length - 8} session khác`);
+  setState({
+    modal: {
+      kind: 'confirm',
+      title: rows.length === 1 ? 'Xoá session' : `Xoá ${rows.length} session`,
+      body:
+        'Thư mục của session (log hội thoại, file của subagent) sẽ được chuyển vào Thùng rác của Windows, nên bạn vẫn khôi phục được. ' +
+        'Muse CLI không có lệnh xoá riêng; sau khi xoá, CLI sẽ không còn thấy session này (kể cả muse resume trong terminal).' +
+        (heldHere ? ' Desktop sẽ khởi động lại kết nối tới Muse CLI trước để giải phóng session đang mở.' : ''),
+      detail: names,
+      confirmLabel: 'Chuyển vào Thùng rác',
+      danger: true,
+      onConfirm: () => deleteSessions(rows, heldHere),
+    },
+  });
+}
+
+async function deleteSessions(rows: Session[], restartFirst: boolean): Promise<void> {
+  if (restartFirst) await muse.host.restart();
+  let ok = 0;
+  const failed: string[] = [];
+  for (const r of rows) {
+    if (!r.path) {
+      failed.push('Session tạm (không có log trên đĩa).');
+      continue;
+    }
+    const res = await muse.sessions.trash({ sessionId: r.sessionId, logPath: r.path });
+    if (res.ok || res.reason === 'notFound') {
+      ok++;
+      forgetSession(r.sessionId);
+    } else failed.push(res.error || res.reason || 'lỗi');
+  }
+  setState({ selection: null });
+  if (ok) toast(ok === 1 ? 'Đã chuyển session vào Thùng rác.' : `Đã chuyển ${ok} session vào Thùng rác.`, 'ok');
+  if (failed.length) toast(`Không xoá được ${failed.length} session: ${[...new Set(failed)].join(' ')}`, 'error');
+}
+
+export function setSelection(sel: string[] | null): void {
+  setState({ selection: sel });
+}
+
+export function toggleSelected(id: string): void {
+  setState((s) => {
+    const cur = s.selection || [];
+    return { selection: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] };
+  });
+}
+
+export async function updatePrefs(patch: Partial<DesktopPrefs>): Promise<void> {
+  const next = await muse.prefs.set(patch);
+  setState({ prefs: next });
+}
+
+// ---------------------------------------------------------------------------
+// Opening sessions
+// ---------------------------------------------------------------------------
+
+/** Opens a session in a tab (focuses it if already open), read-only at first. */
+export async function openSession(id: string): Promise<void> {
+  const row = state.sessions.find((s) => s.sessionId === id);
+  openTabFor(id, row?.workspaceRoot || state.project);
+  await loadView(id);
+}
+
+/** Loads a session view with `session/read` (no lease, no load, no record). */
+async function loadView(id: string): Promise<void> {
+  const existing = state.views[id];
+  if (existing && !existing.error) return;
+  setState((s) => ({ views: { ...s.views, [id]: emptyView(id, 'read') } }));
+  const r = await read<{ session: Session; history: SessionHistory; viewCursor: string; lastTurn?: LastTurn }>('session/read', { sessionId: id, excludeItems: false });
+  if (!r.ok) {
+    patchView(id, () => ({ loading: false, error: errorText(r.error) }));
+    return;
+  }
+  const folded = await foldHistory(id, r.result.history, r.result.viewCursor);
+  upsertSessionRow(r.result.session);
+  // Restored tabs may predate the row lookup; fix their workspace.
+  if (r.result.session.workspaceRoot) {
+    setState((s) => ({ tabs: s.tabs.map((t) => (t.sessionId === id && !t.workspace ? { ...t, workspace: r.result.session.workspaceRoot! } : t)) }));
+  }
+  patchView(id, () => ({
+    ...sessionFacts(r.result.session),
+    ...folded,
+    lastTurn: r.result.lastTurn,
+    turnError: r.result.lastTurn?.terminal === 'failed' && r.result.lastTurn.error ? { ...r.result.lastTurn.error, turnId: r.result.lastTurn.turnId } : undefined,
+    loading: false,
+    mode: 'read',
+  }));
+}
+
+/**
+ * Loads the session on this desktop host (`session/resume`), which is what the
+ * TUI does on `muse resume`. Only called from a user action.
+ */
+export async function ensureLive(id: string): Promise<boolean> {
+  const v = state.views[id];
+  if (v?.mode === 'live') return true;
+  if (!v) setState((s) => ({ views: { ...s.views, [id]: emptyView(id, 'read') } }));
+  const r = await act<{ session: Session; history: SessionHistory; viewCursor: string; lastTurn?: LastTurn }>('session/resume', { commandId: uuidv7(), sessionId: id, history: 'auto' });
+  if (!r.ok) {
+    fail(r, 'Không thể tiếp tục session');
+    patchView(id, () => ({ loading: false }));
+    return false;
+  }
+  const folded = await foldHistory(id, r.result.history, r.result.viewCursor);
+  upsertSessionRow(r.result.session);
+  patchView(id, (cur) => ({
+    ...sessionFacts(r.result.session),
+    ...(folded.order && folded.order.length ? folded : { viewCursor: r.result.viewCursor }),
+    lastTurn: r.result.lastTurn ?? cur.lastTurn,
+    loading: false,
+    mode: 'live',
+    error: undefined,
+  }));
+  // Pull full payloads of anything already pending (read-only fold).
+  const pend = await read<{ approvals: ApprovalRequestParams[]; userInputs: UserInputRequestParams[] }>('approval/listPending', { sessionId: id });
+  if (pend.ok) {
+    patchView(id, (cur) => ({
+      approvals: Object.fromEntries(pend.result.approvals.map((a) => [a.approvalId, a])),
+      inputs: { ...cur.inputs, ...Object.fromEntries(pend.result.userInputs.map((u) => [u.userInputId, u])) },
+    }));
+  }
+  return true;
+}
+
+async function startNewSession(): Promise<string | null> {
+  if (!state.project) {
+    toast('Hãy chọn thư mục dự án trước khi bắt đầu session.', 'error');
+    return null;
+  }
+  const d = state.draft;
+  const params: Record<string, unknown> = { commandId: uuidv7(), workspaceRoot: state.project };
+  if (d.modelId) params.modelId = d.modelId;
+  if (d.profileId) params.permissionProfile = d.profileId;
+  const r = await act<{ session: Session; viewCursor: string }>('session/start', params);
+  if (!r.ok) {
+    fail(r, 'Không tạo được session');
+    return null;
+  }
+  const s = r.result.session;
+  const view: SessionView = { ...emptyView(s.sessionId, 'live'), ...sessionFacts(s), loading: false, viewCursor: r.result.viewCursor, effort: d.effort ?? null };
+  setState((st) => ({ views: { ...st.views, [s.sessionId]: view } }));
+  // The draft tab becomes this session's tab.
+  if (state.activeTab) updateActiveTab({ sessionId: s.sessionId, draft: {} });
+  else openTabFor(s.sessionId, state.project);
+  upsertSessionRow(s);
+  if (d.effort) await act('session/setReasoningEffort', { commandId: uuidv7(), sessionId: s.sessionId, reasoningEffort: d.effort });
+  return s.sessionId;
+}
+
+// ---------------------------------------------------------------------------
+// Turns
+// ---------------------------------------------------------------------------
+
+export interface Attachment {
+  name: string;
+  mediaType: string;
+  base64: string;
+}
+
+export async function sendPrompt(text: string, attachments: Attachment[], opts: { skill?: { selector: string; args?: string }; displayText?: string } = {}): Promise<boolean> {
+  let id = state.activeId;
+  if (!id) id = await startNewSession();
+  else if (!(await ensureLive(id))) return false;
+  if (!id) return false;
+  const v = state.views[id];
+  const input: any[] = [];
+  if (opts.skill) input.push({ type: 'skill', selector: opts.skill.selector, ...(opts.skill.args ? { arguments: opts.skill.args } : {}) });
+  if (text && !opts.skill) input.push({ type: 'text', text });
+  for (const a of attachments) input.push({ type: 'image', mediaType: a.mediaType, base64Data: a.base64 });
+  if (!input.length) return false;
+  const params: Record<string, unknown> = { commandId: uuidv7(), sessionId: id, input };
+  if (opts.displayText) params.displayText = opts.displayText;
+  if (v?.activeTurnId) params.ifBusy = 'queue';
+  const r = await act<{ turnId: string; disposition: string }>('turn/start', params);
+  if (!r.ok) {
+    fail(r, 'Không gửi được');
+    return false;
+  }
+  if (r.result.disposition === 'queued') {
+    patchView(id, (cur) => ({ queued: [...cur.queued, { turnId: r.result.turnId, commandId: params.commandId as string, displayText: text }] }));
+    toast('Đã xếp hàng: sẽ chạy sau lượt hiện tại.');
+  } else {
+    patchView(id, () => ({ activeTurnId: r.result.turnId, turnError: undefined }));
+  }
+  return true;
+}
+
+export async function steer(text: string): Promise<void> {
+  const id = state.activeId;
+  const v = id ? state.views[id] : undefined;
+  if (!id || !v?.activeTurnId) return;
+  const r = await act('turn/steer', { commandId: uuidv7(), sessionId: id, expectedTurnId: v.activeTurnId, input: [{ type: 'text', text }] });
+  fail(r, 'Không chèn được vào lượt đang chạy');
+}
+
+export async function runUserShell(cmd: string): Promise<void> {
+  let id = state.activeId;
+  if (!id) id = await startNewSession();
+  else if (!(await ensureLive(id))) return;
+  if (!id) return;
+  const caps = state.host.status === 'ready' ? state.host.init.grantedCapabilities : [];
+  if (!caps.includes('userShell')) {
+    toast('Muse CLI không cấp quyền userShell cho kết nối này.', 'error');
+    return;
+  }
+  fail(await act('session/userShell', { commandId: uuidv7(), sessionId: id, commandText: cmd }), 'Không chạy được lệnh');
+}
+
+export async function interrupt(): Promise<void> {
+  const id = state.activeId;
+  const v = id ? state.views[id] : undefined;
+  if (!id || !v) return;
+  fail(await act('turn/interrupt', { commandId: uuidv7(), sessionId: id, ...(v.activeTurnId ? { turnId: v.activeTurnId } : {}) }), 'Không dừng được');
+}
+
+export async function unqueue(turnId: string): Promise<void> {
+  const id = state.activeId;
+  if (!id) return;
+  const r = await act('turn/unqueue', { commandId: uuidv7(), sessionId: id, turnId });
+  if (r.ok) patchView(id, (v) => ({ queued: v.queued.filter((q) => q.turnId !== turnId) }));
+  else fail(r, 'Không rút lại được');
+}
+
+// ---------------------------------------------------------------------------
+// Session-level commands
+// ---------------------------------------------------------------------------
+
+export async function setModel(modelId: string): Promise<void> {
+  const m = state.models?.models.find((x) => x.modelId === modelId);
+  const id = state.activeId;
+  if (!id) {
+    updateActiveTab({ draft: { ...state.draft, modelId } });
+    return;
+  }
+  if (!(await ensureLive(id))) return;
+  const r = await act('session/setModel', { commandId: uuidv7(), sessionId: id, model: { modelId, ...(m ? { providerId: m.providerId, profileId: m.profileId } : {}) } });
+  if (r.ok) patchView(id, () => ({ modelId }));
+  else fail(r, 'Không đổi được model');
+}
+
+export async function setEffort(effort: ReasoningEffort): Promise<void> {
+  const id = state.activeId;
+  if (!id) {
+    updateActiveTab({ draft: { ...state.draft, effort } });
+    return;
+  }
+  if (!(await ensureLive(id))) return;
+  const r = await act('session/setReasoningEffort', { commandId: uuidv7(), sessionId: id, reasoningEffort: effort });
+  if (r.ok) patchView(id, () => ({ effort }));
+  else fail(r, 'Không đổi được mức suy luận');
+}
+
+export async function setPermissionProfile(profileId: string): Promise<void> {
+  const id = state.activeId;
+  if (!id) {
+    updateActiveTab({ draft: { ...state.draft, profileId } });
+    return;
+  }
+  if (!(await ensureLive(id))) return;
+  const r = await act('session/setPermissionProfile', { commandId: uuidv7(), sessionId: id, profileId });
+  if (r.ok) patchView(id, () => ({ permissionProfileId: profileId }));
+  else fail(r, 'Không đổi được quyền');
+}
+
+export async function setApprovalMode(mode: string): Promise<void> {
+  const id = state.activeId;
+  if (!id || !(await ensureLive(id))) return;
+  const r = await act('session/setApprovalMode', { commandId: uuidv7(), sessionId: id, mode });
+  if (r.ok) patchView(id, () => ({ approvalMode: mode }));
+  else fail(r, 'Không đổi được chế độ phê duyệt');
+}
+
+export async function forkSession(sessionId: string, lastTurnId?: string): Promise<void> {
+  const r = await act<{ session: Session; history: SessionHistory; viewCursor: string }>('session/fork', {
+    commandId: uuidv7(),
+    sessionId,
+    ...(lastTurnId ? { cutPoint: { lastTurnId } } : {}),
+  });
+  if (!r.ok) return fail(r, 'Không rẽ nhánh được');
+  const s = r.result.session;
+  const folded = await foldHistory(s.sessionId, r.result.history, r.result.viewCursor);
+  setState((st) => ({ views: { ...st.views, [s.sessionId]: { ...emptyView(s.sessionId, 'live'), ...sessionFacts(s), ...folded, loading: false } } }));
+  upsertSessionRow(s);
+  openTabFor(s.sessionId, s.workspaceRoot || state.project);
+  toast('Đã tạo nhánh mới trong tab mới.', 'ok');
+}
+
+export async function sideChat(sessionId: string): Promise<void> {
+  if (!(await ensureLive(sessionId))) return;
+  const r = await act<{ session: Session; history: SessionHistory; viewCursor: string }>('session/sideChat', { commandId: uuidv7(), sessionId });
+  if (!r.ok) return fail(r, 'Không mở được side chat');
+  const s = r.result.session;
+  setState((st) => ({ views: { ...st.views, [s.sessionId]: { ...emptyView(s.sessionId, 'live'), ...sessionFacts(s), loading: false, viewCursor: r.result.viewCursor } } }));
+  upsertSessionRow(s);
+  openTabFor(s.sessionId, s.workspaceRoot || state.project);
+}
+
+export async function renameSession(sessionId: string, name: string): Promise<boolean> {
+  if (!(await ensureLive(sessionId))) return false;
+  const r = await act<{ name?: string }>('session/rename', { commandId: uuidv7(), sessionId, name });
+  if (!r.ok) {
+    fail(r, 'Không đổi tên được');
+    return false;
+  }
+  patchSessionRow(sessionId, { name: r.result.name || name });
+  return true;
+}
+
+export async function compact(): Promise<void> {
+  const id = state.activeId;
+  if (!id || !(await ensureLive(id))) return;
+  const r = await act<{ status: string; reason?: string }>('session/compact', { commandId: uuidv7(), sessionId: id });
+  if (!r.ok) return fail(r, 'Không nén được');
+  toast(r.result.status === 'noop' ? `Không có gì để nén (${r.result.reason || 'noop'}).` : 'Đang nén ngữ cảnh…');
+}
+
+export async function requestRecap(): Promise<void> {
+  const id = state.activeId;
+  if (!id || !(await ensureLive(id))) return;
+  const commandId = uuidv7();
+  const r = await act('recap/request', { commandId, sessionId: id });
+  if (!r.ok) return fail(r, 'Không tạo được recap');
+  setState({ modal: { kind: 'recap', sessionId: id, commandId } });
+}
+
+export async function stopAllTasks(): Promise<void> {
+  const id = state.activeId;
+  if (!id || !(await ensureLive(id))) return;
+  fail(await act('task/stopAll', { commandId: uuidv7(), sessionId: id }), 'Không dừng được tác vụ nền');
+}
+
+export async function goalCommand(verb: 'set' | 'edit' | 'clear' | 'pause' | 'resume', objective?: string): Promise<void> {
+  const id = state.activeId ?? (await startNewSession());
+  if (!id || !(await ensureLive(id))) return;
+  const params: Record<string, unknown> = { commandId: uuidv7(), sessionId: id };
+  if (verb === 'set' || verb === 'edit') params.objective = objective || '';
+  fail(await act(`goal/${verb}`, params), 'Lệnh goal thất bại');
+}
+
+export async function decideApproval(a: ApprovalRequestParams, choiceId: string, feedback?: string): Promise<void> {
+  const r = await act('approval/decide', {
+    commandId: uuidv7(),
+    sessionId: a.sessionId,
+    approvalId: a.approvalId,
+    choiceId,
+    requirementId: a.currentRequirementId,
+    ...(feedback ? { feedback } : {}),
+  });
+  if (!r.ok) fail(r, 'Không gửi được quyết định');
+}
+
+export async function answerInput(u: UserInputRequestParams, answers: Array<{ questionId: string; selectedLabel?: string; selectedLabels?: string[]; freeText?: string }>): Promise<void> {
+  fail(await act('userInput/answer', { commandId: uuidv7(), sessionId: u.sessionId, userInputId: u.userInputId, answers }), 'Không gửi được câu trả lời');
+}
+
+export async function clarifyInput(u: UserInputRequestParams, content: string): Promise<void> {
+  fail(await act('userInput/clarify', { commandId: uuidv7(), sessionId: u.sessionId, userInputId: u.userInputId, clarification: { format: 'text', content } }), 'Không gửi được');
+}
+
+export async function cancelInput(u: UserInputRequestParams): Promise<void> {
+  fail(await act('userInput/cancel', { commandId: uuidv7(), sessionId: u.sessionId, userInputId: u.userInputId }), 'Không huỷ được');
+}
+
+export async function exportSession(sessionId: string, redacted = false): Promise<void> {
+  const r = await muse.cli.exportSession({ sessionId, redacted });
+  if (r.canceled) return;
+  if (r.ok) toast(`Đã xuất: ${r.path}`, 'ok');
+  else toast(`Xuất thất bại: ${r.error}`, 'error');
+}
+
+/**
+ * Hand a session to the real CLI in a terminal. If this desktop host holds the
+ * session, the host is restarted first so the terminal can take the lease.
+ */
+export async function openInTerminal(sessionId?: string | null): Promise<void> {
+  const v = sessionId ? state.views[sessionId] : undefined;
+  const row = sessionId ? state.sessions.find((s) => s.sessionId === sessionId) : undefined;
+  const cwd = row?.workspaceRoot || state.project || undefined;
+  const go = async () => {
+    const r = await muse.cli.openTerminal({ cwd: cwd ?? undefined, args: sessionId ? ['resume', sessionId] : [] });
+    if (!r.ok) toast(`Không mở được terminal: ${r.error}`, 'error');
+  };
+  const anyRunning = Object.values(state.views).some((x) => x.mode === 'live' && x.activeTurnId);
+  if (v?.mode === 'live') {
+    if (anyRunning) {
+      toast('Có lượt chat đang chạy. Hãy chờ xong hoặc dừng trước khi chuyển sang terminal.', 'error');
+      return;
+    }
+    setState({
+      modal: {
+        kind: 'confirm',
+        title: 'Chuyển session sang terminal',
+        body: 'Session này đang được Desktop giữ. Desktop sẽ khởi động lại kết nối tới Muse CLI để giải phóng session (dữ liệu session không bị thay đổi), rồi mở terminal chạy muse resume.',
+        confirmLabel: 'Giải phóng và mở terminal',
+        onConfirm: async () => {
+          await muse.host.restart();
+          await go();
+        },
+      },
+    });
+    return;
+  }
+  await go();
+}
+
+export function seedComposer(text: string): void {
+  setState({ composerSeed: { text, nonce: Date.now() } });
+}
+
+export { act, read };

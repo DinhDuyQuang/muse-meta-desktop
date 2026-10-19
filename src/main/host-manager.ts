@@ -1,0 +1,208 @@
+import { app } from 'electron';
+import { homedir } from 'node:os';
+import { EventEmitter } from 'node:events';
+import type { InitializeResult } from '../shared/msp/msp';
+import type { ActivityEntry, CliInfo, HostState, RpcOutcome } from '../shared/ipc';
+import { BLOCKED_METHODS, classify } from '../shared/method-policy';
+import { locateCli, readReleaseInfo } from './cli-locator';
+import { MspClient, RpcError, type SpawnSpec } from './msp-client';
+import { getPrefs } from './prefs';
+
+/**
+ * Owns the single `muse serve` host the desktop app talks to.
+ *
+ * Starting the host only performs the MSP handshake (`initialize` +
+ * `initialized`). No session is loaded and no model call is made until the
+ * user acts.
+ */
+
+const clientInfo = () => ({ name: 'muse_desktop', title: 'Muse Desktop', version: app.getVersion() });
+const REQUESTED_CAPABILITIES = ['userShell', 'sessionListStream', 'sessionRename', 'feedback'];
+const MAX_ACTIVITY = 500;
+
+function hostEnv(info: CliInfo, direct: boolean): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  // Never leak Electron's own runtime switches into the CLI.
+  for (const k of Object.keys(env)) if (k.startsWith('ELECTRON_')) delete env[k];
+  // Verification only: point the CLI at a throwaway data home (never set by the app itself).
+  if (process.env.MUSE_DESKTOP_TEST_DATA_HOME) env.XDG_DATA_HOME = process.env.MUSE_DESKTOP_TEST_DATA_HOME;
+  if (direct) {
+    // Same variable the official launcher exports before exec'ing the binary.
+    const rel = readReleaseInfo(info);
+    if (rel) env.MUSE_RELEASE_INFO = rel;
+    else delete env.MUSE_RELEASE_INFO;
+  }
+  return env;
+}
+
+function hostArgs(): string[] {
+  const f = getPrefs().hostFlags;
+  const args = ['serve'];
+  // Verification only: deterministic echo provider + memory-only sessions
+  // (no model call, nothing written to the user's session store).
+  if (process.env.MUSE_DESKTOP_TEST_ECHO === '1') {
+    args.push('--provider', 'echo');
+    // With an isolated data home the sessions can be durable (needed to test deletion).
+    if (!process.env.MUSE_DESKTOP_TEST_DATA_HOME) args.push('--no-session-log');
+  }
+  if (f.trustWorkspace) args.push('--trust-workspace');
+  if (f.disableSandbox) args.push('--disable-sandbox');
+  if (f.sandboxNetwork) args.push('--sandbox-network', f.sandboxNetwork);
+  return args;
+}
+
+export function buildSpawnSpec(info: CliInfo, args: string[], cwd: string): SpawnSpec | null {
+  const wantLauncher = getPrefs().launchMode === 'launcher';
+  const useLauncher = (wantLauncher && !!info.launcherPath) || (!info.binaryPath && !!info.launcherPath);
+  if (useLauncher && info.launcherPath) {
+    // cmd.exe /s /c ""C:\...\muse.cmd" serve ..." — args are fixed flags, no user text.
+    const line = `/d /s /c ""${info.launcherPath}" ${args.join(' ')}"`;
+    return { command: process.env.ComSpec || 'cmd.exe', args: [line], cwd, env: hostEnv(info, false), verbatim: true };
+  }
+  if (info.binaryPath) return { command: info.binaryPath, args, cwd, env: hostEnv(info, true) };
+  return null;
+}
+
+export class HostManager extends EventEmitter {
+  private client: MspClient | null = null;
+  private state: HostState = { status: 'idle' };
+  private starting: Promise<HostState> | null = null;
+  private activityLog: ActivityEntry[] = [];
+  private bootLog: string[] = [];
+
+  getState(): HostState {
+    return this.state;
+  }
+
+  get activity(): ActivityEntry[] {
+    return this.activityLog;
+  }
+
+  get stderr(): string[] {
+    return this.client ? [...this.client.stderr] : [...this.bootLog];
+  }
+
+  private setState(s: HostState): void {
+    this.state = s;
+    this.emit('state', s);
+  }
+
+  start(): Promise<HostState> {
+    if (this.state.status === 'ready') return Promise.resolve(this.state);
+    if (this.starting) return this.starting;
+    this.starting = this.doStart().finally(() => {
+      this.starting = null;
+    });
+    return this.starting;
+  }
+
+  private async doStart(): Promise<HostState> {
+    this.bootLog = [];
+    this.setState({ status: 'starting', log: [] });
+    const cli = await locateCli(getPrefs().cliPathOverride);
+    if (!cli.found) {
+      this.setState({ status: 'cli-missing', cli });
+      return this.state;
+    }
+    const spec = buildSpawnSpec(cli, hostArgs(), homedir());
+    if (!spec) {
+      this.setState({ status: 'cli-missing', cli });
+      return this.state;
+    }
+    const client = new MspClient();
+    this.client = client;
+    client.on('stderr', (line: string) => {
+      if (this.state.status === 'starting') {
+        this.bootLog.push(line);
+        this.setState({ status: 'starting', log: [...this.bootLog].slice(-30) });
+      }
+    });
+    client.on('notification', (method: string, params: unknown) => this.emit('notification', method, params));
+    client.on('serverRequest', (method: string, params: unknown, id: unknown) => {
+      // MSP: the response is a presentation receipt only. Decisions travel as
+      // approval/decide or userInput/answer once the user acts.
+      client.respond(id, {});
+      this.emit('serverRequest', method, params);
+    });
+    client.on('exit', (code: number | null) => {
+      if (this.client !== client) return;
+      this.client = null;
+      const log = [...client.stderr].slice(-40);
+      if (this.state.status === 'ready' || this.state.status === 'starting') {
+        this.setState({ status: 'error', message: `muse serve đã dừng (exit ${code ?? 'null'})`, log, cli });
+      }
+    });
+
+    try {
+      client.start(spec);
+      // Launcher mode can download an update before serving; allow time.
+      const init = await client.request<InitializeResult>(
+        'initialize',
+        {
+          clientInfo: clientInfo(),
+          capabilities: { experimentalApi: true, requestedCapabilities: REQUESTED_CAPABILITIES, userInputDialogs: true },
+        },
+        10 * 60_000,
+      );
+      client.notify('initialized');
+      this.setState({ status: 'ready', init, cli, startedAt: Date.now() });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      const log = [...client.stderr].slice(-40);
+      await client.stop(1000);
+      this.client = null;
+      this.setState({ status: 'error', message, log, cli });
+    }
+    return this.state;
+  }
+
+  async stop(): Promise<void> {
+    const c = this.client;
+    this.client = null;
+    if (c) await c.stop();
+    this.setState({ status: 'idle' });
+  }
+
+  async restart(): Promise<HostState> {
+    await this.stop();
+    return this.start();
+  }
+
+  private record(entry: ActivityEntry): void {
+    this.activityLog.push(entry);
+    if (this.activityLog.length > MAX_ACTIVITY) this.activityLog.shift();
+    this.emit('activity', entry);
+  }
+
+  /** Policy-checked MSP call used by the renderer. */
+  async call(method: string, params: unknown, opts: { userGesture?: boolean; timeoutMs?: number } = {}): Promise<RpcOutcome> {
+    const t0 = Date.now();
+    const cls = classify(method);
+    if (BLOCKED_METHODS.has(method) || !cls) {
+      const message = BLOCKED_METHODS.has(method)
+        ? `${method} bị chặn: ứng dụng không gọi phương thức này.`
+        : `${method} không nằm trong danh sách phương thức được phép.`;
+      this.record({ at: t0, method, cls: BLOCKED_METHODS.has(method) ? 'blocked' : 'unknown', ok: false, ms: 0, error: message });
+      return { ok: false, error: { code: -1, message, data: { kind: 'desktopPolicy' } } };
+    }
+    if (cls !== 'read' && !opts.userGesture) {
+      const message = `${method} (${cls}) cần thao tác trực tiếp của người dùng.`;
+      this.record({ at: t0, method, cls, ok: false, ms: 0, error: message });
+      return { ok: false, error: { code: -1, message, data: { kind: 'desktopPolicy' } } };
+    }
+    const client = this.client;
+    if (!client || this.state.status !== 'ready') {
+      return { ok: false, error: { code: -2, message: 'Muse CLI host chưa sẵn sàng.', data: { kind: 'hostNotReady' } } };
+    }
+    try {
+      const result = await client.request(method, params, opts.timeoutMs ?? 120_000);
+      this.record({ at: t0, method, cls, ok: true, ms: Date.now() - t0 });
+      return { ok: true, result };
+    } catch (e) {
+      const shape =
+        e instanceof RpcError ? e.shape : { code: -3, message: e instanceof Error ? e.message : String(e), data: { kind: 'transport' } };
+      this.record({ at: t0, method, cls, ok: false, ms: Date.now() - t0, error: shape.message });
+      return { ok: false, error: shape };
+    }
+  }
+}
