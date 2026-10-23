@@ -31,9 +31,13 @@ function ApprovalCard({ a }: { a: ApprovalRequestParams }) {
   const [busy, setBusy] = useState(false);
   const needsFeedback = a.availableChoices.some((c) => c.acceptsFeedback);
   const decide = async (choiceId: string, withFeedback: boolean) => {
+    if (busy) return;
     setBusy(true);
-    await decideApproval(a, choiceId, withFeedback && feedback.trim() ? feedback.trim() : undefined);
-    setBusy(false);
+    const ok = await decideApproval(a, choiceId, withFeedback && feedback.trim() ? feedback.trim() : undefined);
+    // On success the card is replaced (next stage) or removed (resolved); keep the buttons
+    // locked meanwhile so repeated clicks can't send duplicate decisions. Safety unlock after 8 s.
+    if (ok) setTimeout(() => setBusy(false), 8000);
+    else setBusy(false);
   };
   return (
     <div className="approval" role="alertdialog" aria-label="Yêu cầu phê duyệt">
@@ -94,20 +98,35 @@ function InputCard({ u }: { u: UserInputRequestParams }) {
       return { ...s, [qid]: cur.includes(label) ? cur.filter((x) => x !== label) : [...cur, label] };
     });
 
+  // MSP SS5.10.2: each answer carries exactly ONE of selectedLabel / selectedLabels / freeText.
+  // When the user picks an option AND types text, the text travels as `note` so neither is lost.
+  const buildAnswer = (q: UserInputRequestParams['questions'][number]) => {
+    const chosen = sel[q.id] || [];
+    const ft = (free[q.id] || '').trim();
+    const a: { questionId: string; selectedLabel?: string; selectedLabels?: string[]; freeText?: string; note?: string } = { questionId: q.id };
+    if (chosen.length) {
+      if (q.selection.mode === 'multiple') a.selectedLabels = chosen;
+      else a.selectedLabel = chosen[0];
+      if (ft) a.note = ft;
+    } else if (ft) {
+      a.freeText = ft;
+    }
+    return a;
+  };
+
+  const answered = (q: UserInputRequestParams['questions'][number]) => {
+    const chosen = sel[q.id] || [];
+    if (!chosen.length) return !!(free[q.id] || '').trim();
+    if (q.selection.mode !== 'multiple') return true;
+    const { minSelections, maxSelections } = q.selection;
+    return (minSelections == null || chosen.length >= minSelections) && (maxSelections == null || chosen.length <= maxSelections);
+  };
+  const ready = u.questions.every(answered);
+
   const submit = async () => {
+    if (busy) return;
     setBusy(true);
-    await answerInput(
-      u,
-      u.questions.map((q) => {
-        const chosen = sel[q.id] || [];
-        const ft = (free[q.id] || '').trim();
-        const base: { questionId: string; selectedLabel?: string; selectedLabels?: string[]; freeText?: string } = { questionId: q.id };
-        if (q.selection.mode === 'multiple') base.selectedLabels = chosen;
-        else if (chosen[0]) base.selectedLabel = chosen[0];
-        if (ft) base.freeText = ft;
-        return base;
-      }),
-    );
+    await answerInput(u, u.questions.map(buildAnswer));
     setBusy(false);
   };
 
@@ -130,11 +149,11 @@ function InputCard({ u }: { u: UserInputRequestParams }) {
               );
             })}
           </div>
-          <input className="input" placeholder="Câu trả lời khác (tuỳ chọn)" value={free[q.id] || ''} onChange={(e) => setFree((f) => ({ ...f, [q.id]: e.target.value }))} />
+          <input className="input" placeholder="Câu trả lời khác, hoặc ghi chú kèm lựa chọn (tuỳ chọn)" maxLength={500} value={free[q.id] || ''} onChange={(e) => setFree((f) => ({ ...f, [q.id]: e.target.value }))} />
         </fieldset>
       ))}
       <div className="row gap wrap">
-        <button className="btn primary small" disabled={busy} onClick={() => void submit()}>
+        <button className="btn primary small" disabled={busy || !ready} title={ready ? undefined : 'Hãy trả lời mọi câu hỏi'} onClick={() => void submit()}>
           Gửi trả lời
         </button>
         <button className="btn small" disabled={busy} onClick={() => void cancelInput(u)}>

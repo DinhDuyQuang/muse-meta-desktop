@@ -10,6 +10,7 @@ import { SidePanel } from './SidePanel';
 import { Modals } from './Modals';
 import { Toasts } from './Toasts';
 import { StartupScreen } from './StartupScreen';
+import { SandboxNotice } from './SandboxNotice';
 
 export function App() {
   const hostStatus = useStore((s) => s.host.status);
@@ -33,6 +34,7 @@ export function App() {
             <div className="main-body">
               <div className="conversation">
                 <Transcript />
+                <SandboxNotice />
                 <Composer />
               </div>
               {panel && <SidePanel />}

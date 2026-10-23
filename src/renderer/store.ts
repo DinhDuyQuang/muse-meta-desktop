@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type {
   AccountState,
+  ApprovalDecideResult,
   ApprovalRequestParams,
   ContextUsage,
   CumulativeTokenUsage,
@@ -211,6 +212,35 @@ function patchView(id: string, fn: (v: SessionView) => Partial<SessionView>): vo
   });
 }
 
+/**
+ * Approvals / user-input prompts that already reached a terminal state, keyed
+ * `sessionId|id`. The host can deliver a late `approval/updated` (e.g. the
+ * auto-review verdict lands after the user decided) or a re-issued
+ * `*\/request` after the matching `*\/resolved`/`settled`; folding those would
+ * resurrect a card whose every click then fails with "already resolved".
+ */
+const settledPrompts = new Set<string>();
+const promptKey = (sessionId: string, id: string) => `${sessionId}|${id}`;
+const isSettled = (sessionId: string, id: string) => settledPrompts.has(promptKey(sessionId, id));
+
+function markApprovalSettled(sessionId: string, approvalId: string): void {
+  settledPrompts.add(promptKey(sessionId, approvalId));
+  patchView(sessionId, (v) => {
+    if (!v.approvals[approvalId]) return {};
+    const { [approvalId]: _gone, ...rest } = v.approvals;
+    return { approvals: rest };
+  });
+}
+
+function markInputSettled(sessionId: string, userInputId: string): void {
+  settledPrompts.add(promptKey(sessionId, userInputId));
+  patchView(sessionId, (v) => {
+    if (!v.inputs[userInputId]) return {};
+    const { [userInputId]: _gone, ...rest } = v.inputs;
+    return { inputs: rest };
+  });
+}
+
 function emptyView(sessionId: string, mode: SessionView['mode']): SessionView {
   return { sessionId, mode, loading: true, order: [], items: {}, activeTurnId: null, queued: [], approvals: {}, inputs: {} };
 }
@@ -335,17 +365,23 @@ function foldEvent(v: SessionView, method: string, p: any): Partial<SessionView>
       return { ...cur, branch: p.branch };
     case 'approval/requested':
     case 'approval/updated': {
+      if (isSettled(v.sessionId, p.approvalId)) return cur;
       const prev = v.approvals[p.approvalId];
+      // An update for an approval we never saw requested carries no full subject; don't invent a card from it.
+      if (!prev && method === 'approval/updated' && !p.subject) return cur;
       const merged = { ...(prev || {}), ...p } as ApprovalRequestParams;
       return { ...cur, approvals: { ...v.approvals, [p.approvalId]: merged } };
     }
     case 'approval/resolved': {
+      settledPrompts.add(promptKey(v.sessionId, p.approvalId));
       const { [p.approvalId]: _gone, ...rest } = v.approvals;
       return { ...cur, approvals: rest };
     }
     case 'userInput/requested':
+      if (isSettled(v.sessionId, p.userInputId)) return cur;
       return { ...cur, inputs: { ...v.inputs, [p.userInputId]: p } };
     case 'userInput/settled': {
+      settledPrompts.add(promptKey(v.sessionId, p.userInputId));
       const { [p.userInputId]: _gone, ...rest } = v.inputs;
       return { ...cur, inputs: rest };
     }
@@ -1054,8 +1090,8 @@ export async function ensureLive(id: string): Promise<boolean> {
   const pend = await read<{ approvals: ApprovalRequestParams[]; userInputs: UserInputRequestParams[] }>('approval/listPending', { sessionId: id });
   if (pend.ok) {
     patchView(id, (cur) => ({
-      approvals: Object.fromEntries(pend.result.approvals.map((a) => [a.approvalId, a])),
-      inputs: { ...cur.inputs, ...Object.fromEntries(pend.result.userInputs.map((u) => [u.userInputId, u])) },
+      approvals: Object.fromEntries(pend.result.approvals.filter((a) => !isSettled(id, a.approvalId)).map((a) => [a.approvalId, a])),
+      inputs: { ...cur.inputs, ...Object.fromEntries(pend.result.userInputs.filter((u) => !isSettled(id, u.userInputId)).map((u) => [u.userInputId, u])) },
     }));
   }
   return true;
@@ -1276,7 +1312,8 @@ export async function goalCommand(verb: 'set' | 'edit' | 'clear' | 'pause' | 're
   fail(await act(`goal/${verb}`, params), 'Lệnh goal thất bại');
 }
 
-export async function decideApproval(a: ApprovalRequestParams, choiceId: string, feedback?: string): Promise<void> {
+/** Returns true when the host accepted the decision. */
+export async function decideApproval(a: ApprovalRequestParams, choiceId: string, feedback?: string): Promise<boolean> {
   const r = await act('approval/decide', {
     commandId: uuidv7(),
     sessionId: a.sessionId,
@@ -1285,11 +1322,33 @@ export async function decideApproval(a: ApprovalRequestParams, choiceId: string,
     requirementId: a.currentRequirementId,
     ...(feedback ? { feedback } : {}),
   });
-  if (!r.ok) fail(r, 'Không gửi được quyết định');
+  if (r.ok) {
+    // terminal=true: this decision closed the approval; drop the card now instead of waiting for approval/resolved.
+    if ((r.result as ApprovalDecideResult | undefined)?.terminal) markApprovalSettled(a.sessionId, a.approvalId);
+    return true;
+  }
+  const kind = r.error.data?.kind;
+  if (kind === 'approvalAlreadyResolved' || kind === 'approvalNotFound') {
+    // Someone (an earlier click, the auto-reviewer, policy) already settled it; the card is stale.
+    markApprovalSettled(a.sessionId, a.approvalId);
+    const res = r.error.data?.resolution as { decision?: string; resolvedBy?: string } | undefined;
+    toast(res ? `Yêu cầu này đã được xử lý (${res.decision}${res.resolvedBy ? `, bởi ${res.resolvedBy}` : ''}).` : 'Yêu cầu này đã được xử lý.', 'info');
+    return false;
+  }
+  fail(r, 'Không gửi được quyết định');
+  return false;
 }
 
-export async function answerInput(u: UserInputRequestParams, answers: Array<{ questionId: string; selectedLabel?: string; selectedLabels?: string[]; freeText?: string }>): Promise<void> {
-  fail(await act('userInput/answer', { commandId: uuidv7(), sessionId: u.sessionId, userInputId: u.userInputId, answers }), 'Không gửi được câu trả lời');
+export async function answerInput(u: UserInputRequestParams, answers: Array<{ questionId: string; selectedLabel?: string; selectedLabels?: string[]; freeText?: string; note?: string }>): Promise<void> {
+  const r = await act('userInput/answer', { commandId: uuidv7(), sessionId: u.sessionId, userInputId: u.userInputId, answers });
+  if (r.ok) return;
+  const kind = r.error.data?.kind;
+  if (kind === 'userInputAlreadySettled' || kind === 'userInputNotFound') {
+    markInputSettled(u.sessionId, u.userInputId);
+    toast('Câu hỏi này đã được xử lý.', 'info');
+    return;
+  }
+  fail(r, 'Không gửi được câu trả lời');
 }
 
 export async function clarifyInput(u: UserInputRequestParams, content: string): Promise<void> {
@@ -1340,6 +1399,37 @@ export async function openInTerminal(sessionId?: string | null): Promise<void> {
     return;
   }
   await go();
+}
+
+/**
+ * `muse serve` on Windows reports `sandboxAvailability: unavailable` (the TUI
+ * uses the windows_elevated backend, the stdio host does not), so every shell
+ * tool call fails with "sandbox enforcement unavailable". The only host-side
+ * remedy is `--disable-sandbox`; the user must opt in explicitly.
+ */
+export function confirmDisableSandbox(): void {
+  setState({
+    modal: {
+      kind: 'confirm',
+      title: 'Tắt sandbox cho muse serve',
+      body:
+        'Muse CLI ở chế độ serve báo sandbox không khả dụng trên Windows, nên mọi lệnh shell của model đều bị chặn. ' +
+        'Bật --disable-sandbox sẽ cho lệnh shell chạy trực tiếp với quyền của tài khoản Windows của bạn (không giới hạn file/mạng). ' +
+        'Các lệnh vẫn đi qua cơ chế phê duyệt như cũ. Desktop sẽ khởi động lại kết nối tới Muse CLI; có thể tắt lại trong Cài đặt ▸ Desktop.',
+      confirmLabel: 'Tắt sandbox và kết nối lại',
+      onConfirm: async () => {
+        const anyRunning = Object.values(state.views).some((x) => x.mode === 'live' && x.activeTurnId);
+        if (anyRunning) {
+          toast('Có lượt chat đang chạy. Hãy chờ xong hoặc dừng trước khi kết nối lại.', 'error');
+          return;
+        }
+        const f = state.prefs?.hostFlags;
+        if (!f) return;
+        await updatePrefs({ hostFlags: { ...f, disableSandbox: true } });
+        await muse.host.restart();
+      },
+    },
+  });
 }
 
 export function seedComposer(text: string): void {

@@ -2060,6 +2060,24 @@ details.raw summary {
   color: var(--accent);
 }
 
+/* ---------- sandbox unavailable notice (above composer) ---------- */
+.sandbox-notice {
+  max-width: 860px;
+  width: calc(100% - 40px);
+  margin: 6px auto 0;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--yellow) 55%, var(--border));
+  background: color-mix(in srgb, var(--yellow) 8%, var(--surface));
+  border-radius: 10px;
+}
+
+.sandbox-notice strong {
+  color: var(--yellow);
+}
+
 /* ---------- CLI update ---------- */
 .cli-update {
   display: flex;
