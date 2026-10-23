@@ -17,7 +17,8 @@ Gỡ cài đặt: Start Menu ▸ "Gỡ cài đặt Muse Desktop", hoặc Setting
 - Nhiều dự án (thư mục), mỗi dự án có danh sách session riêng; mở nhiều session cùng lúc thành tab.
 - Chat với Muse qua `muse serve` (Muse Session Protocol): streaming, tool call, phê duyệt, câu hỏi, subagent, todo, goal.
 - Lệnh slash của TUI, skills, `!lệnh` để chạy shell; chức năng chỉ có trong TUI có nút "Mở trong terminal".
-- Usage (`/usage`) từ dữ liệu CLI đã ghi nhận, không gửi yêu cầu thêm tới model.
+- Usage (`/usage`) từ dữ liệu CLI đã ghi nhận, không gửi yêu cầu thêm tới model: cửa sổ 5 giờ và hạn mức tuần (% đã dùng, thời điểm đặt lại) ở header và bảng Usage.
+- Kiểm tra và cập nhật Muse Code CLI (Cài đặt ▸ Desktop, hoặc bảng Trạng thái): đọc manifest kênh phát hành, cập nhật bằng chính launcher chính thức (`.muse-launcher.ps1`).
 - Cài đặt Muse CLI (ghi qua chính CLI, có xác nhận), tài khoản, quyền, MCP/plugins/hooks, 24 theme giống TUI.
 - Xoá session: chuyển thư mục session vào Thùng rác của Windows (CLI không có lệnh xoá).
 - Nhật ký mọi lệnh gửi tới CLI, phân loại chỉ đọc / ghi session / ghi cấu hình / dùng model.

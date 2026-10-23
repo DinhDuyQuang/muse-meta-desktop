@@ -83,3 +83,57 @@ export function prettyJson(raw?: string): string {
     return raw;
   }
 }
+
+export interface UsageLimit {
+  key: string;
+  /** Short label for the header meter ("5h", "Tuần"). */
+  short: string;
+  /** Full label for the usage panel. */
+  label: string;
+  usedPercent: number;
+  resetsAtMs: number;
+  /** The reset time has passed, so the percentage is from the previous period. */
+  stale: boolean;
+}
+
+const LIMIT_LABEL: Record<string, [string, string]> = {
+  weekly: ['Tuần', 'Hạn mức tuần'],
+  monthly: ['Tháng', 'Hạn mức tháng'],
+  daily: ['Ngày', 'Hạn mức ngày'],
+};
+
+/**
+ * Every limit block in a `SubscriptionUsage` payload, in display order:
+ * the rolling window (5h), weekly, then any other `{usedPercent, resetsAtMs}`
+ * block a newer CLI may add (e.g. `monthly`).
+ */
+export function usageLimits(usage: unknown, now = Date.now()): UsageLimit[] {
+  if (!usage || typeof usage !== 'object') return [];
+  const out: UsageLimit[] = [];
+  const order = ['window', 'weekly', 'monthly'];
+  const keys = Object.keys(usage).sort((a, b) => {
+    const ia = order.indexOf(a);
+    const ib = order.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  for (const key of keys) {
+    const b = (usage as Record<string, any>)[key];
+    if (!b || typeof b !== 'object' || typeof b.usedPercent !== 'number' || typeof b.resetsAtMs !== 'number') continue;
+    let short: string;
+    let label: string;
+    if (key === 'window') {
+      const mins = typeof b.windowDurationMins === 'number' && b.windowDurationMins > 0 ? b.windowDurationMins : 300;
+      const span = mins % 60 === 0 ? `${mins / 60}h` : `${mins}m`;
+      short = span;
+      label = `Cửa sổ ${mins % 60 === 0 ? `${mins / 60} giờ` : `${mins} phút`}`;
+    } else {
+      [short, label] = LIMIT_LABEL[key] || [key, `Hạn mức ${key}`];
+    }
+    out.push({ key, short, label, usedPercent: b.usedPercent, resetsAtMs: b.resetsAtMs, stale: b.resetsAtMs <= now });
+  }
+  return out;
+}
+
+export function usageLevel(pct: number): '' | 'warning' | 'blocked' {
+  return pct >= 90 ? 'blocked' : pct >= 70 ? 'warning' : '';
+}

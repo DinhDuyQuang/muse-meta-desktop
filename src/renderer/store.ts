@@ -19,7 +19,7 @@ import type {
   TurnRef,
   UserInputRequestParams,
 } from '../shared/msp/msp';
-import type { CliFilesSnapshot, DesktopPrefs, HostState, RpcErrorShape, RpcOutcome } from '../shared/ipc';
+import type { CliFilesSnapshot, CliUpdateCheck, CliUpdateResult, DesktopPrefs, HostState, RpcErrorShape, RpcOutcome } from '../shared/ipc';
 import { uuidv7 } from '../shared/uuid';
 import { act, muse, read } from './api';
 import { samePath } from './format';
@@ -135,6 +135,8 @@ export interface State {
   views: Record<string, SessionView>;
   usage: SubscriptionUsage | null;
   usageFromCache: boolean;
+  /** CLI update check / update progress (shared by Settings and the status panel). */
+  cliUpdate: { check: CliUpdateCheck | null; busy: 'checking' | 'updating' | null; result: CliUpdateResult | null };
   models: ModelListResult | null;
   profiles: PermissionProfileRow[];
   account: AccountState | null;
@@ -165,6 +167,7 @@ const initial: State = {
   views: {},
   usage: null,
   usageFromCache: false,
+  cliUpdate: { check: null, busy: null, result: null },
   models: null,
   profiles: [],
   account: null,
@@ -580,6 +583,81 @@ async function onHostReady(): Promise<void> {
 export async function refreshAccount(): Promise<void> {
   const a = await read<AccountState>('account/read');
   if (a.ok) setState({ account: a.result });
+}
+
+/** Re-reads the host's last usage observation (read-only, no model call). */
+export async function refreshUsage(): Promise<void> {
+  const r = await read<{ usage?: SubscriptionUsage }>('usage/read');
+  if (r.ok && r.result.usage) setState({ usage: r.result.usage, usageFromCache: false });
+  else if (!r.ok) toast(errorText(r.error), 'error');
+}
+
+// ---------------------------------------------------------------------------
+// Muse Code CLI update
+// ---------------------------------------------------------------------------
+
+function patchCliUpdate(p: Partial<State['cliUpdate']>): void {
+  setState((s) => ({ cliUpdate: { ...s.cliUpdate, ...p } }));
+}
+
+/** Compares the installed CLI with its release channel. Read-only. */
+export async function checkCliUpdate(): Promise<void> {
+  if (state.cliUpdate.busy) return;
+  patchCliUpdate({ busy: 'checking', result: null });
+  try {
+    const check = await muse.cli.checkUpdate();
+    patchCliUpdate({ check });
+    if (!check.ok) toast(`Không kiểm tra được bản cập nhật: ${check.error}`, 'error');
+  } finally {
+    patchCliUpdate({ busy: null });
+  }
+}
+
+/** Asks for confirmation, runs the official launcher update, then reconnects. */
+export function confirmCliUpdate(): void {
+  const c = state.cliUpdate.check;
+  if (!c?.ok || !c.updateAvailable || !c.canUpdate || state.cliUpdate.busy) return;
+  const anyRunning = Object.values(state.views).some((v) => v.mode === 'live' && v.activeTurnId);
+  setState({
+    modal: {
+      kind: 'confirm',
+      title: 'Cập nhật Muse Code CLI',
+      body: `Launcher chính thức của Muse CLI sẽ tải và kiểm tra (sha256) phiên bản ${c.latest}, rồi chuyển sang dùng phiên bản này. Terminal và Desktop dùng chung bản cài nên cả hai đều được cập nhật.`,
+      detail: [
+        `Hiện tại: ${c.current || 'không rõ'} → Mới: ${c.latest} (kênh ${c.channel})`,
+        anyRunning
+          ? 'Có lượt chat đang chạy: Desktop sẽ không tự khởi động lại kết nối. Hãy khởi động lại sau khi lượt chat xong.'
+          : 'Sau khi cập nhật, Desktop khởi động lại kết nối tới CLI. Session đang mở được đóng có trật tự, dữ liệu không mất.',
+      ],
+      confirmLabel: 'Cập nhật',
+      onConfirm: () => void runCliUpdate(),
+    },
+  });
+}
+
+async function runCliUpdate(): Promise<void> {
+  patchCliUpdate({ busy: 'updating', result: null });
+  let result: CliUpdateResult;
+  try {
+    result = await muse.cli.update();
+  } finally {
+    patchCliUpdate({ busy: null });
+  }
+  patchCliUpdate({ result });
+  if (!result.ok) {
+    toast(`Cập nhật thất bại: ${result.error}`, 'error');
+    return;
+  }
+  if (!result.changed) {
+    toast(`Muse CLI vẫn ở phiên bản ${result.to || result.from || '—'}.`, 'info');
+    void checkCliUpdate();
+    return;
+  }
+  toast(`Đã cập nhật Muse CLI ${result.from || '?'} → ${result.to}.`, 'ok');
+  const anyRunning = Object.values(state.views).some((v) => v.mode === 'live' && v.activeTurnId);
+  if (!anyRunning) await muse.host.restart();
+  else toast('Khởi động lại kết nối CLI (Cài đặt ▸ Chẩn đoán) sau khi lượt chat xong để dùng phiên bản mới.', 'info');
+  void checkCliUpdate();
 }
 
 export async function refreshCliFiles(): Promise<void> {

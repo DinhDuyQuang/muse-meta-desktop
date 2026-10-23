@@ -1,7 +1,7 @@
 {
   "name": "muse-desktop",
   "productName": "Muse Desktop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Desktop UI for Muse Code CLI. The CLI (muse serve) stays the execution engine; this app only adds a graphical layer.",
   "author": "quangdd",
   "license": "UNLICENSED",

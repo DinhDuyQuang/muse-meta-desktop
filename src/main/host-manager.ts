@@ -168,7 +168,8 @@ export class HostManager extends EventEmitter {
     return this.start();
   }
 
-  private record(entry: ActivityEntry): void {
+  /** Also used for app actions outside MSP (e.g. CLI update) so the journal stays complete. */
+  record(entry: ActivityEntry): void {
     this.activityLog.push(entry);
     if (this.activityLog.length > MAX_ACTIVITY) this.activityLog.shift();
     this.emit('activity', entry);

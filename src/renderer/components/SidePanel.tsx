@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { TaskListEntry } from '../../shared/msp/msp';
 import { act, read } from '../api';
-import { compact as fmtCompact, dateTime, num, relTime, untilTime } from '../format';
-import { compact as runCompact, requestRecap, setState, stopAllTasks, toast, useStore, errorText } from '../store';
+import { compact as fmtCompact, dateTime, num, relTime, untilTime, usageLimits } from '../format';
+import { compact as runCompact, refreshUsage, requestRecap, setState, stopAllTasks, toast, useStore, errorText } from '../store';
 import { uuidv7 } from '../../shared/uuid';
+import { CliUpdateBox } from './CliUpdate';
 import { IconX } from './Icons';
 
 function Bar({ pct, level }: { pct: number; level?: string }) {
@@ -22,32 +23,61 @@ function UsagePanel() {
   const tu = view?.tokenUsage;
   const ctx = view?.contextUsage;
 
+  const hostReady = useStore((s) => s.host.status === 'ready');
+  // Re-render every 30 s so the reset countdowns stay current.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  const limits = usageLimits(usage);
+
   return (
     <>
       <section>
-        <h3>Gói đăng ký</h3>
+        <div className="row between">
+          <h3>Hạn mức gói</h3>
+          <button className="btn tiny ghost" onClick={() => void refreshUsage()} disabled={!hostReady} title="Đọc lại lần quan sát gần nhất của Muse CLI (usage/read, không gọi model)">
+            Làm mới
+          </button>
+        </div>
         {usage ? (
           <>
             <div className="kv">
               <span>Tier</span>
               <strong>{usage.tier}</strong>
             </div>
-            <div className="usage-block">
-              <div className="row between">
-                <span>Cửa sổ {Math.round(usage.window.windowDurationMins / 60)} giờ</span>
-                <strong>{usage.window.usedPercent}%</strong>
+            {limits.map((l) => (
+              <div key={l.key} className={`usage-block limit ${l.stale ? 'stale' : ''}`}>
+                <div className="row between">
+                  <strong>{l.label}</strong>
+                  <span>
+                    {l.stale ? (
+                      <span className="muted">—</span>
+                    ) : (
+                      <>
+                        <strong>{l.usedPercent}%</strong> <span className="muted small">đã dùng · còn {Math.max(0, 100 - l.usedPercent)}%</span>
+                      </>
+                    )}
+                  </span>
+                </div>
+                <Bar pct={l.stale ? 0 : l.usedPercent} />
+                <div className="small muted">
+                  {l.stale
+                    ? `Đã qua thời điểm đặt lại (${dateTime(l.resetsAtMs)}). Số liệu mới sẽ có sau lượt chat kế tiếp.`
+                    : `Đặt lại sau ${untilTime(l.resetsAtMs)} · ${dateTime(l.resetsAtMs)}`}
+                </div>
               </div>
-              <Bar pct={usage.window.usedPercent} />
-              <div className="small muted">Đặt lại sau {untilTime(usage.window.resetsAtMs)} ({dateTime(usage.window.resetsAtMs)})</div>
-            </div>
-            <div className="usage-block">
-              <div className="row between">
-                <span>Tuần</span>
-                <strong>{usage.weekly.usedPercent}%</strong>
+            ))}
+            {!limits.some((l) => l.key === 'monthly') && (
+              <div className="usage-block limit na">
+                <div className="row between">
+                  <strong>Hạn mức tháng</strong>
+                  <span className="muted small">không có dữ liệu</span>
+                </div>
+                <div className="small muted">Muse CLI hiện chỉ báo cửa sổ 5 giờ và hạn mức tuần; không có số liệu theo tháng.</div>
               </div>
-              <Bar pct={usage.weekly.usedPercent} />
-              <div className="small muted">Đặt lại sau {untilTime(usage.weekly.resetsAtMs)} ({dateTime(usage.weekly.resetsAtMs)})</div>
-            </div>
+            )}
             <div className="small muted">
               Quan sát lúc {dateTime(usage.observedAtMs)} ({relTime(usage.observedAtMs)}){fromCache ? ' · giá trị lưu từ lần chạy trước' : ''}.
             </div>
@@ -253,6 +283,7 @@ function StatusPanel() {
             <span>Lưu session</span>
             <span>{host.init.sessionDurability || 'durable'}</span>
           </div>
+          <CliUpdateBox compact />
         </section>
       )}
     </>

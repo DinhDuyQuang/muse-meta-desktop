@@ -31,6 +31,8 @@ const api: MuseApi = {
     openTerminal: (req) => ipcRenderer.invoke('cli:openTerminal', req),
     exportSession: (req) => ipcRenderer.invoke('cli:export', req),
     installCommand: () => ipcRenderer.invoke('cli:installCommand'),
+    checkUpdate: () => ipcRenderer.invoke('cli:checkUpdate'),
+    update: () => ipcRenderer.invoke('cli:update'),
   },
   prefs: {
     get: () => ipcRenderer.invoke('prefs:get'),

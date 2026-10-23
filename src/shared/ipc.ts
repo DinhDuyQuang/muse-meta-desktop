@@ -114,6 +114,32 @@ export interface TrashResult {
   error?: string;
 }
 
+/** Result of comparing the installed CLI with its release channel (read-only). */
+export interface CliUpdateCheck {
+  ok: boolean;
+  channel: string;
+  current?: string;
+  latest?: string;
+  updateAvailable?: boolean;
+  /** Channel manifest `urgency`: none | encouraged | must_download. */
+  urgency?: string;
+  /** Channel manifest `notification_text`, when non-empty. */
+  notes?: string;
+  /** Whether this install can be updated from the app (official launcher layout). */
+  canUpdate: boolean;
+  checkedAt: number;
+  error?: string;
+}
+
+export interface CliUpdateResult {
+  ok: boolean;
+  from?: string;
+  to?: string;
+  /** True when the active version actually changed. */
+  changed?: boolean;
+  error?: string;
+}
+
 export interface ExportRequest {
   sessionId: string;
   redacted: boolean;
@@ -144,6 +170,10 @@ export interface MuseApi {
     openTerminal(req: TerminalRequest): Promise<{ ok: boolean; error?: string }>;
     exportSession(req: ExportRequest): Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
     installCommand(): Promise<string>;
+    /** Reads the release channel manifest; never writes. */
+    checkUpdate(): Promise<CliUpdateCheck>;
+    /** Runs the official launcher's update step (user gesture only). */
+    update(): Promise<CliUpdateResult>;
   };
   prefs: {
     get(): Promise<DesktopPrefs>;

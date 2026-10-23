@@ -6,6 +6,7 @@ import { trashSession } from './session-trash';
 import { locateCli, OFFICIAL_INSTALL_COMMAND } from './cli-locator';
 import { readCliFiles } from './cli-files';
 import { exportSession, gitBranch, openTerminal } from './cli-commands';
+import { checkCliUpdate, runCliUpdate } from './cli-update';
 import { HostManager } from './host-manager';
 import { getPrefs, setPrefs } from './prefs';
 
@@ -123,6 +124,19 @@ function registerIpc(): void {
   ipcMain.handle('cli:locate', () => locateCli(getPrefs().cliPathOverride));
   ipcMain.handle('cli:files', () => readCliFiles());
   ipcMain.handle('cli:installCommand', () => OFFICIAL_INSTALL_COMMAND);
+  ipcMain.handle('cli:checkUpdate', async () => {
+    const t0 = Date.now();
+    const r = await checkCliUpdate(await locateCli(getPrefs().cliPathOverride), app.getVersion());
+    host.record({ at: t0, method: 'cli:checkUpdate', cls: 'read', ok: r.ok, ms: Date.now() - t0, error: r.error });
+    return r;
+  });
+  ipcMain.handle('cli:update', async () => {
+    const t0 = Date.now();
+    const override = getPrefs().cliPathOverride;
+    const r = await runCliUpdate(await locateCli(override), override);
+    host.record({ at: t0, method: 'cli:update', cls: 'config-write', ok: r.ok, ms: Date.now() - t0, error: r.error });
+    return r;
+  });
   ipcMain.handle('cli:openTerminal', async (_e, req: TerminalRequest) => {
     const cli = await locateCli(getPrefs().cliPathOverride);
     if (!cli.found) return { ok: false, error: 'Không tìm thấy Muse Code CLI.' };

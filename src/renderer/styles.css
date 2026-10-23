@@ -2019,3 +2019,117 @@ details.raw summary {
   position: fixed;
   z-index: 300;
 }
+
+/* ---------- usage limits ---------- */
+.meter-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.meter-seg+.meter-seg {
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+
+.meter-seg.stale .meter-val {
+  color: var(--muted);
+}
+
+.meter-bar.short {
+  width: 40px;
+}
+
+.usage-block.limit {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 35%, transparent);
+}
+
+.usage-block.limit .bar {
+  margin: 6px 0 4px;
+}
+
+.usage-block.limit.na,
+.usage-block.limit.stale {
+  opacity: 0.75;
+}
+
+.accent-text {
+  color: var(--accent);
+}
+
+/* ---------- CLI update ---------- */
+.cli-update {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.cli-update.compact {
+  margin-top: 8px;
+}
+
+.cli-update pre.output {
+  margin: 0;
+  max-height: 140px;
+  white-space: pre-wrap;
+}
+
+/* ---------- sidebar menus: compact, bold ---------- */
+.sidebar .dropdown-menu {
+  min-width: 190px;
+  max-width: 300px;
+  padding: 3px;
+  border-radius: 8px;
+  border-color: color-mix(in srgb, var(--fg) 18%, var(--border));
+  background: color-mix(in srgb, var(--surface) 30%, var(--panel));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+.sidebar .dropdown-item {
+  gap: 10px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-size: 0.86em;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--fg);
+}
+
+.sidebar .dropdown-item .check {
+  display: none;
+}
+
+/* The global `.label` (group captions) also matches menu labels: undo its uppercase/muted look. */
+.sidebar .dropdown-item .label {
+  font-size: 1em;
+  margin: 0;
+  text-transform: none;
+  letter-spacing: normal;
+  color: inherit;
+}
+
+.sidebar .dropdown-item:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.sidebar .dropdown-item.danger {
+  color: var(--red);
+}
+
+.sidebar .dropdown-item.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--red) 18%, transparent);
+}
+
+.sidebar .dropdown-item .hint {
+  font-size: 0.82em;
+  font-weight: 400;
+  max-width: 120px;
+}
+
+.sidebar .dropdown-sep {
+  margin: 3px 4px;
+}

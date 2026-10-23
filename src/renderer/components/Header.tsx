@@ -1,4 +1,4 @@
-import { baseName, compact, sessionTitle } from '../format';
+import { baseName, compact, dateTime, sessionTitle, untilTime, usageLevel, usageLimits } from '../format';
 import { ensureLive, openInTerminal, setState, useStore, type Panel } from '../store';
 import { IconBranch, IconGauge, IconInfo, IconTasks, IconTerminal } from './Icons';
 
@@ -16,6 +16,7 @@ export function Header() {
   const branch = view?.branch ?? row?.branch ?? (activeId ? null : projectBranch);
   const ctx = view?.contextUsage;
   const ctxPct = ctx?.windowTokens ? Math.min(100, Math.round((ctx.usedTokens / ctx.windowTokens) * 100)) : null;
+  const limits = usageLimits(usage);
 
   const toggle = (p: Panel) => setState((s) => ({ panel: s.panel === p ? null : p }));
 
@@ -55,13 +56,24 @@ export function Header() {
             <span className="meter-val">{ctxPct !== null ? `${ctxPct}%` : compact(ctx.usedTokens)}</span>
           </button>
         )}
-        {usage && (
-          <button className="meter" title="Mức dùng gói (lần quan sát gần nhất của Muse CLI)" onClick={() => toggle('usage')}>
-            <span className="meter-label">5h</span>
-            <span className={`meter-bar ${usage.window.usedPercent >= 90 ? 'blocked' : usage.window.usedPercent >= 70 ? 'warning' : ''}`}>
-              <span style={{ width: `${Math.min(100, usage.window.usedPercent)}%` }} />
-            </span>
-            <span className="meter-val">{usage.window.usedPercent}%</span>
+        {limits.length > 0 && (
+          <button
+            className="meter"
+            title={
+              'Mức dùng gói (lần quan sát gần nhất của Muse CLI)\n' +
+              limits.map((l) => `${l.label}: đã dùng ${l.usedPercent}% · ${l.stale ? 'đã qua thời điểm đặt lại' : `đặt lại sau ${untilTime(l.resetsAtMs)} (${dateTime(l.resetsAtMs)})`}`).join('\n')
+            }
+            onClick={() => toggle('usage')}
+          >
+            {limits.map((l) => (
+              <span key={l.key} className={`meter-seg ${l.stale ? 'stale' : ''}`}>
+                <span className="meter-label">{l.short}</span>
+                <span className={`meter-bar short ${usageLevel(l.usedPercent)}`}>
+                  <span style={{ width: `${l.stale ? 0 : Math.min(100, l.usedPercent)}%` }} />
+                </span>
+                <span className="meter-val">{l.stale ? '—' : `${l.usedPercent}%`}</span>
+              </span>
+            ))}
           </button>
         )}
         <button className={`icon-btn ${panel === 'usage' ? 'on' : ''}`} title="Usage (/usage)" onClick={() => toggle('usage')}>

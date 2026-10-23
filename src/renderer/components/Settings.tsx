@@ -7,6 +7,7 @@ import { act, muse, read } from '../api';
 import { dateTime } from '../format';
 import { errorText, refreshAccount, refreshCliFiles, setState, toast, updatePrefs, useStore } from '../store';
 import { THEME_IDS } from '../themes';
+import { CliUpdateBox } from './CliUpdate';
 import { Modal } from './Modals';
 
 type Tab = 'cli' | 'account' | 'skills' | 'mcp' | 'appearance' | 'desktop' | 'diagnostics';
@@ -472,9 +473,10 @@ function DesktopTab() {
   const prefs = useStore((s) => s.prefs);
   const [path, setPath] = useState(prefs?.cliPathOverride || '');
   const [cli, setCli] = useState<CliInfo | null>(null);
+  const updated = useStore((s) => s.cliUpdate.result);
   useEffect(() => {
     void muse.cli.locate().then(setCli);
-  }, []);
+  }, [updated]);
   if (!prefs) return null;
   const save = async (patch: Partial<DesktopPrefs>, restart: boolean) => {
     await updatePrefs(patch);
@@ -520,6 +522,7 @@ function DesktopTab() {
           ))}
         </div>
       )}
+      {cli?.found && <CliUpdateBox />}
       <label className="field">
         <span>Đường dẫn CLI (tuỳ chọn)</span>
         <div className="row gap">
