@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<title>Muse Desktop 0.4 · bản mẫu thiết kế</title>
+<style>
+  :root { --sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; --display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; }
+  .light { --bg:#faf7f2; --panel:#f3eee6; --surface:#ffffff; --surface2:#f1ebe2; --border:#e6ded2; --fg:#2b2622; --muted:#776d63; --accent:#c94f63; --accent-soft:#fbe7ea; --accent-fg:#fff; --green:#2f8a57; --yellow:#a86a00; --blue:#2f6fb5; --shadow: 0 1px 2px rgb(60 40 20 / .06), 0 6px 18px rgb(60 40 20 / .06); }
+  .dark { --bg:#1b1917; --panel:#151311; --surface:#24211e; --surface2:#2e2a26; --border:#38322c; --fg:#eee7dd; --muted:#a49989; --accent:#f08a9b; --accent-soft:#3a2328; --accent-fg:#1b1917; --green:#7fcf9a; --yellow:#e8bf6a; --blue:#8bb8ef; --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 8px 24px rgb(0 0 0 / .25); }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--sans); background: #ddd5ca; }
+  .frame { width: 1440px; height: 900px; display: flex; background: var(--bg); color: var(--fg); font-size: 14px; overflow: hidden; }
+  /* sidebar */
+  .side { width: 268px; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 14px 12px; gap: 14px; }
+  .brand { display: flex; align-items: center; gap: 10px; font: 600 16px var(--display); padding: 4px 6px; }
+  .brand img { width: 34px; height: 34px; border-radius: 10px; }
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; color: var(--fg); text-decoration: none; }
+  .nav a.on { background: var(--surface); box-shadow: var(--shadow); font-weight: 600; }
+  .nav a .cnt { margin-left: auto; font-size: 12px; background: var(--accent-soft); color: var(--accent); border-radius: 99px; padding: 0 8px; font-weight: 600; }
+  .ico { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  .label { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 0 10px; }
+  .proj { display: flex; flex-direction: column; gap: 2px; }
+  .proj .p { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; }
+  .proj .s { padding: 5px 10px 5px 34px; border-radius: 8px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .proj .s.on { background: var(--surface2); color: var(--fg); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: var(--green); margin-right: 6px; }
+  .grow { flex: 1; }
+  .profile { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+  .avatar { width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, #f6a3ae, #c94f63); color: #fff; display: grid; place-items: center; font-weight: 700; }
+  .profile small { display: block; color: var(--muted); font-size: 12px; }
+  /* main */
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .top { height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 22px; border-bottom: 1px solid var(--border); }
+  .tab { padding: 6px 12px; border-radius: 9px; display: flex; gap: 8px; align-items: center; color: var(--muted); }
+  .tab.on { background: var(--surface); color: var(--fg); box-shadow: var(--shadow); font-weight: 600; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--border); background: var(--surface); font-size: 12.5px; }
+  .chip.ok { color: var(--green); }
+  .content { padding: 26px 30px; overflow: hidden; display: flex; flex-direction: column; gap: 20px; }
+  h1 { font: 600 26px var(--display); margin: 0; }
+  .sub { color: var(--muted); margin-top: 4px; }
+  .start { display: flex; gap: 10px; align-items: center; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 12px 12px 12px 18px; box-shadow: var(--shadow); }
+  .start .ph { flex: 1; color: var(--muted); }
+  .btn { border: 1px solid var(--border); background: var(--surface); color: var(--fg); border-radius: 10px; padding: 8px 14px; font: inherit; display: inline-flex; gap: 6px; align-items: center; }
+  .btn.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; font-weight: 600; }
+  .bento { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; box-shadow: var(--shadow); }
+  .kpi { display: flex; gap: 14px; align-items: center; }
+  .ring { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; flex-shrink: 0; }
+  .kpi .t { color: var(--muted); font-size: 12.5px; }
+  .kpi .v { font: 600 22px var(--display); }
+  .kpi .h { color: var(--muted); font-size: 12px; }
+  .cols { display: grid; grid-template-columns: 1.4fr 1fr; gap: 14px; }
+  .card h3 { margin: 0 0 10px; font: 600 15px var(--display); display: flex; align-items: center; justify-content: space-between; }
+  .card h3 span { font: 400 12.5px var(--sans); color: var(--muted); }
+  .row { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-top: 1px solid var(--border); }
+  .row:first-of-type { border-top: 0; }
+  .row .m { flex: 1; min-width: 0; }
+  .row .m div:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .m div:last-child { color: var(--muted); font-size: 12px; }
+  .pill { font-size: 11.5px; padding: 2px 8px; border-radius: 99px; background: var(--surface2); color: var(--muted); white-space: nowrap; }
+  .pill.run { background: var(--accent-soft); color: var(--accent); }
+  .bar { height: 6px; border-radius: 99px; background: var(--surface2); overflow: hidden; margin-top: 6px; }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+  .steps { display: flex; gap: 4px; margin-top: 6px; }
+  .steps i { flex: 1; height: 5px; border-radius: 99px; background: var(--surface2); }
+  .steps i.d { background: var(--green); } .steps i.r { background: var(--accent); }
+  .sheet { padding: 28px; display: flex; flex-direction: column; gap: 22px; }
+  .logos { display: flex; gap: 26px; align-items: flex-end; font-family: var(--sans); }
+  .logos figure { margin: 0; text-align: center; }
+  .logos img { width: 150px; height: 150px; display: block; filter: drop-shadow(0 8px 18px rgb(60 40 20 / .18)); }
+  .logos figcaption { margin-top: 8px; font-size: 14px; color: #4a4038; }
+  .logos .small img { width: 48px; height: 48px; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="logos">
+    <figure><img src="logo-a-hood.svg" alt=""><figcaption>A · Mũ trùm (hood)</figcaption></figure>
+    <figure><img src="logo-b-bubble.svg" alt=""><figcaption>B · Bong bóng chat</figcaption></figure>
+    <figure><img src="logo-c-monogram.svg" alt=""><figcaption>C · Monogram M</figcaption></figure>
+    <figure class="small"><img src="logo-a-hood.svg" alt=""><figcaption>A ở 48px</figcaption></figure>
+    <figure class="small"><img src="logo-b-bubble.svg" alt=""><figcaption>B ở 48px</figcaption></figure>
+    <figure class="small"><img src="logo-c-monogram.svg" alt=""><figcaption>C ở 48px</figcaption></figure>
+  </div>
+  <!-- THEME_FRAMES -->
+</div>
+<template id="frame">
+<div class="frame">
+  <aside class="side">
+    <div class="brand"><img src="logo-a-hood.svg" alt="">Muse Desktop</div>
+    <nav class="nav">
+      <a class="on"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>Dashboard</a>
+      <a><svg class="ico" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8 7.5l3 8M16 7.5l-3 8"/></svg>Workflows<span class="cnt">3</span></a>
+      <a><svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="16" r="3"/></svg>Tác vụ nền<span class="cnt">2</span></a>
+      <a><svg class="ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>File Explorer</a>
+    </nav>
+    <div class="label">Dự án</div>
+    <div class="proj">
+      <div class="p"><svg class="ico" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg><b>muse-meta-desktop</b></div>
+      <div class="s on"><span class="dot"></span>Thiết kế lại dashboard</div>
+      <div class="s">Sửa lỗi tác vụ nền</div>
+      <div class="s">Docker compose cho CLI</div>
+      <div class="p"><svg class="ico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>travel-funny</div>
+      <div class="p"><svg class="ico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>AISDO</div>
+    </div>
+    <div class="grow"></div>
+    <div class="profile"><div class="avatar">Q</div><div class="grow">Quang<small>Muse Pro · đã đăng nhập</small></div><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></div>
+  </aside>
+  <main class="main">
+    <div class="top">
+      <div class="tab on">Dashboard</div>
+      <div class="tab"><span class="dot"></span>Thiết kế lại dashboard</div>
+      <div class="tab">Sửa lỗi tác vụ nền</div>
+      <div class="grow"></div>
+      <span class="chip ok"><span class="dot"></span>Muse CLI 1.4.28 · máy này</span>
+      <span class="chip">Tự động cho phép: tắt</span>
+    </div>
+    <div class="content">
+      <div><h1>Chào buổi sáng, Quang</h1><div class="sub">3 workflow đang chạy · 2 tác vụ nền · hạn mức tuần còn 58%</div></div>
+      <div class="start"><span class="ph">Bạn muốn Muse làm gì hôm nay?</span><span class="chip">muse-meta-desktop</span><span class="chip">muse-spark-1.3 · medium</span><button class="btn primary">Bắt đầu</button></div>
+      <div class="bento">
+        <div class="card kpi"><div class="ring" style="background:conic-gradient(var(--accent) 0 34%, var(--surface2) 0)"><span style="background:var(--surface);width:44px;height:44px;border-radius:50%;display:grid;place-items:center">34%</span></div><div><div class="t">Cửa sổ 5 giờ</div><div class="v">66% còn lại</div><div class="h">Đặt lại sau 2 giờ 14 phút</div></div></div>
+        <div class="card kpi"><div class="ring" style="background:conic-gradient(var(--yellow) 0 42%, var(--surface2) 0)"><span style="background:var(--surface);width:44px;height:44px;border-radius:50%;display:grid;place-items:center">42%</span></div><div><div class="t">Hạn mức tuần</div><div class="v">58% còn lại</div><div class="h">Đặt lại Thứ Hai 07:00</div></div></div>
+        <div class="card kpi"><div class="ring" style="background:var(--accent-soft);color:var(--accent);font-size:22px">3</div><div><div class="t">Workflow đang chạy</div><div class="v">7/12 bước</div><div class="h">trên 2 dự án</div></div></div>
+        <div class="card kpi"><div class="ring" style="background:var(--surface2);font-size:22px">2</div><div><div class="t">Tác vụ nền</div><div class="v">npm run dev, pytest</div><div class="h">bắt đầu 12 phút trước</div></div></div>
+      </div>
+      <div class="cols">
+        <div class="card"><h3>Workflow đang chạy <span>Xem tất cả</span></h3>
+          <div class="row"><div class="m"><div><b>feature-pipeline</b> · Thiết kế lại dashboard</div><div class="steps"><i class="d"></i><i class="d"></i><i class="d"></i><i class="r"></i><i></i><i></i></div></div><span class="pill run">bước 4/6</span></div>
+          <div class="row"><div class="m"><div><b>review</b> · Sửa lỗi tác vụ nền</div><div class="steps"><i class="d"></i><i class="r"></i><i></i></div></div><span class="pill run">bước 2/3</span></div>
+          <div class="row"><div class="m"><div><b>docker-setup</b> · travel-funny</div><div class="steps"><i class="d"></i><i class="d"></i><i class="r"></i></div></div><span class="pill">tạm dừng</span></div>
+        </div>
+        <div class="card"><h3>Session gần đây <span>Tất cả dự án</span></h3>
+          <div class="row"><div class="m"><div>Thiết kế lại dashboard</div><div>muse-meta-desktop · 2 phút trước</div></div><span class="pill run">đang chạy</span></div>
+          <div class="row"><div class="m"><div>Sửa lỗi tác vụ nền</div><div>muse-meta-desktop · 1 giờ trước</div></div><span class="pill">12 lượt</span></div>
+          <div class="row"><div class="m"><div>Viết test cho API booking</div><div>travel-funny · hôm qua</div></div><span class="pill">8 lượt</span></div>
+          <div class="row"><div class="m"><div>Tối ưu truy vấn báo cáo</div><div>AISDO · 3 ngày trước</div></div><span class="pill">21 lượt</span></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</template>
+<script>
+  const t = document.getElementById('frame');
+  const host = document.querySelector('.sheet');
+  for (const cls of ['light', 'dark']) {
+    const n = t.content.firstElementChild.cloneNode(true);
+    n.classList.add(cls);
+    host.appendChild(n);
+  }
+</script>
+</body>
+</html>

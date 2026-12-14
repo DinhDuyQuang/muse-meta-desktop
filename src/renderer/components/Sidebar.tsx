@@ -26,6 +26,9 @@ import {
 import { Dropdown, type MenuItem } from './Menu';
 import { IconChevron, IconFolder, IconHelp, IconMore, IconPlus, IconRefresh, IconSearch, IconSettings, IconTerminal } from './Icons';
 
+/** Stable empty value: a store selector must not return a fresh [] on every call. */
+const NO_WORKSPACES: string[] = [];
+
 function SessionRow({ s, showWorkspace }: { s: Session; showWorkspace?: boolean }) {
   const activeId = useStore((st) => st.activeId);
   const open = useStore((st) => st.tabs.some((t) => t.sessionId === s.sessionId));
@@ -176,7 +179,7 @@ function SelectionBar() {
 }
 
 export function Sidebar() {
-  const workspaces = useStore((s) => s.prefs?.workspaces ?? []);
+  const workspaces = useStore((s) => s.prefs?.workspaces ?? NO_WORKSPACES);
   const hostReady = useStore((s) => s.host.status === 'ready');
   const account = useStore((s) => s.account);
   const activeId = useStore((s) => s.activeId);

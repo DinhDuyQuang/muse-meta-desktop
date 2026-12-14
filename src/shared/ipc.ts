@@ -51,6 +51,124 @@ export interface DesktopPrefs {
   /** Last subscription-usage observation the host reported (display cache). */
   lastUsage: unknown | null;
   fontScale: number;
+  /** Name shown in the profile menu (Desktop only; the Meta account is unchanged). */
+  displayName: string;
+  /** Put every session this app loads into the `allowAll` approval mode. */
+  autoApprove: boolean;
+  /** Model and effort for new sessions unless the user picks others. */
+  defaultModel: string;
+  defaultEffort: string;
+  /** One-time: model/effort written into the CLI settings when they were unset. */
+  cliDefaultsApplied: boolean;
+  /** One-time: the Browser MCP offer was shown. */
+  browserMcpPrompted: boolean;
+  /** Last install target chosen in the Skills screen. */
+  skillInstallScope: 'user' | 'project';
+}
+
+// ---------------------------------------------------------------------------
+// CLI administration (one-shot `muse skills|mcp|plugins` commands)
+// ---------------------------------------------------------------------------
+
+export interface OpResult {
+  ok: boolean;
+  error?: string;
+  /** Short human-readable lines about what happened. */
+  details?: string[];
+}
+
+export interface SkillRow {
+  id: string;
+  name: string;
+  displayName: string;
+  description: string;
+  /** `on` | `off` | `userInvocableOnly` (open vocabulary). */
+  activation: string;
+  /** `bundled` | `user` | `project` | `plugin` (open vocabulary). */
+  scope: string;
+  path: string;
+  /** Token a `skill` turn input part submits. */
+  selector: string;
+  diagnostics: string[];
+}
+
+export interface SkillsSnapshot {
+  ok: boolean;
+  skills: SkillRow[];
+  workspace?: string;
+  error?: string;
+}
+
+export interface SkillCandidate {
+  /** Folder relative to the downloaded repository root ('' = root). */
+  relPath: string;
+  name: string;
+  description: string;
+}
+
+export interface SkillPreview {
+  ok: boolean;
+  token?: string;
+  /** Normalized source, e.g. `owner/repo@ref:path`. */
+  source?: string;
+  candidates: SkillCandidate[];
+  error?: string;
+}
+
+export interface SkillInstallRequest {
+  token: string;
+  relPaths: string[];
+  scope: 'user' | 'project';
+  workspace?: string;
+  force: boolean;
+}
+
+export type SkillAction = 'enable' | 'disable' | 'user-only';
+
+export interface McpEntry {
+  name: string;
+  scope: 'user' | 'project';
+  config: Record<string, unknown>;
+  file: string;
+}
+
+export interface McpSnapshot {
+  ok: boolean;
+  entries: McpEntry[];
+  userFile: string;
+  /** `.mcp.json` of the repository that holds the workspace, when there is one. */
+  projectFile: string | null;
+  error?: string;
+}
+
+export interface McpSaveRequest {
+  name: string;
+  /** Set when editing an existing entry (may differ from `name` on rename). */
+  oldName?: string;
+  scope: 'user' | 'project';
+  /** One server object, as text (validated by the CLI). */
+  json: string;
+  workspace?: string;
+}
+
+export interface PluginsSnapshot {
+  ok: boolean;
+  plugins: Array<Record<string, unknown>>;
+  available: Array<Record<string, unknown>>;
+  marketplaces: Array<Record<string, unknown>>;
+  error?: string;
+}
+
+export type PluginOp =
+  | { op: 'install'; target: string }
+  | { op: 'enable' | 'disable' | 'remove' | 'update'; id: string }
+  | { op: 'marketplaceAdd'; name: string; source: string }
+  | { op: 'marketplaceUpdate' | 'marketplaceRemove'; name: string };
+
+export interface HooksSnapshot {
+  /** `hooks` member of the user settings.json (read-only view). */
+  user: unknown;
+  userFile: string;
 }
 
 export interface SavedTab {
@@ -178,6 +296,23 @@ export interface MuseApi {
   prefs: {
     get(): Promise<DesktopPrefs>;
     set(patch: Partial<DesktopPrefs>): Promise<DesktopPrefs>;
+    /** userSettings.json was edited outside the app. */
+    onChanged(cb: (p: DesktopPrefs) => void): () => void;
+    path(): Promise<string>;
+  };
+  admin: {
+    skillsList(workspace?: string): Promise<SkillsSnapshot>;
+    /** Downloads a GitHub repository (or subfolder) and lists the skills in it. */
+    skillsPreview(url: string): Promise<SkillPreview>;
+    skillsInstall(req: SkillInstallRequest): Promise<OpResult>;
+    skillSet(id: string, action: SkillAction, scope: string, workspace?: string): Promise<OpResult>;
+    skillRemove(row: SkillRow, workspace?: string): Promise<OpResult>;
+    mcpList(workspace?: string): Promise<McpSnapshot>;
+    mcpSave(req: McpSaveRequest): Promise<OpResult>;
+    mcpRemove(name: string, scope: 'user' | 'project', workspace?: string): Promise<OpResult>;
+    pluginsList(): Promise<PluginsSnapshot>;
+    pluginOp(op: PluginOp): Promise<OpResult>;
+    hooksList(): Promise<HooksSnapshot>;
   };
   dialog: {
     pickFolder(): Promise<string | null>;

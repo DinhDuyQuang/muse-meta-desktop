@@ -136,6 +136,12 @@ export interface State {
   views: Record<string, SessionView>;
   usage: SubscriptionUsage | null;
   usageFromCache: boolean;
+  usageBusy: boolean;
+  /** Display name of the subscription tier, from usage/refresh. */
+  usageTierName: string | null;
+  /** The provider answered but sent no usage object (e.g. a new window before first use). */
+  usageNoData: boolean;
+  usageCheckedAt: number | null;
   /** CLI update check / update progress (shared by Settings and the status panel). */
   cliUpdate: { check: CliUpdateCheck | null; busy: 'checking' | 'updating' | null; result: CliUpdateResult | null };
   models: ModelListResult | null;
@@ -168,6 +174,10 @@ const initial: State = {
   views: {},
   usage: null,
   usageFromCache: false,
+  usageBusy: false,
+  usageTierName: null,
+  usageNoData: false,
+  usageCheckedAt: null,
   cliUpdate: { check: null, busy: null, result: null },
   models: null,
   profiles: [],
@@ -593,7 +603,16 @@ export async function bootstrap(): Promise<void> {
   });
   muse.msp.onNotification(handleNotification);
   muse.msp.onServerRequest(handleServerRequest);
+  // userSettings.json edited by hand: take the new values as they are.
+  muse.prefs.onChanged((p) => {
+    setState({ prefs: p });
+    toast('Đã nạp lại userSettings.json.', 'info');
+  });
   if (host.status === 'ready') void onHostReady();
+  // The account allowance changes as any client uses it; keep it current.
+  setInterval(() => {
+    if (state.host.status === 'ready' && document.visibilityState === 'visible') void refreshUsage(true);
+  }, 5 * 60_000);
 }
 
 /** Everything here is read-only and local to the CLI host (no model call). */
@@ -606,6 +625,8 @@ async function onHostReady(): Promise<void> {
   ]);
   if (usage.ok && usage.result.usage) setState({ usage: usage.result.usage, usageFromCache: false });
   else if (prefs?.lastUsage) setState({ usage: prefs.lastUsage as SubscriptionUsage, usageFromCache: true });
+  // Account-wide allowance straight from the provider (no session, no model turn).
+  void refreshUsage(true);
   if (models.ok) setState({ models: models.result });
   if (profiles.ok) setState({ profiles: profiles.result.profiles });
   void refreshAccount();
@@ -621,11 +642,30 @@ export async function refreshAccount(): Promise<void> {
   if (a.ok) setState({ account: a.result });
 }
 
-/** Re-reads the host's last usage observation (read-only, no model call). */
-export async function refreshUsage(): Promise<void> {
-  const r = await read<{ usage?: SubscriptionUsage }>('usage/read');
-  if (r.ok && r.result.usage) setState({ usage: r.result.usage, usageFromCache: false });
-  else if (!r.ok) toast(errorText(r.error), 'error');
+/**
+ * Asks the provider for the account's current allowance (`usage/refresh`):
+ * one figure for the whole account, across every session and client, with
+ * no session needed and no model turn. Falls back to the host's last
+ * observation (`usage/read`) on CLIs without the refresh method.
+ */
+export async function refreshUsage(quiet = false): Promise<void> {
+  setState({ usageBusy: true });
+  try {
+    const r = await read<{ usage?: SubscriptionUsage; tierName?: string; subscriptionActive?: boolean }>('usage/refresh', {});
+    if (r.ok) {
+      setState({ usageTierName: r.result.tierName ?? state.usageTierName, usageNoData: !r.result.usage, usageCheckedAt: Date.now() });
+      if (r.result.usage) {
+        setState({ usage: r.result.usage, usageFromCache: false });
+        void muse.prefs.set({ lastUsage: r.result.usage });
+      }
+      return;
+    }
+    const fb = await read<{ usage?: SubscriptionUsage }>('usage/read');
+    if (fb.ok && fb.result.usage) setState({ usage: fb.result.usage, usageFromCache: false });
+    else if (!quiet) toast(`Không đọc được hạn mức: ${errorText(r.error)}`, 'error');
+  } finally {
+    setState({ usageBusy: false });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1086,6 +1126,7 @@ export async function ensureLive(id: string): Promise<boolean> {
     mode: 'live',
     error: undefined,
   }));
+  await applyAutoApprove(id);
   // Pull full payloads of anything already pending (read-only fold).
   const pend = await read<{ approvals: ApprovalRequestParams[]; userInputs: UserInputRequestParams[] }>('approval/listPending', { sessionId: id });
   if (pend.ok) {
@@ -1102,7 +1143,7 @@ async function startNewSession(): Promise<string | null> {
     toast('Hãy chọn thư mục dự án trước khi bắt đầu session.', 'error');
     return null;
   }
-  const d = state.draft;
+  const d = { ...draftDefaults(), ...state.draft };
   const params: Record<string, unknown> = { commandId: uuidv7(), workspaceRoot: state.project };
   if (d.modelId) params.modelId = d.modelId;
   if (d.profileId) params.permissionProfile = d.profileId;
@@ -1118,8 +1159,51 @@ async function startNewSession(): Promise<string | null> {
   if (state.activeTab) updateActiveTab({ sessionId: s.sessionId, draft: {} });
   else openTabFor(s.sessionId, state.project);
   upsertSessionRow(s);
-  if (d.effort) await act('session/setReasoningEffort', { commandId: uuidv7(), sessionId: s.sessionId, reasoningEffort: d.effort });
+  if (d.effort) {
+    const e = await act('session/setReasoningEffort', { commandId: uuidv7(), sessionId: s.sessionId, reasoningEffort: d.effort });
+    if (e.ok) patchView(s.sessionId, () => ({ effort: d.effort }));
+  }
+  await applyAutoApprove(s.sessionId);
   return s.sessionId;
+}
+
+/**
+ * Model and effort a new session starts with: the user's Desktop defaults
+ * (muse-spark-1.3 / medium unless changed), when the catalog serves that model.
+ */
+export function draftDefaults(): Draft {
+  const p = state.prefs;
+  if (!p) return {};
+  const out: Draft = {};
+  const models = state.models?.models;
+  if (p.defaultModel && (!models || models.some((m) => m.modelId === p.defaultModel))) out.modelId = p.defaultModel;
+  if (p.defaultEffort) out.effort = p.defaultEffort as ReasoningEffort;
+  return out;
+}
+
+/** With "Tự động cho phép" on, a session this app loads stops asking for tool approvals. */
+async function applyAutoApprove(sessionId: string): Promise<void> {
+  if (!state.prefs?.autoApprove) return;
+  const v = state.views[sessionId];
+  if (v?.approvalMode === 'allowAll') return;
+  const r = await act('session/setApprovalMode', { commandId: uuidv7(), sessionId, mode: 'allowAll' });
+  if (r.ok) patchView(sessionId, () => ({ approvalMode: 'allowAll' }));
+  else fail(r, 'Không bật được chế độ tự động cho phép');
+}
+
+/** Turns auto-approve on/off and applies it to every session loaded here. */
+export async function setAutoApprove(on: boolean): Promise<void> {
+  await updatePrefs({ autoApprove: on });
+  const live = Object.values(state.views).filter((v) => v.mode === 'live');
+  for (const v of live) {
+    if (on) await applyAutoApprove(v.sessionId);
+    else if (v.approvalMode === 'allowAll') {
+      // Back to the CLI's default mode (`--approval-mode on-request`).
+      const r = await act('session/setApprovalMode', { commandId: uuidv7(), sessionId: v.sessionId, mode: 'onRequest' });
+      if (r.ok) patchView(v.sessionId, () => ({ approvalMode: 'onRequest' }));
+    }
+  }
+  toast(on ? 'Đã bật tự động cho phép: Muse không hỏi trước khi chạy công cụ.' : 'Đã tắt tự động cho phép.', on ? 'info' : 'ok');
 }
 
 // ---------------------------------------------------------------------------

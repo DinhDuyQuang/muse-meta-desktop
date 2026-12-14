@@ -4,6 +4,7 @@ import { muse, read } from '../api';
 import { EFFORTS, findCommand, SLASH_COMMANDS } from '../commands';
 import {
   compact,
+  draftDefaults,
   exportSession,
   forkSession,
   getState,
@@ -124,6 +125,8 @@ async function runSlash(raw: string, skills: SkillCatalogEntry[]): Promise<boole
       setState({ modal: { kind: 'settings', tab: 'skills' } });
       return true;
     case 'plugins':
+      setState({ modal: { kind: 'settings', tab: 'plugins' } });
+      return true;
     case 'mcp':
       setState({ modal: { kind: 'settings', tab: 'mcp' } });
       return true;
@@ -229,14 +232,61 @@ export function Composer() {
     }
   }, [seed]);
 
-  // skill/list is a read-only query; it needs the session loaded on this host.
+  // Loaded session: the host's exact set (skill/list). Otherwise the CLI's
+  // own list for this project (global + project skills), no session needed.
   useEffect(() => {
-    if (!activeId || !live) {
-      setSkills([]);
-      return;
+    let gone = false;
+    if (activeId && live) {
+      void read<{ skills: SkillCatalogEntry[] }>('skill/list', { sessionId: activeId }).then((r) => !gone && setSkills(r.ok ? r.result.skills : []));
+    } else {
+      void muse.admin.skillsList(project || undefined).then((r) => {
+        if (gone || !r.ok) return;
+        setSkills(
+          r.skills
+            .filter((k) => k.activation !== 'off')
+            .map((k) => ({ selector: k.selector, displayName: k.displayName, description: k.description, source: k.scope as SkillCatalogEntry['source'] })),
+        );
+      });
     }
-    void read<{ skills: SkillCatalogEntry[] }>('skill/list', { sessionId: activeId }).then((r) => setSkills(r.ok ? r.result.skills : []));
-  }, [activeId, live]);
+    return () => {
+      gone = true;
+    };
+  }, [activeId, live, project]);
+
+  const addImageFiles = async (files: File[]) => {
+    for (const f of files) {
+      if (!/^image\/(png|jpe?g|gif|webp)$/.test(f.type)) continue;
+      if (f.size > 8 * 1024 * 1024) {
+        toast(`${f.name || 'Ảnh'} lớn hơn 8 MB.`, 'error');
+        continue;
+      }
+      const base64 = await new Promise<string>((res, rej) => {
+        const fr = new FileReader();
+        fr.onload = () => res(String(fr.result).replace(/^data:[^,]*,/, ''));
+        fr.onerror = () => rej(fr.error);
+        fr.readAsDataURL(f);
+      });
+      const ext = f.type.split('/')[1].replace('jpeg', 'jpg');
+      setAtts((a) => [...a, { name: f.name && f.name !== 'image.png' ? f.name : `anh-dan-${a.length + 1}.${ext}`, mediaType: f.type, base64 }]);
+    }
+  };
+
+  const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(e.clipboardData.items)
+      .filter((i) => i.kind === 'file' && i.type.startsWith('image/'))
+      .map((i) => i.getAsFile())
+      .filter((f): f is File => !!f);
+    if (!files.length) return;
+    e.preventDefault();
+    void addImageFiles(files);
+  };
+
+  const onDrop = (e: React.DragEvent) => {
+    const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
+    if (!files.length) return;
+    e.preventDefault();
+    void addImageFiles(files);
+  };
 
   useEffect(() => {
     const el = ta.current;
@@ -326,12 +376,14 @@ export function Composer() {
     }
   };
 
-  const modelId = activeId ? view?.modelId : draft.modelId;
+  const defaults = draftDefaults();
+  const modelId = activeId ? view?.modelId : draft.modelId ?? defaults.modelId;
   const modelRow = models?.models.find((m) => m.modelId === modelId);
-  const effort = activeId ? view?.effort : draft.effort;
+  const effort = activeId ? view?.effort : draft.effort ?? defaults.effort;
   const profileId = activeId ? view?.permissionProfileId : draft.profileId;
   const profile = profiles.find((p) => p.profileId === profileId);
-  const variants = (modelRow?.variants as ReasoningEffort[] | undefined) ?? [...EFFORTS];
+  // `variants` is an array, or an "unknown capability" object on some catalogs.
+  const variants: ReasoningEffort[] = Array.isArray(modelRow?.variants) ? (modelRow!.variants as ReasoningEffort[]) : [...EFFORTS];
 
   const placeholder = !project && !activeId ? 'Chọn thư mục dự án trước…' : running ? 'Muse đang chạy — tin nhắn mới sẽ được xếp hàng (Esc để dừng)' : 'Yêu cầu Muse… ( / lệnh & skills · ! chạy shell · Shift+Enter xuống dòng)';
 
@@ -348,12 +400,12 @@ export function Composer() {
           ))}
         </div>
       )}
-      <div className={`composer ${running ? 'running' : ''}`}>
+      <div className={`composer ${running ? 'running' : ''}`} onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()} onDrop={onDrop}>
         {atts.length > 0 && (
           <div className="atts">
             {atts.map((a, i) => (
               <span key={i} className="att">
-                <IconImage size={13} /> {a.name}
+                <img className="att-thumb" src={`data:${a.mediaType};base64,${a.base64}`} alt="" /> {a.name}
                 <button className="icon-btn tiny" aria-label="Bỏ ảnh" onClick={() => setAtts((x) => x.filter((_, k) => k !== i))}>
                   <IconX size={12} />
                 </button>
@@ -366,6 +418,7 @@ export function Composer() {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
+          onPaste={onPaste}
           placeholder={placeholder}
           rows={1}
           aria-label="Soạn tin nhắn"

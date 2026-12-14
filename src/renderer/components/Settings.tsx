@@ -1,23 +1,26 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { HookCatalogEntry, McpServerListRow, PluginCatalogEntry, SkillCatalogEntry } from '../../shared/msp/msp';
 import type { ActivityEntry, CliInfo, DesktopPrefs } from '../../shared/ipc';
+import type { ReasoningEffort } from '../../shared/msp/msp';
 import { CLASS_LABEL } from '../../shared/method-policy';
-import { uuidv7 } from '../../shared/uuid';
 import { act, muse, read } from '../api';
+import { EFFORTS } from '../commands';
 import { dateTime } from '../format';
-import { errorText, refreshAccount, refreshCliFiles, setState, toast, updatePrefs, useStore } from '../store';
+import { errorText, refreshAccount, refreshCliFiles, setAutoApprove, setState, toast, updatePrefs, useStore } from '../store';
 import { THEME_IDS } from '../themes';
 import { CliUpdateBox } from './CliUpdate';
+import { HooksTab, McpTab, PluginsTab, SkillsTab } from './Extensions';
 import { Modal } from './Modals';
 
-type Tab = 'cli' | 'account' | 'skills' | 'mcp' | 'appearance' | 'desktop' | 'diagnostics';
+type Tab = 'cli' | 'account' | 'skills' | 'mcp' | 'plugins' | 'hooks' | 'appearance' | 'desktop' | 'diagnostics';
 const TABS: Array<{ id: Tab; label: string }> = [
-  { id: 'cli', label: 'Muse CLI' },
-  { id: 'account', label: 'Tài khoản' },
-  { id: 'skills', label: 'Skills' },
-  { id: 'mcp', label: 'MCP & Plugins' },
+  { id: 'desktop', label: 'Chung' },
   { id: 'appearance', label: 'Giao diện' },
-  { id: 'desktop', label: 'Desktop' },
+  { id: 'skills', label: 'Skills' },
+  { id: 'mcp', label: 'MCP' },
+  { id: 'plugins', label: 'Plugins' },
+  { id: 'hooks', label: 'Hooks' },
+  { id: 'cli', label: 'Cấu hình Muse CLI' },
+  { id: 'account', label: 'Tài khoản' },
   { id: 'diagnostics', label: 'Chẩn đoán' },
 ];
 
@@ -292,150 +295,6 @@ function AccountTab() {
   );
 }
 
-function SkillsTab() {
-  const activeId = useStore((s) => s.activeId);
-  const live = useStore((s) => (s.activeId ? s.views[s.activeId]?.mode === 'live' : false));
-  const [skills, setSkills] = useState<SkillCatalogEntry[] | null>(null);
-  const [err, setErr] = useState('');
-  const [form, setForm] = useState({ selector: '', activation: 'on', scope: 'user' });
-
-  const load = async () => {
-    if (!activeId || !live) return;
-    const r = await read<{ skills: SkillCatalogEntry[] }>('skill/list', { sessionId: activeId });
-    if (r.ok) setSkills(r.result.skills);
-    else setErr(errorText(r.error));
-  };
-  useEffect(() => {
-    void load();
-  }, [activeId, live]);
-
-  const apply = async () => {
-    if (!activeId || !form.selector.trim()) return;
-    const r = await act<{ activation: string }>('skill/setActivation', { commandId: uuidv7(), sessionId: activeId, selector: form.selector.trim(), activation: form.activation, scope: form.scope });
-    if (!r.ok) return toast(errorText(r.error), 'error');
-    toast('Đã cập nhật trạng thái skill qua Muse CLI.', 'ok');
-    void load();
-  };
-
-  if (!activeId || !live) return <p className="small muted">Danh sách skills phụ thuộc workspace của session. Hãy mở hoặc tiếp tục một session trên Desktop rồi quay lại đây.</p>;
-  return (
-    <div>
-      {err && <p className="error-text small">{err}</p>}
-      <table className="table">
-        <thead>
-          <tr>
-            <th>Skill</th>
-            <th>Nguồn</th>
-            <th>Mô tả</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(skills || []).map((k) => (
-            <tr key={k.selector}>
-              <td>
-                <code>/{k.selector}</code>
-              </td>
-              <td>{k.source}</td>
-              <td className="small">{k.description}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <h4>Bật / tắt skill</h4>
-      <p className="small muted">Ghi qua Muse CLI (skill/setActivation) — thay đổi cấu hình skills của bạn.</p>
-      <div className="row gap wrap">
-        <input className="input" placeholder="selector (vd. blender)" value={form.selector} onChange={(e) => setForm({ ...form, selector: e.target.value })} />
-        <select className="input" value={form.activation} onChange={(e) => setForm({ ...form, activation: e.target.value })}>
-          <option value="on">Bật</option>
-          <option value="userInvocableOnly">Chỉ khi gọi tay</option>
-          <option value="off">Tắt</option>
-        </select>
-        <select className="input" value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value })}>
-          <option value="user">Phạm vi user</option>
-          <option value="project">Phạm vi project</option>
-          <option value="bundled">bundled</option>
-          <option value="plugin">plugin</option>
-        </select>
-        <button className="btn" disabled={!form.selector.trim()} onClick={() => void apply()}>
-          Áp dụng
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function McpTab() {
-  const activeId = useStore((s) => s.activeId);
-  const live = useStore((s) => (s.activeId ? s.views[s.activeId]?.mode === 'live' : false));
-  const [servers, setServers] = useState<McpServerListRow[] | null>(null);
-  const [hooks, setHooks] = useState<HookCatalogEntry[] | null>(null);
-  const [plugins, setPlugins] = useState<PluginCatalogEntry[] | null>(null);
-  useEffect(() => {
-    void read<{ servers: McpServerListRow[] }>('mcpServer/list', live && activeId ? { sessionId: activeId } : {}).then((r) => setServers(r.ok ? r.result.servers : []));
-    if (live && activeId) {
-      void read<{ hooks: HookCatalogEntry[] }>('hook/list', { sessionId: activeId }).then((r) => setHooks(r.ok ? r.result.hooks : []));
-      void read<{ plugins: PluginCatalogEntry[] }>('plugin/list', { sessionId: activeId }).then((r) => setPlugins(r.ok ? r.result.plugins : []));
-    }
-  }, [activeId, live]);
-  return (
-    <div>
-      <h4>MCP servers</h4>
-      {servers && servers.length === 0 && <p className="small muted">Chưa cấu hình MCP server nào.</p>}
-      {servers && servers.length > 0 && (
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Tên</th>
-              <th>Transport</th>
-              <th>Nguồn</th>
-              <th>OAuth</th>
-            </tr>
-          </thead>
-          <tbody>
-            {servers.map((s) => (
-              <tr key={s.source + s.name}>
-                <td>{s.name}</td>
-                <td>{s.transport}</td>
-                <td>{s.source}</td>
-                <td>{s.oauth}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <h4>Plugins</h4>
-      {!live && <p className="small muted">Mở một session trên Desktop để xem plugins và hooks theo workspace.</p>}
-      {plugins && plugins.length === 0 && <p className="small muted">Chưa cài plugin nào.</p>}
-      {plugins?.map((p) => (
-        <div key={p.id} className="kv">
-          <span>
-            {p.id} <span className="muted small">{p.version}</span>
-          </span>
-          <span>
-            {p.source} · {p.enabled ? 'bật' : 'tắt'}
-          </span>
-        </div>
-      ))}
-      <h4>Hooks</h4>
-      {hooks && hooks.length === 0 && <p className="small muted">Không có hook nào.</p>}
-      {hooks?.map((h) => (
-        <div key={h.key + h.event} className="kv">
-          <span>
-            {h.event} <span className="muted small">{h.key}</span>
-          </span>
-          <span>
-            {h.handlerKind} · {h.enabled ? 'bật' : 'tắt'}
-          </span>
-        </div>
-      ))}
-      <p className="small muted">Thêm/xoá MCP server, OAuth và marketplace plugin: dùng muse trong terminal (/mcp, /plugins, muse mcp, muse plugins).</p>
-      <button className="btn" onClick={() => void muse.cli.openTerminal({ args: [] })}>
-        Mở muse trong terminal
-      </button>
-    </div>
-  );
-}
-
 function AppearanceTab() {
   const prefs = useStore((s) => s.prefs);
   const tui = useStore((s) => s.cliFiles?.tuiTheme);
@@ -487,7 +346,8 @@ function DesktopTab() {
   };
   return (
     <div>
-      <p className="small muted">Các thiết lập ở đây chỉ thuộc về Desktop (lưu trong thư mục dữ liệu của ứng dụng), không thay đổi cấu hình Muse CLI. Cờ chạy được truyền cho muse serve theo từng lần chạy, giống tham số dòng lệnh.</p>
+      <DefaultsSection />
+      <p className="small muted">Cờ chạy được truyền cho muse serve theo từng lần chạy, giống tham số dòng lệnh, và không thay đổi cấu hình Muse CLI.</p>
       <h4>Muse Code CLI</h4>
       {cli && (
         <div className="small">
@@ -557,6 +417,78 @@ function DesktopTab() {
       </label>
       <p className="small muted">Thay đổi cờ sẽ khởi động lại kết nối tới Muse CLI (các session đang mở được đóng có trật tự, dữ liệu không mất).</p>
     </div>
+  );
+}
+
+/** Model/effort defaults, auto-approve, and where these settings live. */
+function DefaultsSection() {
+  const prefs = useStore((s) => s.prefs);
+  const models = useStore((s) => s.models);
+  const [path, setPath] = useState('');
+  const [writing, setWriting] = useState(false);
+  useEffect(() => {
+    void muse.prefs.path().then(setPath);
+  }, []);
+  if (!prefs) return null;
+  const row = models?.models.find((m) => m.modelId === prefs.defaultModel);
+  const variants = (Array.isArray(row?.variants) ? (row!.variants as ReasoningEffort[]) : null) ?? [...EFFORTS];
+
+  const writeCli = async () => {
+    setWriting(true);
+    try {
+      const r = await act('settings/writeMany', { edits: [{ keyPath: 'model', value: prefs.defaultModel }, { keyPath: 'reasoning_effort', value: prefs.defaultEffort }] });
+      if (r.ok) toast('Đã lưu làm mặc định cho Muse CLI (cả terminal).', 'ok');
+      else toast(`Không lưu được: ${errorText(r.error)}`, 'error');
+    } finally {
+      setWriting(false);
+    }
+  };
+
+  return (
+    <>
+      <h4>Mặc định cho session mới</h4>
+      <div className="row gap wrap">
+        <label className="field inline">
+          <span>Model</span>
+          <select className="input" value={prefs.defaultModel} onChange={(e) => void updatePrefs({ defaultModel: e.target.value })}>
+            {!row && <option value={prefs.defaultModel}>{prefs.defaultModel}</option>}
+            {models?.models.map((m) => (
+              <option key={m.modelId} value={m.modelId}>
+                {m.displayLabel}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field inline">
+          <span>Effort</span>
+          <select className="input" value={prefs.defaultEffort} onChange={(e) => void updatePrefs({ defaultEffort: e.target.value })}>
+            {variants.map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className="btn small" disabled={writing} onClick={() => void writeCli()} title="Ghi model và reasoning_effort vào settings.json của Muse CLI (qua settings/writeMany)">
+          Lưu làm mặc định cho Muse CLI
+        </button>
+      </div>
+      <h4>Phê duyệt công cụ</h4>
+      <label className="check">
+        <input type="checkbox" checked={prefs.autoApprove} onChange={(e) => void setAutoApprove(e.target.checked)} /> Tự động cho phép (không hỏi Allow/Apply cho mỗi lệnh, chế độ <code>allowAll</code>)
+      </label>
+      <p className="small muted">Muse sẽ chạy lệnh shell, sửa file và gọi công cụ mà không hỏi trước. Chỉ bật khi bạn tin tưởng các dự án đang mở. Câu hỏi của Muse vẫn hiện như bình thường.</p>
+      <h4>File cài đặt</h4>
+      <div className="row gap">
+        <code className="small grow ellipsis" title={path}>
+          {path}
+        </code>
+        <button className="btn tiny" onClick={() => void muse.shell.showItemInFolder(path)}>
+          Mở thư mục
+        </button>
+      </div>
+      <p className="small muted">Cài đặt của Desktop lưu dạng JSON giống settings.json của Muse CLI. Sửa file bằng tay thì Desktop tự nạp lại.</p>
+    </>
   );
 }
 
@@ -660,7 +592,7 @@ function DiagnosticsTab() {
 
 export function Settings() {
   const m = useStore((s) => s.modal);
-  const initial = (m && m.kind === 'settings' && (m.tab as Tab)) || 'cli';
+  const initial = (m && m.kind === 'settings' && (m.tab as Tab)) || 'desktop';
   const [tab, setTab] = useState<Tab>(initial);
   return (
     <Modal title="Cài đặt" onClose={() => setState({ modal: null })} wide>
@@ -677,6 +609,8 @@ export function Settings() {
           {tab === 'account' && <AccountTab />}
           {tab === 'skills' && <SkillsTab />}
           {tab === 'mcp' && <McpTab />}
+          {tab === 'plugins' && <PluginsTab />}
+          {tab === 'hooks' && <HooksTab />}
           {tab === 'appearance' && <AppearanceTab />}
           {tab === 'desktop' && <DesktopTab />}
           {tab === 'diagnostics' && <DiagnosticsTab />}

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Muse Desktop logo C">
+  <rect width="256" height="256" rx="58" fill="#2b2622"/>
+  <!-- the hood's two soft peaks read as an "M" -->
+  <path d="M52 196V104c0-30 18-52 40-52 16 0 28 10 36 26 8-16 20-26 36-26 22 0 40 22 40 52v92z" fill="#f3ebdf"/>
+  <ellipse cx="128" cy="150" rx="52" ry="38" fill="#fbf3e8"/>
+  <ellipse cx="111" cy="146" rx="6" ry="8" fill="#2b2622"/>
+  <ellipse cx="145" cy="146" rx="6" ry="8" fill="#2b2622"/>
+  <ellipse cx="97" cy="162" rx="9" ry="5" fill="#f08a9b"/>
+  <ellipse cx="159" cy="162" rx="9" ry="5" fill="#f08a9b"/>
+  <path d="M120 162q8 7 16 0" stroke="#2b2622" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+</svg>

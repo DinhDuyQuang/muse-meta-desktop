@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { TaskListEntry } from '../../shared/msp/msp';
+import type { Item, TaskListEntry } from '../../shared/msp/msp';
 import { act, read } from '../api';
 import { compact as fmtCompact, dateTime, num, relTime, untilTime, usageLimits } from '../format';
-import { compact as runCompact, refreshUsage, requestRecap, setState, stopAllTasks, toast, useStore, errorText } from '../store';
+import { compact as runCompact, getState, refreshUsage, requestRecap, setState, stopAllTasks, toast, useStore, errorText } from '../store';
 import { uuidv7 } from '../../shared/uuid';
 import { CliUpdateBox } from './CliUpdate';
 import { IconX } from './Icons';
@@ -24,6 +24,10 @@ function UsagePanel() {
   const ctx = view?.contextUsage;
 
   const hostReady = useStore((s) => s.host.status === 'ready');
+  const busy = useStore((s) => s.usageBusy);
+  const tierName = useStore((s) => s.usageTierName);
+  const noData = useStore((s) => s.usageNoData);
+  const checkedAt = useStore((s) => s.usageCheckedAt);
   // Re-render every 30 s so the reset countdowns stay current.
   const [, tick] = useState(0);
   useEffect(() => {
@@ -36,16 +40,17 @@ function UsagePanel() {
     <>
       <section>
         <div className="row between">
-          <h3>Hạn mức gói</h3>
-          <button className="btn tiny ghost" onClick={() => void refreshUsage()} disabled={!hostReady} title="Đọc lại lần quan sát gần nhất của Muse CLI (usage/read, không gọi model)">
-            Làm mới
+          <h3>Hạn mức của tài khoản</h3>
+          <button className="btn tiny ghost" onClick={() => void refreshUsage()} disabled={!hostReady || busy} title="Hỏi lại hạn mức hiện tại của tài khoản (usage/refresh, không gọi model, không cần session)">
+            {busy ? 'Đang kiểm tra…' : 'Kiểm tra lại'}
           </button>
         </div>
+        <p className="small muted">Tính chung cho mọi session và mọi đoạn chat của tài khoản (cả terminal), không theo từng session.</p>
         {usage ? (
           <>
             <div className="kv">
-              <span>Tier</span>
-              <strong>{usage.tier}</strong>
+              <span>Gói</span>
+              <strong>{tierName || usage.tier}</strong>
             </div>
             {limits.map((l) => (
               <div key={l.key} className={`usage-block limit ${l.stale ? 'stale' : ''}`}>
@@ -69,24 +74,21 @@ function UsagePanel() {
                 </div>
               </div>
             ))}
-            {!limits.some((l) => l.key === 'monthly') && (
-              <div className="usage-block limit na">
-                <div className="row between">
-                  <strong>Hạn mức tháng</strong>
-                  <span className="muted small">không có dữ liệu</span>
-                </div>
-                <div className="small muted">Muse CLI hiện chỉ báo cửa sổ 5 giờ và hạn mức tuần; không có số liệu theo tháng.</div>
-              </div>
-            )}
             <div className="small muted">
-              Quan sát lúc {dateTime(usage.observedAtMs)} ({relTime(usage.observedAtMs)}){fromCache ? ' · giá trị lưu từ lần chạy trước' : ''}.
+              Số liệu lúc {dateTime(usage.observedAtMs)} ({relTime(usage.observedAtMs)}){fromCache ? ' · giá trị lưu từ lần chạy trước' : ''}
+              {checkedAt ? ` · kiểm tra lần cuối ${relTime(checkedAt)}` : ''}.
             </div>
+            {noData && <div className="small muted">Lần kiểm tra gần nhất máy chủ chưa gửi số liệu (thường gặp ở đầu một cửa sổ mới, trước lượt dùng đầu tiên).</div>}
           </>
         ) : (
-          <p className="small muted">Muse CLI chưa quan sát được dữ liệu mức dùng gói trong lần chạy này. Số liệu sẽ tự xuất hiện sau lượt chat kế tiếp.</p>
+          <p className="small muted">
+            {noData
+              ? 'Máy chủ chưa gửi số liệu cho gói của bạn. Điều này thường xảy ra ở đầu một cửa sổ mới, trước lượt dùng đầu tiên.'
+              : 'Chưa có số liệu. Bấm Kiểm tra lại.'}
+          </p>
         )}
         <p className="small muted note">
-          Desktop đọc giá trị mà Muse CLI đã ghi nhận từ phản hồi của các lượt chat (<code>usage/read</code>, <code>usage/changed</code>) và không gửi yêu cầu nào tới model để lấy thông tin này.
+          Muse chỉ công bố hai hạn mức: cửa sổ 5 giờ và hạn mức tuần, theo phần trăm đã dùng của cả tài khoản. Desktop tự kiểm tra mỗi 5 phút qua <code>usage/refresh</code> (không gọi model).
         </p>
       </section>
 
@@ -290,27 +292,83 @@ function StatusPanel() {
   );
 }
 
-function TasksPanel() {
-  const activeId = useStore((s) => s.activeId);
-  const live = useStore((s) => (s.activeId ? s.views[s.activeId]?.mode === 'live' : false));
-  const [tasks, setTasks] = useState<TaskListEntry[] | null>(null);
+interface TaskRowView {
+  sessionId: string;
+  taskId: string;
+  label: string;
+  detail: string;
+  startedAt?: string;
+  /** Only rows the host lists (task/list) can be stopped. */
+  stoppable: boolean;
+}
+
+function sessionTitle(s: ReturnType<typeof getState>, id: string): string {
+  const row = s.sessions.find((x) => x.sessionId === id);
+  const t = row?.name || row?.title || row?.firstUserPrompt || id.slice(0, 8);
+  return t.length > 48 ? t.slice(0, 46) + '…' : t;
+}
+
+/**
+ * Background work across every session open in Desktop, not just the active
+ * tab. Two sources are merged: the host's inventory (`task/list`, sessions
+ * loaded here) and backgrounded `toolCall` items in any transcript the app
+ * has (which also covers sessions open read-only).
+ */
+export function TasksPanel() {
+  const views = useStore((s) => s.views);
+  const [listed, setListed] = useState<Record<string, TaskListEntry[]>>({});
+  const [tail, setTail] = useState<Record<string, string>>({});
   const [err, setErr] = useState('');
 
+  const liveIds = Object.values(views)
+    .filter((v) => v.mode === 'live')
+    .map((v) => v.sessionId);
+  const liveKey = liveIds.join(',');
+
   const load = async () => {
-    if (!activeId || !live) return;
-    const r = await read<{ tasks: TaskListEntry[] }>('task/list', { sessionId: activeId });
-    if (r.ok) {
-      setTasks(r.result.tasks);
-      setErr('');
-    } else setErr(errorText(r.error));
+    const out: Record<string, TaskListEntry[]> = {};
+    let firstErr = '';
+    await Promise.all(
+      liveIds.map(async (id) => {
+        const r = await read<{ tasks: TaskListEntry[] }>('task/list', { sessionId: id });
+        if (r.ok) out[id] = r.result.tasks;
+        else if (!firstErr) firstErr = errorText(r.error);
+      }),
+    );
+    setListed(out);
+    setErr(firstErr);
   };
 
   useEffect(() => {
-    setTasks(null);
     void load();
-  }, [activeId, live]);
+    const t = setInterval(() => void load(), 3000);
+    return () => clearInterval(t);
+  }, [liveKey]);
 
-  if (!activeId || !live) return <p className="small muted">Tác vụ nền chỉ có khi session đang mở trên Desktop.</p>;
+  const rows: TaskRowView[] = [];
+  const seen = new Set<string>();
+  const s = getState();
+  for (const [sid, tasks] of Object.entries(listed)) {
+    for (const t of tasks) {
+      const it = views[sid]?.items[t.taskId];
+      rows.push({ sessionId: sid, taskId: t.taskId, label: t.tool || it?.tool || t.kind, detail: it ? toolSummary(it) : '', startedAt: t.startedAt, stoppable: true });
+      seen.add(`${sid}|${t.taskId}`);
+    }
+  }
+  for (const v of Object.values(views)) {
+    for (const k of v.order) {
+      const it = v.items[k];
+      if (!it || it.kind !== 'toolCall' || it.status !== 'inProgress' || !(it.background || it.backgroundStatus)) continue;
+      if (seen.has(`${v.sessionId}|${it.itemId}`)) continue;
+      rows.push({ sessionId: v.sessionId, taskId: it.itemId, label: it.tool || 'tool', detail: toolSummary(it), stoppable: false });
+    }
+  }
+
+  const peek = async (r: TaskRowView) => {
+    const res = await read<{ tail?: string }>('task/readTail', { sessionId: r.sessionId, taskId: r.taskId });
+    setTail((x) => ({ ...x, [r.taskId]: res.ok ? res.result.tail || '(chưa có output)' : errorText(res.error) }));
+  };
+
   return (
     <section>
       <div className="row between">
@@ -319,32 +377,58 @@ function TasksPanel() {
           Làm mới
         </button>
       </div>
+      <p className="small muted">Tất cả session đang mở trên Desktop. Tự làm mới mỗi 3 giây.</p>
       {err && <div className="error-text small">{err}</div>}
-      {tasks && tasks.length === 0 && <p className="small muted">Không có tác vụ nền nào đang chạy.</p>}
-      {tasks?.map((t) => (
-        <div key={t.taskId} className="task-row">
-          <span className="ellipsis">
-            {t.tool || t.kind} <span className="muted small">{relTime(t.startedAt)}</span>
-          </span>
-          <button
-            className="btn tiny danger"
-            onClick={async () => {
-              const r = await act('task/stop', { commandId: uuidv7(), sessionId: activeId, taskId: t.taskId });
-              if (!r.ok) toast(errorText(r.error), 'error');
-              void load();
-            }}
-          >
-            Dừng
-          </button>
+      {rows.length === 0 && <p className="small muted">Không có tác vụ nền nào đang chạy.</p>}
+      {rows.map((r) => (
+        <div key={`${r.sessionId}|${r.taskId}`} className="task-card">
+          <div className="task-row">
+            <span className="ellipsis">
+              <strong>{r.label}</strong> <span className="muted small">{r.startedAt ? relTime(r.startedAt) : ''}</span>
+            </span>
+            <span className="row gap">
+              {r.stoppable && (
+                <button className="btn tiny ghost" onClick={() => void peek(r)}>
+                  Output
+                </button>
+              )}
+              {r.stoppable && (
+                <button
+                  className="btn tiny danger"
+                  onClick={async () => {
+                    const res = await act('task/stop', { commandId: uuidv7(), sessionId: r.sessionId, taskId: r.taskId });
+                    if (!res.ok) toast(errorText(res.error), 'error');
+                    void load();
+                  }}
+                >
+                  Dừng
+                </button>
+              )}
+            </span>
+          </div>
+          {r.detail && <div className="small mono ellipsis">{r.detail}</div>}
+          <div className="small muted ellipsis">{sessionTitle(s, r.sessionId)}</div>
+          {tail[r.taskId] && <pre className="output">{tail[r.taskId]}</pre>}
         </div>
       ))}
-      {tasks && tasks.length > 0 && (
+      {rows.some((r) => r.stoppable) && (
         <button className="btn small danger" onClick={() => void stopAllTasks().then(load)}>
-          Dừng tất cả (/stop)
+          Dừng tất cả của session hiện tại (/stop)
         </button>
       )}
     </section>
   );
+}
+
+function toolSummary(it: Item): string {
+  try {
+    const a = JSON.parse(it.args || '{}');
+    const v = a.command ?? a.cmd ?? a.path ?? a.url ?? a.query;
+    if (typeof v === 'string') return v.replace(/\s+/g, ' ').slice(0, 160);
+  } catch {
+    /* not JSON */
+  }
+  return it.statusLine || '';
 }
 
 export function SidePanel() {

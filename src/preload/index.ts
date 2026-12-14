@@ -37,6 +37,21 @@ const api: MuseApi = {
   prefs: {
     get: () => ipcRenderer.invoke('prefs:get'),
     set: async (patch) => (await ipcRenderer.invoke('prefs:set', patch)).next,
+    onChanged: (cb) => on('prefs:changed', cb),
+    path: () => ipcRenderer.invoke('prefs:path'),
+  },
+  admin: {
+    skillsList: (ws) => ipcRenderer.invoke('admin:skillsList', ws),
+    skillsPreview: (url) => ipcRenderer.invoke('admin:skillsPreview', url),
+    skillsInstall: (req) => ipcRenderer.invoke('admin:skillsInstall', req),
+    skillSet: (id, action, scope, ws) => ipcRenderer.invoke('admin:skillSet', id, action, scope, ws),
+    skillRemove: (row, ws) => ipcRenderer.invoke('admin:skillRemove', row, ws),
+    mcpList: (ws) => ipcRenderer.invoke('admin:mcpList', ws),
+    mcpSave: (req) => ipcRenderer.invoke('admin:mcpSave', req),
+    mcpRemove: (name, scope, ws) => ipcRenderer.invoke('admin:mcpRemove', name, scope, ws),
+    pluginsList: () => ipcRenderer.invoke('admin:pluginsList'),
+    pluginOp: (op) => ipcRenderer.invoke('admin:pluginOp', op),
+    hooksList: () => ipcRenderer.invoke('admin:hooksList'),
   },
   dialog: {
     pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),

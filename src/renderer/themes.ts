@@ -24,6 +24,9 @@ export interface Palette {
 const t = (p: Palette) => p;
 
 export const THEMES: Record<string, Palette> = {
+  // Muse Desktop's own palettes, taken from the Muse mascot (cream fur, rosy cheeks).
+  'muse-light': t({ light: true, bg: '#faf7f2', panel: '#f3eee6', surface: '#ffffff', surface2: '#f1ebe2', border: '#e6ded2', fg: '#2b2622', muted: '#776d63', accent: '#c94f63', accentFg: '#ffffff', green: '#2f8a57', yellow: '#a86a00', red: '#c8363f', blue: '#2f6fb5', purple: '#8a5cc2' }),
+  'muse-dark': t({ light: false, bg: '#1b1917', panel: '#151311', surface: '#24211e', surface2: '#2e2a26', border: '#38322c', fg: '#eee7dd', muted: '#a49989', accent: '#f08a9b', accentFg: '#1b1917', green: '#7fcf9a', yellow: '#e8bf6a', red: '#f2777f', blue: '#8bb8ef', purple: '#c4a3f0' }),
   'catppuccin-mocha': t({ light: false, bg: '#1e1e2e', panel: '#181825', surface: '#313244', surface2: '#45475a', border: '#3a3b50', fg: '#cdd6f4', muted: '#9399b2', accent: '#cba6f7', accentFg: '#1e1e2e', green: '#a6e3a1', yellow: '#f9e2af', red: '#f38ba8', blue: '#89b4fa', purple: '#f5c2e7' }),
   'catppuccin-latte': t({ light: true, bg: '#eff1f5', panel: '#e6e9ef', surface: '#dce0e8', surface2: '#ccd0da', border: '#ccd0da', fg: '#4c4f69', muted: '#7c7f93', accent: '#8839ef', accentFg: '#eff1f5', green: '#40a02b', yellow: '#df8e1d', red: '#d20f39', blue: '#1e66f5', purple: '#ea76cb' }),
   dracula: t({ light: false, bg: '#282a36', panel: '#21222c', surface: '#343746', surface2: '#44475a', border: '#3c3f52', fg: '#f8f8f2', muted: '#8a92c0', accent: '#bd93f9', accentFg: '#21222c', green: '#50fa7b', yellow: '#f1fa8c', red: '#ff5555', blue: '#8be9fd', purple: '#ff79c6' }),
@@ -51,7 +54,7 @@ export const THEMES: Record<string, Palette> = {
 };
 
 export const THEME_IDS = Object.keys(THEMES).sort();
-export const DEFAULT_THEME = 'catppuccin-mocha';
+export const DEFAULT_THEME = 'muse-light';
 
 export function resolveTheme(pref: string, tuiTheme: string | null): { id: string; palette: Palette; followsCli: boolean } {
   if (pref === 'cli') {

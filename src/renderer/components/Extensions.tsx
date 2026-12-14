@@ -1,0 +1,716 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { HooksSnapshot, McpEntry, PluginsSnapshot, SkillPreview, SkillRow } from '../../shared/ipc';
+import { muse } from '../api';
+import { baseName } from '../format';
+import { getState, setState, toast, useStore } from '../store';
+
+/**
+ * Skills, MCP servers, plugins and hooks of the user (global) scope and of
+ * one project, read and written through the CLI's own one-shot commands
+ * (`muse skills|mcp|plugins …`). No session is needed.
+ */
+
+const SCOPE_LABEL: Record<string, string> = { bundled: 'Có sẵn', user: 'Toàn cục', project: 'Dự án', plugin: 'Plugin' };
+const ACTIVATION_LABEL: Record<string, string> = { on: 'Bật', off: 'Tắt', userInvocableOnly: 'Chỉ gọi tay', 'user-only': 'Chỉ gọi tay' };
+
+/** Project picker shared by the tabs: "" = user scope only. */
+const NO_WORKSPACES: string[] = [];
+
+export function useProjectPick(): [string, (p: string) => void, string[]] {
+  const workspaces = useStore((s) => s.prefs?.workspaces ?? NO_WORKSPACES);
+  const project = useStore((s) => s.project);
+  const [pick, setPick] = useState(project || workspaces[0] || '');
+  return [pick, setPick, workspaces];
+}
+
+export function ProjectSelect({ value, onChange, options, allowNone = true }: { value: string; onChange: (v: string) => void; options: string[]; allowNone?: boolean }) {
+  return (
+    <label className="field inline">
+      <span>Dự án</span>
+      <select className="input" value={value} onChange={(e) => onChange(e.target.value)}>
+        {allowNone && <option value="">(chỉ toàn cục)</option>}
+        {options.map((w) => (
+          <option key={w} value={w} title={w}>
+            {baseName(w)} — {w}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function confirm(title: string, body: string, confirmLabel: string, onConfirm: () => void | Promise<void>, danger = false) {
+  setState({ modal: { kind: 'confirm', title, body, confirmLabel, danger, onConfirm } });
+}
+
+// ---------------------------------------------------------------------------
+// Skills
+// ---------------------------------------------------------------------------
+
+function InstallSkill({ project, onDone }: { project: string; onDone: () => void }) {
+  const lastScope = useStore((s) => s.prefs?.skillInstallScope ?? 'user');
+  const [url, setUrl] = useState('');
+  const [scope, setScope] = useState<'user' | 'project'>(lastScope);
+  const [force, setForce] = useState(false);
+  const [busy, setBusy] = useState<'' | 'preview' | 'install'>('');
+  const [preview, setPreview] = useState<SkillPreview | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [log, setLog] = useState<string[]>([]);
+
+  const check = async () => {
+    if (!url.trim()) return;
+    setBusy('preview');
+    setLog([]);
+    setPreview(null);
+    try {
+      const p = await muse.admin.skillsPreview(url.trim());
+      setPreview(p);
+      if (!p.ok) toast(p.error || 'Không đọc được link.', 'error');
+      // A whole collection: let the user pick; a single skill installs as is.
+      else setPicked(p.candidates.length === 1 ? [p.candidates[0].relPath] : []);
+      return p;
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const install = async () => {
+    let p = preview;
+    if (!p?.ok) p = (await check()) ?? null;
+    if (!p?.ok || !p.token) return;
+    const relPaths = p.candidates.length === 1 ? [p.candidates[0].relPath] : picked;
+    if (!relPaths.length) return toast('Chọn ít nhất một skill.', 'error');
+    if (scope === 'project' && !project) return toast('Chọn dự án ở trên để cài vào phạm vi dự án.', 'error');
+    setBusy('install');
+    try {
+      const r = await muse.admin.skillsInstall({ token: p.token, relPaths, scope, workspace: project || undefined, force });
+      setLog(r.details || (r.error ? [r.error] : []));
+      if (r.ok) {
+        toast('Đã cài skill.', 'ok');
+        setUrl('');
+        setPreview(null);
+        onDone();
+      } else toast('Cài skill thất bại.', 'error');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <div className="card install-card">
+      <div className="card-head">
+        <strong>Cài skill từ GitHub</strong>
+      </div>
+      <p className="small muted">Dán link repository hoặc thư mục skill, rồi bấm Cài đặt. Desktop tải trực tiếp từ GitHub và cài bằng Muse CLI, không cần chat.</p>
+      <div className="row gap">
+        <input
+          className="input grow"
+          placeholder="https://github.com/owner/repo  hoặc  https://github.com/owner/repo/tree/main/skills/ten-skill"
+          value={url}
+          onChange={(e) => {
+            setUrl(e.target.value);
+            setPreview(null);
+          }}
+          onKeyDown={(e) => e.key === 'Enter' && void install()}
+          spellCheck={false}
+        />
+        <button className="btn" disabled={!url.trim() || !!busy} onClick={() => void check()}>
+          {busy === 'preview' ? 'Đang tải…' : 'Kiểm tra'}
+        </button>
+        <button className="btn primary" disabled={!url.trim() || !!busy} onClick={() => void install()}>
+          {busy === 'install' ? 'Đang cài…' : 'Cài đặt'}
+        </button>
+      </div>
+      <div className="row gap wrap">
+        <div className="segmented" role="radiogroup" aria-label="Phạm vi cài đặt">
+          <button role="radio" aria-checked={scope === 'user'} className={scope === 'user' ? 'on' : ''} onClick={() => setScope('user')}>
+            Toàn cục
+          </button>
+          <button role="radio" aria-checked={scope === 'project'} className={scope === 'project' ? 'on' : ''} onClick={() => setScope('project')} disabled={!project} title={project ? project : 'Chọn dự án trước'}>
+            Dự án {project ? `(${baseName(project)})` : ''}
+          </button>
+        </div>
+        <label className="check">
+          <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Ghi đè nếu đã có
+        </label>
+      </div>
+      {preview?.ok && (
+        <div className="small">
+          <div className="muted">
+            Nguồn: <code>{preview.source}</code> · tìm thấy {preview.candidates.length} skill
+          </div>
+          {preview.candidates.length > 1 && (
+            <>
+              <div className="row gap">
+                <span className="muted">Đã chọn {picked.length}</span>
+                <button className="btn tiny ghost" onClick={() => setPicked(preview.candidates.map((c) => c.relPath))}>
+                  Chọn tất cả
+                </button>
+                <button className="btn tiny ghost" onClick={() => setPicked([])}>
+                  Bỏ chọn
+                </button>
+              </div>
+              <ul className="plain pick-list">
+                {preview.candidates.map((c) => (
+                  <li key={c.relPath}>
+                    <label className="pick-item">
+                      <input type="checkbox" checked={picked.includes(c.relPath)} onChange={(e) => setPicked((x) => (e.target.checked ? [...x, c.relPath] : x.filter((k) => k !== c.relPath)))} />
+                      <span className="pick-text">
+                        <strong>{c.name}</strong> <code className="muted">{c.relPath || '/'}</code>
+                        {c.description && <span className="muted clamp2">{c.description}</span>}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {preview.candidates.length === 1 && (
+            <div>
+              <strong>{preview.candidates[0].name}</strong> <span className="muted">{preview.candidates[0].description.slice(0, 200)}</span>
+            </div>
+          )}
+        </div>
+      )}
+      {log.length > 0 && <pre className="output small">{log.join('\n')}</pre>}
+    </div>
+  );
+}
+
+export function SkillsTab() {
+  const [project, setProject, options] = useProjectPick();
+  const [rows, setRows] = useState<SkillRow[] | null>(null);
+  const [err, setErr] = useState('');
+  const [q, setQ] = useState('');
+  const [scope, setScope] = useState<string>('all');
+  const [busyId, setBusyId] = useState('');
+
+  const load = async () => {
+    setErr('');
+    const r = await muse.admin.skillsList(project || undefined);
+    if (r.ok) setRows(r.skills);
+    else {
+      setRows([]);
+      setErr(r.error || 'Không đọc được danh sách skill.');
+    }
+  };
+  useEffect(() => {
+    setRows(null);
+    void load();
+  }, [project]);
+
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return (rows || []).filter((r) => (scope === 'all' || r.scope === scope) && (!needle || `${r.name} ${r.displayName} ${r.description}`.toLowerCase().includes(needle)));
+  }, [rows, q, scope]);
+  const counts = useMemo(() => (rows || []).reduce<Record<string, number>>((a, r) => ((a[r.scope] = (a[r.scope] || 0) + 1), a), {}), [rows]);
+
+  const setActivation = async (r: SkillRow, action: 'enable' | 'disable' | 'user-only') => {
+    setBusyId(r.id);
+    try {
+      const res = await muse.admin.skillSet(r.id, action, r.scope, project || undefined);
+      if (!res.ok) toast(res.error || 'Không đổi được trạng thái skill.', 'error');
+      await load();
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  return (
+    <div className="ext-tab">
+      <InstallSkill project={project} onDone={() => void load()} />
+      <div className="row gap wrap between">
+        <ProjectSelect value={project} onChange={setProject} options={options} />
+        <div className="segmented small" role="tablist">
+          {['all', 'user', 'project', 'bundled', 'plugin'].map((s) => (
+            <button key={s} className={scope === s ? 'on' : ''} onClick={() => setScope(s)}>
+              {s === 'all' ? `Tất cả ${rows ? rows.length : ''}` : `${SCOPE_LABEL[s]} ${counts[s] || 0}`}
+            </button>
+          ))}
+        </div>
+        <input className="input" placeholder="Tìm skill…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button className="btn ghost small" onClick={() => void load()}>
+          Tải lại
+        </button>
+      </div>
+      {err && <p className="error-text small">{err}</p>}
+      {rows === null && <p className="small muted">Đang đọc từ Muse CLI…</p>}
+      {rows && shown.length === 0 && <p className="small muted">Không có skill nào khớp.</p>}
+      <div className="ext-list">
+        {shown.map((r) => (
+          <div key={r.id} className={`ext-row ${r.activation === 'off' ? 'off' : ''}`}>
+            <div className="ext-main">
+              <div className="row gap">
+                <strong>{r.displayName}</strong>
+                <code className="small muted">/{r.selector}</code>
+                <span className={`pill scope-${r.scope}`}>{SCOPE_LABEL[r.scope] || r.scope}</span>
+              </div>
+              <div className="small muted clamp2" title={r.description}>
+                {r.description}
+              </div>
+              {r.diagnostics.length > 0 && <div className="small warn">{r.diagnostics.join(' · ')}</div>}
+            </div>
+            <div className="ext-actions">
+              <select className="input small" value={r.activation === 'userInvocableOnly' ? 'user-only' : r.activation === 'off' ? 'disable' : 'enable'} disabled={busyId === r.id} onChange={(e) => void setActivation(r, e.target.value as 'enable' | 'disable' | 'user-only')} aria-label={`Trạng thái ${r.name}`}>
+                <option value="enable">{ACTIVATION_LABEL.on}</option>
+                <option value="user-only">{ACTIVATION_LABEL.userInvocableOnly}</option>
+                <option value="disable">{ACTIVATION_LABEL.off}</option>
+              </select>
+              {(r.scope === 'user' || r.scope === 'project') && (
+                <button
+                  className="btn tiny danger ghost"
+                  onClick={() =>
+                    confirm('Gỡ skill', r.scope === 'project' ? `Thư mục của skill "${r.name}" trong dự án sẽ được chuyển vào Thùng rác.` : `Muse CLI sẽ gỡ skill "${r.name}" khỏi phạm vi toàn cục.`, 'Gỡ', async () => {
+                      const res = await muse.admin.skillRemove(r, project || undefined);
+                      if (!res.ok) toast(res.error || 'Không gỡ được.', 'error');
+                      else toast('Đã gỡ skill.', 'ok');
+                      await load();
+                    }, true)
+                  }
+                >
+                  Gỡ
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// MCP
+// ---------------------------------------------------------------------------
+
+export const BROWSER_MCP = {
+  name: 'browsermcp',
+  // `npx` is a .cmd shim on Windows; start it through cmd so any MCP host can spawn it.
+  config: { type: 'stdio', command: 'cmd', args: ['/c', 'npx', '-y', '@browsermcp/mcp@latest'], mode: 'optional' },
+};
+
+const PRESETS: Array<{ id: string; label: string; desc: string; name: string; config: Record<string, unknown> }> = [
+  { id: 'browser', label: 'Browser MCP (Chrome)', desc: 'Cho Muse điều khiển Chrome thật của bạn (cần extension Browser MCP và Node.js 20+).', name: BROWSER_MCP.name, config: BROWSER_MCP.config },
+  { id: 'stdio', label: 'Server stdio', desc: 'Một lệnh chạy cục bộ.', name: 'my-server', config: { type: 'stdio', command: 'npx', args: ['-y', '<package>'], env: {}, mode: 'optional' } },
+  { id: 'http', label: 'Server HTTP', desc: 'Streamable HTTP endpoint.', name: 'my-http', config: { type: 'streamable-http', url: 'https://example.com/mcp', headers: {}, mode: 'optional' } },
+];
+
+function anyRunning(): boolean {
+  return Object.values(getState().views).some((v) => v.mode === 'live' && v.activeTurnId);
+}
+
+/** MCP servers load when a session starts; reconnect so open sessions get the change. */
+export async function applyMcpNow(): Promise<void> {
+  if (anyRunning()) {
+    toast('Đã lưu. Có lượt chat đang chạy, nên cấu hình mới áp dụng cho session mới; kết nối lại sau khi lượt chat xong để áp dụng cho session đang mở.', 'info');
+    return;
+  }
+  await muse.host.restart();
+  toast('Đã áp dụng: kết nối lại Muse CLI.', 'ok');
+}
+
+interface Editing {
+  scope: 'user' | 'project';
+  oldName?: string;
+  name: string;
+  text: string;
+}
+
+export function McpTab() {
+  const [project, setProject, options] = useProjectPick();
+  const [entries, setEntries] = useState<McpEntry[] | null>(null);
+  const [files, setFiles] = useState<{ user: string; project: string | null }>({ user: '', project: null });
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [jsonErr, setJsonErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    const r = await muse.admin.mcpList(project || undefined);
+    setEntries(r.entries);
+    setFiles({ user: r.userFile, project: r.projectFile });
+  };
+  useEffect(() => {
+    void load();
+  }, [project]);
+
+  const startEdit = (e: McpEntry) => setEditing({ scope: e.scope, oldName: e.name, name: e.name, text: JSON.stringify(e.config, null, 2) });
+  const startNew = (preset: (typeof PRESETS)[number], scope: 'user' | 'project' = 'user') => setEditing({ scope, name: preset.name, text: JSON.stringify(preset.config, null, 2) });
+
+  const validate = (text: string) => {
+    try {
+      const v = JSON.parse(text);
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return 'Phải là một object JSON.';
+      return '';
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+
+  const save = async () => {
+    if (!editing) return;
+    const err = validate(editing.text);
+    setJsonErr(err);
+    if (err) return;
+    setBusy(true);
+    try {
+      const r = await muse.admin.mcpSave({ name: editing.name.trim(), oldName: editing.oldName, scope: editing.scope, json: editing.text, workspace: project || undefined });
+      if (!r.ok) {
+        setJsonErr(r.error || 'Muse CLI từ chối cấu hình này.');
+        return;
+      }
+      setEditing(null);
+      await load();
+      await applyMcpNow();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const hasBrowser = entries?.some((e) => e.name === BROWSER_MCP.name);
+
+  return (
+    <div className="ext-tab">
+      <div className="row gap wrap between">
+        <ProjectSelect value={project} onChange={setProject} options={options} />
+        <button className="btn ghost small" onClick={() => void load()}>
+          Tải lại
+        </button>
+      </div>
+      {!hasBrowser && entries && (
+        <div className="card highlight">
+          <div className="card-head">
+            <strong>Điều khiển Chrome bằng Browser MCP</strong>
+          </div>
+          <p className="small muted">
+            Muse làm việc trong các tab Chrome riêng, dùng phiên đăng nhập sẵn có của bạn. Cần cài extension Browser MCP trong Chrome và Node.js 20+. Lần đầu dùng, bấm Allow trong popup của extension.
+          </p>
+          <div className="row gap">
+            <button className="btn primary small" onClick={() => startNew(PRESETS[0])}>
+              Thêm Browser MCP…
+            </button>
+            <button className="btn small" onClick={() => void muse.shell.openExternal('https://browsermcp.io/')}>
+              Hướng dẫn và extension
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="ext-list">
+        {entries?.length === 0 && <p className="small muted">Chưa có MCP server nào.</p>}
+        {entries?.map((e) => {
+          const c = e.config as Record<string, any>;
+          const what = c.url ? String(c.url) : [c.command, ...(Array.isArray(c.args) ? c.args : [])].filter(Boolean).join(' ');
+          return (
+            <div key={e.scope + e.name} className={`ext-row ${c.enabled === false ? 'off' : ''}`}>
+              <div className="ext-main">
+                <div className="row gap">
+                  <strong>{e.name}</strong>
+                  <span className={`pill scope-${e.scope}`}>{e.scope === 'user' ? 'Toàn cục' : 'Dự án'}</span>
+                  <span className="pill">{String(c.type || (c.url ? 'http' : 'stdio'))}</span>
+                </div>
+                <div className="small mono muted ellipsis" title={what}>
+                  {what}
+                </div>
+              </div>
+              <div className="ext-actions">
+                <button className="btn tiny" onClick={() => startEdit(e)}>
+                  Sửa JSON
+                </button>
+                <button
+                  className="btn tiny danger ghost"
+                  onClick={() =>
+                    confirm('Xoá MCP server', `Muse CLI sẽ xoá "${e.name}" khỏi ${e.scope === 'user' ? 'settings.json' : '.mcp.json của dự án'}.`, 'Xoá', async () => {
+                      const r = await muse.admin.mcpRemove(e.name, e.scope, project || undefined);
+                      if (!r.ok) return toast(r.error || 'Không xoá được.', 'error');
+                      await load();
+                      await applyMcpNow();
+                    }, true)
+                  }
+                >
+                  Xoá
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {editing ? (
+        <div className="card editor-card">
+          <div className="card-head">
+            <strong>{editing.oldName ? `Sửa ${editing.oldName}` : 'Thêm MCP server'}</strong>
+          </div>
+          <div className="row gap wrap">
+            <label className="field inline">
+              <span>Tên</span>
+              <input className="input" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} spellCheck={false} />
+            </label>
+            <div className="segmented" role="radiogroup" aria-label="Phạm vi">
+              <button className={editing.scope === 'user' ? 'on' : ''} onClick={() => setEditing({ ...editing, scope: 'user' })} disabled={!!editing.oldName}>
+                Toàn cục
+              </button>
+              <button className={editing.scope === 'project' ? 'on' : ''} onClick={() => setEditing({ ...editing, scope: 'project' })} disabled={!!editing.oldName || !files.project} title={files.project || 'Dự án không phải git repository'}>
+                Dự án
+              </button>
+            </div>
+            <span className="small muted mono ellipsis">{editing.scope === 'user' ? files.user : files.project}</span>
+          </div>
+          <textarea
+            className="input code-editor"
+            spellCheck={false}
+            value={editing.text}
+            onChange={(e) => {
+              setEditing({ ...editing, text: e.target.value });
+              setJsonErr(validate(e.target.value));
+            }}
+            rows={14}
+            aria-label="Cấu hình JSON"
+          />
+          {jsonErr && <div className="error-text small">{jsonErr}</div>}
+          <div className="row gap">
+            <button className="btn" onClick={() => setEditing(null)}>
+              Huỷ
+            </button>
+            <button className="btn primary" disabled={busy || !!validate(editing.text) || !editing.name.trim()} onClick={() => void save()}>
+              {busy ? 'Đang áp dụng…' : 'Apply'}
+            </button>
+            <span className="small muted">Muse CLI kiểm tra rồi mới ghi (muse mcp add-json); Desktop kết nối lại để áp dụng ngay.</span>
+          </div>
+        </div>
+      ) : (
+        <div className="row gap wrap">
+          {PRESETS.map((p) => (
+            <button key={p.id} className="btn small" onClick={() => startNew(p)} title={p.desc}>
+              + {p.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Plugins
+// ---------------------------------------------------------------------------
+
+const str = (v: unknown) => (typeof v === 'string' ? v : v === undefined || v === null ? '' : String(v));
+
+export function PluginsTab() {
+  const [snap, setSnap] = useState<PluginsSnapshot | null>(null);
+  const [busy, setBusy] = useState('');
+  const [market, setMarket] = useState({ name: '', source: '' });
+  const [target, setTarget] = useState('');
+
+  const load = async () => setSnap(await muse.admin.pluginsList());
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const run = async (key: string, op: Parameters<typeof muse.admin.pluginOp>[0], okText: string) => {
+    setBusy(key);
+    try {
+      const r = await muse.admin.pluginOp(op);
+      if (!r.ok) toast(r.error || 'Thao tác thất bại.', 'error');
+      else toast(okText, 'ok');
+      await load();
+      return r.ok;
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <div className="ext-tab">
+      <div className="card install-card">
+        <div className="card-head">
+          <strong>Thêm marketplace</strong>
+        </div>
+        <p className="small muted">Nguồn có thể là link GitHub, &lt;owner&gt;/&lt;repo&gt;, git URL hoặc thư mục cục bộ. Sau đó cài plugin từ danh sách bên dưới.</p>
+        <div className="row gap">
+          <input className="input" placeholder="tên (vd. acme)" value={market.name} onChange={(e) => setMarket({ ...market, name: e.target.value })} spellCheck={false} />
+          <input className="input grow" placeholder="https://github.com/owner/repo" value={market.source} onChange={(e) => setMarket({ ...market, source: e.target.value })} spellCheck={false} />
+          <button
+            className="btn primary"
+            disabled={!market.name.trim() || !market.source.trim() || !!busy}
+            onClick={() => void run('market', { op: 'marketplaceAdd', name: market.name.trim(), source: market.source.trim() }, 'Đã thêm marketplace.').then((ok) => ok && setMarket({ name: '', source: '' }))}
+          >
+            {busy === 'market' ? 'Đang thêm…' : 'Thêm'}
+          </button>
+        </div>
+        <div className="row gap">
+          <input className="input grow" placeholder="Cài trực tiếp: <plugin>@<marketplace> hoặc C:\đường\dẫn\plugin" value={target} onChange={(e) => setTarget(e.target.value)} spellCheck={false} />
+          <button className="btn" disabled={!target.trim() || !!busy} onClick={() => void run('install', { op: 'install', target: target.trim() }, 'Đã cài plugin.').then((ok) => ok && setTarget(''))}>
+            {busy === 'install' ? 'Đang cài…' : 'Cài plugin'}
+          </button>
+        </div>
+      </div>
+      {snap && !snap.ok && <p className="error-text small">{snap.error}</p>}
+      <h4>Đã cài ({snap?.plugins.length ?? '…'})</h4>
+      <div className="ext-list">
+        {snap?.plugins.length === 0 && <p className="small muted">Chưa cài plugin nào.</p>}
+        {snap?.plugins.map((p) => {
+          const id = str(p.id || p.name);
+          const enabled = p.enabled !== false;
+          return (
+            <div key={id} className={`ext-row ${enabled ? '' : 'off'}`}>
+              <div className="ext-main">
+                <div className="row gap">
+                  <strong>{id}</strong>
+                  {str(p.version) && <span className="small muted">{str(p.version)}</span>}
+                  {str(p.source) && <span className="pill">{str(p.source)}</span>}
+                </div>
+                {str(p.description) && <div className="small muted clamp2">{str(p.description)}</div>}
+              </div>
+              <div className="ext-actions">
+                <button className="btn tiny" disabled={!!busy} onClick={() => void run(id, { op: enabled ? 'disable' : 'enable', id }, enabled ? 'Đã tắt plugin.' : 'Đã bật plugin.')}>
+                  {enabled ? 'Tắt' : 'Bật'}
+                </button>
+                <button className="btn tiny danger ghost" disabled={!!busy} onClick={() => confirm('Gỡ plugin', `Muse CLI sẽ gỡ plugin "${id}".`, 'Gỡ', () => void run(id, { op: 'remove', id }, 'Đã gỡ plugin.'), true)}>
+                  Gỡ
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {snap && snap.available.length > 0 && (
+        <>
+          <h4>Có thể cài từ marketplace</h4>
+          <div className="ext-list">
+            {snap.available.map((p) => {
+              const name = str(p.name || p.id);
+              const mk = str(p.marketplace);
+              const t = mk ? `${name}@${mk}` : name;
+              return (
+                <div key={t} className="ext-row">
+                  <div className="ext-main">
+                    <div className="row gap">
+                      <strong>{name}</strong>
+                      {mk && <span className="pill">{mk}</span>}
+                    </div>
+                    {str(p.description) && <div className="small muted clamp2">{str(p.description)}</div>}
+                  </div>
+                  <div className="ext-actions">
+                    <button className="btn tiny primary" disabled={!!busy} onClick={() => void run(t, { op: 'install', target: t }, 'Đã cài plugin.')}>
+                      {busy === t ? 'Đang cài…' : 'Cài'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+      <h4>Marketplace ({snap?.marketplaces.length ?? '…'})</h4>
+      <div className="ext-list">
+        {snap?.marketplaces.length === 0 && <p className="small muted">Chưa có marketplace nào.</p>}
+        {snap?.marketplaces.map((m) => {
+          const name = str(m.name);
+          const src = m.source && typeof m.source === 'object' ? str((m.source as any).path || (m.source as any).url) : str(m.source);
+          return (
+            <div key={name} className="ext-row">
+              <div className="ext-main">
+                <strong>{name}</strong>
+                <div className="small mono muted ellipsis">{src}</div>
+              </div>
+              <div className="ext-actions">
+                <button className="btn tiny" disabled={!!busy} onClick={() => void run('m:' + name, { op: 'marketplaceUpdate', name }, 'Đã cập nhật marketplace.')}>
+                  Cập nhật
+                </button>
+                <button className="btn tiny danger ghost" disabled={!!busy} onClick={() => confirm('Xoá marketplace', `Xoá nguồn "${name}" khỏi Muse CLI.`, 'Xoá', () => void run('m:' + name, { op: 'marketplaceRemove', name }, 'Đã xoá marketplace.'), true)}>
+                  Xoá
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Hooks
+// ---------------------------------------------------------------------------
+
+interface HookLine {
+  event: string;
+  source: string;
+  command: string;
+  enabled: boolean;
+}
+
+/** Flattens the settings.json `hooks` member, whatever its exact nesting (event -> handlers). */
+function flattenHooks(v: unknown, source: string): HookLine[] {
+  const out: HookLine[] = [];
+  if (!v || typeof v !== 'object') return out;
+  const walk = (event: string, h: any) => {
+    if (Array.isArray(h)) return h.forEach((x) => walk(event, x));
+    if (!h || typeof h !== 'object') return;
+    if (Array.isArray(h.hooks)) return h.hooks.forEach((x: any) => walk(event, { ...x, matcher: h.matcher }));
+    const cmd = Array.isArray(h.command) ? h.command.join(' ') : str(h.command || h.url || h.id);
+    out.push({ event, source, command: (h.matcher ? `[${h.matcher}] ` : '') + cmd, enabled: h.enabled !== false });
+  };
+  for (const [event, h] of Object.entries(v as Record<string, unknown>)) walk(event, h);
+  return out;
+}
+
+export function HooksTab() {
+  const views = useStore((s) => s.views);
+  const [snap, setSnap] = useState<HooksSnapshot | null>(null);
+  const [live, setLive] = useState<Array<{ event: string; key: string; handlerKind: string; enabled: boolean }> | null>(null);
+  const liveId = Object.values(views).find((v) => v.mode === 'live')?.sessionId;
+
+  useEffect(() => {
+    void muse.admin.hooksList().then(setSnap);
+  }, []);
+  useEffect(() => {
+    if (!liveId) return setLive(null);
+    void muse.msp.call<{ hooks: Array<{ event: string; key: string; handlerKind: string; enabled: boolean }> }>('hook/list', { sessionId: liveId }).then((r) => setLive(r.ok ? r.result.hooks : null));
+  }, [liveId]);
+
+  const user = snap ? flattenHooks(snap.user, 'Toàn cục') : [];
+  return (
+    <div className="ext-tab">
+      <p className="small muted">
+        Hook chạy lệnh của bạn ở các mốc như trước/sau khi gọi công cụ. Hook toàn cục nằm trong khoá <code>hooks</code> của <code>{snap?.userFile}</code>; plugin cũng có thể thêm hook.
+      </p>
+      <h4>Hook toàn cục ({user.length})</h4>
+      <div className="ext-list">
+        {snap && user.length === 0 && <p className="small muted">Chưa có hook nào trong settings.json.</p>}
+        {user.map((h, i) => (
+          <div key={i} className={`ext-row ${h.enabled ? '' : 'off'}`}>
+            <div className="ext-main">
+              <div className="row gap">
+                <strong>{h.event}</strong>
+                <span className="pill">{h.source}</span>
+              </div>
+              <div className="small mono muted ellipsis">{h.command}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <h4>Đang có hiệu lực trong session đang mở</h4>
+      {!live && <p className="small muted">Mở một session để xem toàn bộ hook có hiệu lực (gồm hook của dự án và plugin).</p>}
+      {live && live.length === 0 && <p className="small muted">Không có hook nào.</p>}
+      <div className="ext-list">
+        {live?.map((h) => (
+          <div key={h.key + h.event} className={`ext-row ${h.enabled ? '' : 'off'}`}>
+            <div className="ext-main">
+              <div className="row gap">
+                <strong>{h.event}</strong>
+                <span className="pill">{h.handlerKind}</span>
+              </div>
+              <div className="small mono muted ellipsis">{h.key}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+      {snap?.user != null && (
+        <details className="raw">
+          <summary className="small">JSON của khoá hooks (chỉ đọc)</summary>
+          <pre className="output">{JSON.stringify(snap.user, null, 2)}</pre>
+        </details>
+      )}
+    </div>
+  );
+}

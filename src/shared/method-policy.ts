@@ -21,6 +21,10 @@ export type MethodClass =
 export const METHOD_POLICY: Record<string, MethodClass> = {
   // --- read ---------------------------------------------------------------
   'usage/read': 'read',
+  // Asks the provider for the account's current allowance (no model turn, no session needed).
+  'usage/refresh': 'read',
+  'task/readTail': 'read',
+  'subagent/list': 'read',
   'account/read': 'read',
   'session/list': 'read',
   'session/read': 'read',

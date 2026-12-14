@@ -8,7 +8,10 @@ import { readCliFiles } from './cli-files';
 import { exportSession, gitBranch, openTerminal } from './cli-commands';
 import { checkCliUpdate, runCliUpdate } from './cli-update';
 import { HostManager } from './host-manager';
-import { getPrefs, setPrefs } from './prefs';
+import { DEFAULT_EFFORT, DEFAULT_MODEL, getPrefs, prefsEvents, setPrefs, userSettingsPath } from './prefs';
+import { hooksList, mcpList, mcpRemove, mcpSave, pluginOp, pluginsList, skillRemove, skillSet, skillsInstall, skillsList, skillsPreview } from './cli-admin';
+import type { MethodClass } from '../shared/method-policy';
+import type { McpSaveRequest, PluginOp, SkillAction, SkillInstallRequest, SkillRow } from '../shared/ipc';
 
 const host = new HostManager();
 let win: BrowserWindow | null = null;
@@ -27,16 +30,51 @@ host.on('notification', (m, p) => {
   send('msp:notification', m, p);
 });
 host.on('serverRequest', (m, p) => send('msp:serverRequest', m, p));
+prefsEvents.on('changed', (p) => send('prefs:changed', p));
+
+/**
+ * One time per install: when the CLI settings name no default model or
+ * effort, store Muse Desktop's defaults there (through the CLI's own
+ * settings/writeMany), so terminal and Desktop start the same way.
+ */
+host.on('state', async (s) => {
+  if (s.status !== 'ready' || getPrefs().cliDefaultsApplied) return;
+  const r = await host.call('settings/read', {});
+  if (!r.ok) return;
+  const values = ((r.result as { values?: Record<string, unknown> }).values || {}) as Record<string, unknown>;
+  const edits: Array<{ keyPath: string; value: string }> = [];
+  if (values.model === undefined || values.model === null) edits.push({ keyPath: 'model', value: getPrefs().defaultModel || DEFAULT_MODEL });
+  if (values.reasoning_effort === undefined || values.reasoning_effort === null) edits.push({ keyPath: 'reasoning_effort', value: getPrefs().defaultEffort || DEFAULT_EFFORT });
+  if (edits.length) await host.call('settings/writeMany', { edits }, { userGesture: true });
+  setPrefs({ cliDefaultsApplied: true });
+});
+
+/** Wraps a CLI administration action so it lands in the activity journal. */
+async function journal<T extends { ok: boolean; error?: string }>(method: string, cls: MethodClass, run: () => Promise<T> | T): Promise<T> {
+  const t0 = Date.now();
+  try {
+    const r = await run();
+    host.record({ at: t0, method, cls, ok: r.ok, ms: Date.now() - t0, error: r.ok ? undefined : r.error?.slice(0, 300) });
+    return r;
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    host.record({ at: t0, method, cls, ok: false, ms: Date.now() - t0, error });
+    return { ok: false, error } as unknown as T;
+  }
+}
+
+const cliNow = () => locateCli(getPrefs().cliPathOverride);
+const wsOf = (w: unknown) => (typeof w === 'string' && w ? w : undefined);
 
 function createWindow(): void {
-  nativeTheme.themeSource = 'dark';
+  nativeTheme.themeSource = 'system';
   win = new BrowserWindow({
     width: 1360,
     height: 880,
     minWidth: 920,
     minHeight: 600,
     title: 'Muse Desktop',
-    backgroundColor: '#1e1e2e',
+    backgroundColor: '#faf7f2',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -62,6 +100,12 @@ function createWindow(): void {
   win.webContents.on('before-input-event', (_e, input) => {
     if (input.type === 'keyDown' && input.key === 'F12' && !app.isPackaged) win?.webContents.toggleDevTools();
   });
+
+  // Verification only: mirror renderer console output to stdout.
+  if (process.env.MUSE_DESKTOP_DEBUG_CONSOLE) {
+    win.webContents.on('console-message', (e) => console.log(`[renderer:${e.level}] ${e.message}`));
+    win.webContents.on('render-process-gone', (_e, d) => console.log(`[renderer gone] ${d.reason}`));
+  }
 
   const devUrl = process.env.MUSE_DESKTOP_DEV_URL;
   if (devUrl) void win.loadURL(devUrl);
@@ -160,6 +204,27 @@ function registerIpc(): void {
     return trashSession(req, s.status === 'ready' ? s.init.museHome : undefined);
   });
 
+  ipcMain.handle('admin:skillsList', async (_e, ws: unknown) => journal('muse skills list', 'read', async () => skillsList(await cliNow(), wsOf(ws))));
+  ipcMain.handle('admin:skillsPreview', (_e, url: unknown) => journal('skills: tải từ GitHub', 'read', () => skillsPreview(String(url ?? ''))));
+  ipcMain.handle('admin:skillsInstall', async (_e, req: SkillInstallRequest) => {
+    const r = await journal('muse skills install', 'config-write', async () => skillsInstall(await cliNow(), req));
+    if (r.ok) setPrefs({ skillInstallScope: req.scope === 'project' ? 'project' : 'user' });
+    return r;
+  });
+  ipcMain.handle('admin:skillSet', async (_e, id: unknown, action: unknown, scope: unknown, ws: unknown) =>
+    journal(`muse skills ${String(action)}`, 'config-write', async () => skillSet(await cliNow(), String(id), action as SkillAction, String(scope), wsOf(ws))),
+  );
+  ipcMain.handle('admin:skillRemove', async (_e, row: SkillRow, ws: unknown) => journal('muse skills uninstall', 'config-write', async () => skillRemove(await cliNow(), row, wsOf(ws))));
+  ipcMain.handle('admin:mcpList', (_e, ws: unknown) => mcpList(wsOf(ws)));
+  ipcMain.handle('admin:mcpSave', async (_e, req: McpSaveRequest) => journal('muse mcp add-json', 'config-write', async () => mcpSave(await cliNow(), req)));
+  ipcMain.handle('admin:mcpRemove', async (_e, name: unknown, scope: unknown, ws: unknown) =>
+    journal('muse mcp remove', 'config-write', async () => mcpRemove(await cliNow(), String(name), scope === 'project' ? 'project' : 'user', wsOf(ws))),
+  );
+  ipcMain.handle('admin:pluginsList', async () => journal('muse plugins list', 'read', async () => pluginsList(await cliNow())));
+  ipcMain.handle('admin:pluginOp', async (_e, op: PluginOp) => journal(`muse plugins ${String(op?.op)}`, 'config-write', async () => pluginOp(await cliNow(), op)));
+  ipcMain.handle('admin:hooksList', () => hooksList());
+
+  ipcMain.handle('prefs:path', () => userSettingsPath());
   ipcMain.handle('prefs:get', () => getPrefs());
   ipcMain.handle('prefs:set', (_e, patch: Partial<DesktopPrefs>) => {
     const before = getPrefs();
