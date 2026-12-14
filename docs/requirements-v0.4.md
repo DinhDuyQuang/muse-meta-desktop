@@ -14,7 +14,8 @@ Nguồn: 23 yêu cầu của người dùng và câu trả lời của người 
 | D6 Video | Tạo video và xem ngay trong khung chat, có nút tải về. Phải miễn phí vĩnh viễn |
 | D7 Tự chọn model | Ưu tiên chất lượng, được đổi model giữa chừng, kiểu "Orchestrator". Mặc định có sẵn, người dùng chỉnh model và effort cho từng loại yêu cầu |
 | D8 Docker | Đăng nhập trong container bằng `muse login`. Phải đọc được file đính kèm và file trong dự án |
-| D9 Thiết kế | Duyệt bản mẫu và logo trước khi làm toàn bộ |
+| D9 Thiết kế | Bản mẫu dashboard đã duyệt. Logo: phương án **B** (bong bóng chat, `design/logo-b-bubble.svg`). Bảng màu: giữ kem ấm + hồng của Muse, thêm nhiều sắc độ **cả xanh dương và xanh lá** (theme và màu nhấn đa dạng hơn) |
+| D10 Tạo video | Dùng skill `blender` có sẵn của Muse (render trên máy, miễn phí) kết hợp ffmpeg; phát video ngay trong khung chat, có nút tải về |
 
 Ghi chú: Muse Code là sản phẩm của Meta (cài từ `dev.meta.ai`, provider `meta`), không phải Google.
 
