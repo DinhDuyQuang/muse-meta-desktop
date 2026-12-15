@@ -85,6 +85,7 @@ const api: MuseApi = {
   },
   app: {
     version: () => ipcRenderer.invoke('app:version'),
+    onNotice: (cb) => on('app:notice', cb),
   },
 };
 

@@ -12,6 +12,7 @@ import { HostManager } from './host-manager';
 import { DEFAULT_EFFORT, DEFAULT_MODEL, getPrefs, prefsEvents, setPrefs, userSettingsPath } from './prefs';
 import { hooksList, mcpList, mcpRemove, mcpSave, pluginOp, pluginsList, skillRemove, skillSet, skillsInstall, skillsList, skillsPreview } from './cli-admin';
 import type { MethodClass } from '../shared/method-policy';
+import { BROWSER_MCP, withProvider, type SettingsEdit } from '../shared/cli-settings';
 import { resolveTheme } from '../shared/themes';
 import type { McpSaveRequest, PluginOp, SkillAction, SkillInstallRequest, SkillRow } from '../shared/ipc';
 import { listDir } from './files';
@@ -78,11 +79,34 @@ host.on('state', async (s) => {
   const r = await host.call('settings/read', {});
   if (!r.ok) return;
   const values = ((r.result as { values?: Record<string, unknown> }).values || {}) as Record<string, unknown>;
-  const edits: Array<{ keyPath: string; value: string }> = [];
+  const edits: SettingsEdit[] = [];
   if (values.model === undefined || values.model === null) edits.push({ keyPath: 'model', value: getPrefs().defaultModel || DEFAULT_MODEL });
   if (values.reasoning_effort === undefined || values.reasoning_effort === null) edits.push({ keyPath: 'reasoning_effort', value: getPrefs().defaultEffort || DEFAULT_EFFORT });
-  if (edits.length) await host.call('settings/writeMany', { edits }, { userGesture: true });
+  // The CLI only accepts `model` together with `provider`.
+  if (edits.length) await host.call('settings/writeMany', { edits: withProvider(edits, typeof values.provider === 'string' ? values.provider : 'meta') }, { userGesture: true });
   setPrefs({ cliDefaultsApplied: true });
+});
+
+/**
+ * One time per install: add Browser MCP (Chrome control) to the user-scope
+ * MCP servers, through `muse mcp add-json`. Skipped when the user already has
+ * an entry with that name, and in Docker mode (Browser MCP listens on this
+ * machine's 127.0.0.1, which a container cannot reach). If the user removes
+ * it later it is not added again.
+ */
+host.on('state', async (s) => {
+  if (s.status !== 'ready') return;
+  const prefs = getPrefs();
+  if (prefs.browserMcpPrompted || prefs.runtime === 'docker') return;
+  setPrefs({ browserMcpPrompted: true });
+  const r = await journal('muse mcp add-json (Browser MCP mặc định)', 'config-write', async () => {
+    const cli = await cliNow();
+    const have = (await mcpList()).entries.some((e) => e.scope === 'user' && e.name === BROWSER_MCP.name);
+    if (have) return { ok: true, error: undefined as string | undefined };
+    return mcpSave(cli, { name: BROWSER_MCP.name, scope: 'user', json: JSON.stringify(BROWSER_MCP.config) });
+  });
+  if (r.ok) send('app:notice', 'Đã thêm Browser MCP vào MCP toàn cục. Cài extension Browser MCP trong Chrome (browsermcp.io) để Muse điều khiển trình duyệt.');
+  else setPrefs({ browserMcpPrompted: false });
 });
 
 /** Wraps a CLI administration action so it lands in the activity journal. */

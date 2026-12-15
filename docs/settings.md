@@ -63,6 +63,8 @@ Thay đổi `runtime` hoặc `docker.*` từ Cài đặt ▸ CLI/Runtime tự k�
 
 Desktop luôn tạo session mới với `defaultModel` và `defaultEffort`. Lần đầu kết nối, nếu `settings.json` của CLI chưa có `model` hoặc `reasoning_effort`, Desktop ghi hai giá trị này vào CLI (qua `settings/writeMany` của chính CLI) để terminal và Desktop khởi động giống nhau. Nút "Lưu làm mặc định cho Muse CLI" ở Cài đặt ▸ Model ghi lại bất cứ lúc nào.
 
+Muse CLI 1.4.28 chỉ nhận `model` khi `provider` được ghi trong cùng một lệnh `settings/writeMany` (ghi riêng `model` bị từ chối với lỗi "settings `model` is not writable as given"). Vì vậy Desktop luôn gửi kèm `provider` của model đó (thường là `meta`), kể cả khi bạn sửa `model` ở Cài đặt ▸ Cấu hình Muse CLI.
+
 ## Chế độ model "Tự động" (`autoModel`)
 
 `autoModel.rules` có đúng năm loại `text`, `code`, `image`, `video`, `voice`; mỗi loại là `{ "model", "effort" }`. Loại lạ bị bỏ, loại thiếu hoặc `effort` không hợp lệ (không thuộc `none, minimal, low, medium, high, xhigh, max, ultra`) lấy giá trị mặc định ở bảng trên. Nếu Muse CLI không còn phục vụ model của một loại, Desktop dùng `defaultModel` cho lượt đó; mức suy luận được giữ trong các mức model đó hỗ trợ. Sửa trong Cài đặt ▸ Model (bảng "Chế độ Tự động", nút "Khôi phục mặc định") hoặc trực tiếp trong file.

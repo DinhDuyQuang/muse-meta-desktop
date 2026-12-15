@@ -31,6 +31,16 @@ const contrast = (a, b) => {
   return (x + 0.05) / (y + 0.05);
 };
 
+// ---- settings/writeMany: `model` needs `provider` (muse 1.4.28) -------------
+{
+  const { withProvider } = await load('src/shared/cli-settings.ts');
+  const a = withProvider([{ keyPath: 'model', value: 'muse-spark-1.3' }, { keyPath: 'reasoning_effort', value: 'medium' }], 'meta');
+  ok(a[0].keyPath === 'provider' && a[0].value === 'meta' && a.length === 3, 'withProvider adds provider before model');
+  ok(withProvider([{ keyPath: 'reasoning_effort', value: 'low' }], 'meta').length === 1, 'withProvider leaves edits without model alone');
+  ok(withProvider([{ keyPath: 'provider', value: 'x' }, { keyPath: 'model', value: 'm' }], 'meta').length === 2, 'withProvider keeps an explicit provider');
+  ok(withProvider([{ keyPath: 'model', value: 'm' }], null)[0].value === 'meta', 'withProvider falls back to meta');
+}
+
 const themes = await load('src/shared/themes.ts');
 const PAIRS = [
   ['fg', 'bg'],

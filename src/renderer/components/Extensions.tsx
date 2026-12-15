@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { HooksSnapshot, McpEntry, PluginsSnapshot, SkillPreview, SkillRow } from '../../shared/ipc';
+import { BROWSER_MCP } from '../../shared/cli-settings';
 import { muse } from '../api';
 import { baseName } from '../format';
 import { getState, setState, toast, useStore } from '../store';
@@ -318,11 +319,7 @@ export function SkillsTab() {
 // MCP
 // ---------------------------------------------------------------------------
 
-export const BROWSER_MCP = {
-  name: 'browsermcp',
-  // `npx` is a .cmd shim on Windows; start it through cmd so any MCP host can spawn it.
-  config: { type: 'stdio', command: 'cmd', args: ['/c', 'npx', '-y', '@browsermcp/mcp@latest'], mode: 'optional' },
-};
+export { BROWSER_MCP };
 
 const PRESETS: Array<{ id: string; label: string; desc: string; name: string; config: Record<string, unknown> }> = [
   { id: 'browser', label: 'Browser MCP (Chrome)', desc: 'Cho Muse điều khiển Chrome thật của bạn (cần extension Browser MCP và Node.js 20+).', name: BROWSER_MCP.name, config: BROWSER_MCP.config },

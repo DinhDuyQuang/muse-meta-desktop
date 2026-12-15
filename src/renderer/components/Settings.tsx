@@ -3,6 +3,7 @@ import type { ActivityEntry, CliInfo, DesktopPrefs, DockerState, DockerStatus, O
 import { isMounted, toContainer } from '../../shared/path-map';
 import type { ReasoningEffort } from '../../shared/msp/msp';
 import { CLASS_LABEL } from '../../shared/method-policy';
+import { withProvider } from '../../shared/cli-settings';
 import { AUTO_KINDS, defaultAutoModel, type AutoKind, type AutoRule } from '../../shared/auto-model';
 import { act, muse, read } from '../api';
 import { EFFORTS } from '../commands';
@@ -156,7 +157,13 @@ function CliTab() {
   const changes = Object.entries(edits).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(values[k] ?? null) || (v === null && k in values));
 
   const save = async () => {
-    const r = await act<{ results: Array<{ keyPath: string; effectiveValue: Val }> }>('settings/writeMany', { edits: changes.map(([keyPath, value]) => ({ keyPath, value })) });
+    const provider = (typeof values.provider === 'string' && values.provider) || models?.providerId || 'meta';
+    const r = await act<{ results: Array<{ keyPath: string; effectiveValue: Val }> }>('settings/writeMany', {
+      edits: withProvider(
+        changes.map(([keyPath, value]) => ({ keyPath, value })),
+        provider,
+      ),
+    });
     setConfirming(false);
     if (!r.ok) return toast(`Không lưu được: ${errorText(r.error)}`, 'error');
     toast('Đã lưu vào cấu hình Muse CLI.', 'ok');
@@ -496,7 +503,10 @@ function ModelTab() {
   const writeCli = async () => {
     setWriting(true);
     try {
-      const r = await act('settings/writeMany', { edits: [{ keyPath: 'model', value: prefs.defaultModel }, { keyPath: 'reasoning_effort', value: prefs.defaultEffort }] });
+      // The CLI only accepts `model` together with its `provider` (withProvider).
+      const provider = row?.providerId || models?.providerId || 'meta';
+      const edits = withProvider([{ keyPath: 'model', value: prefs.defaultModel }, { keyPath: 'reasoning_effort', value: prefs.defaultEffort }], provider);
+      const r = await act('settings/writeMany', { edits });
       if (r.ok) toast('Đã lưu làm mặc định cho Muse CLI (cả terminal).', 'ok');
       else toast(`Không lưu được: ${errorText(r.error)}`, 'error');
     } finally {

@@ -32,6 +32,8 @@ Các màn hình này trong Cài đặt dùng lệnh một lần của Muse CLI (
 { "type": "stdio", "command": "cmd", "args": ["/c", "npx", "-y", "@browsermcp/mcp@latest"], "mode": "optional" }
 ```
 
+Desktop tự thêm server này vào MCP toàn cục (`muse mcp add-json browsermcp … --user`) một lần, ở lần kết nối đầu tiên tới Muse CLI trên máy (không làm ở chế độ Docker). Nếu đã có server tên `browsermcp`, Desktop để nguyên. Nếu bạn xoá nó, Desktop không tự thêm lại; dùng thẻ "Thêm Browser MCP" ở màn hình MCP để thêm lại.
+
 Cần Node.js 20+ và extension Browser MCP trong Chrome (https://browsermcp.io/). Lần đầu Muse dùng trình duyệt, extension hiện mã sáu số; kiểm tra đúng mã rồi bấm Allow. Browser MCP chỉ nghe trên `127.0.0.1` của máy, nên không dùng được khi Muse CLI chạy trong Docker.
 
 ## Plugins

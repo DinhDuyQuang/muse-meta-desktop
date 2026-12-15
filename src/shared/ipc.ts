@@ -455,5 +455,7 @@ export interface MuseApi {
   };
   app: {
     version(): Promise<string>;
+    /** One-line notices from the main process (e.g. a default that was applied). */
+    onNotice(cb: (text: string) => void): () => void;
   };
 }

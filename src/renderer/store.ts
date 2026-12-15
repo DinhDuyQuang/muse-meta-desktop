@@ -647,6 +647,7 @@ export async function bootstrap(): Promise<void> {
     setState({ prefs: p });
     toast('Đã nạp lại userSettings.json.', 'info');
   });
+  muse.app.onNotice((text) => toast(text, 'ok'));
   if (host.status === 'ready') void onHostReady();
   // The account allowance changes as any client uses it; keep it current.
   setInterval(() => {
