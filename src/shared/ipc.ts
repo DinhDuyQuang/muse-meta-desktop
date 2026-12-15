@@ -1,5 +1,6 @@
 import type { InitializeResult } from './msp/msp';
 import type { MethodClass } from './method-policy';
+import type { AutoModelPrefs } from './auto-model';
 
 /** How the desktop app found the Muse Code CLI on this machine. */
 export interface CliInfo {
@@ -75,7 +76,63 @@ export interface DesktopPrefs {
   browserMcpPrompted: boolean;
   /** Last install target chosen in the Skills screen. */
   skillInstallScope: 'user' | 'project';
+  /** "Tự động" model mode: model + effort per input kind (src/shared/auto-model.ts). */
+  autoModel: AutoModelPrefs;
 }
+
+// ---------------------------------------------------------------------------
+// File Explorer, voice, media
+// ---------------------------------------------------------------------------
+
+export interface DirEntry {
+  name: string;
+  /** Path relative to the project root, `/`-separated. */
+  rel: string;
+  dir: boolean;
+  size?: number;
+}
+
+export interface DirListing {
+  ok: boolean;
+  entries: DirEntry[];
+  /** More than the cap (2000 entries); the rest is not shown. */
+  truncated?: boolean;
+  error?: string;
+}
+
+export interface TranscribeResult {
+  ok: boolean;
+  text?: string;
+  error?: string;
+}
+
+/** A user-picked video the main process may upload (path stays in main). */
+export interface VideoRef {
+  token: string;
+  name: string;
+  mediaType: string;
+  size: number;
+}
+
+export interface VideoUpload {
+  ok: boolean;
+  uploadId?: string;
+  /** Absolute local path, for `TurnInputPart.sourcePath`. */
+  sourcePath?: string;
+  error?: string;
+}
+
+/** A media file inside the session's workspace, served through `muse-media:`. */
+export interface MediaFile {
+  path: string;
+  url: string;
+  kind: 'image' | 'video';
+  size: number;
+}
+
+export type PickedAttachment =
+  | { kind: 'image'; name: string; mediaType: string; base64: string }
+  | ({ kind: 'video' } & VideoRef);
 
 // ---------------------------------------------------------------------------
 // CLI administration (one-shot `muse skills|mcp|plugins` commands)
@@ -328,6 +385,21 @@ export interface MuseApi {
   dialog: {
     pickFolder(): Promise<string | null>;
     pickImage(): Promise<{ name: string; mediaType: string; base64: string } | null>;
+    /** Image (read inline) or video (registered for media/upload). */
+    pickAttachment(): Promise<PickedAttachment | null>;
+  };
+  voice: {
+    /** 16 kHz mono WAV, base64. Runs `muse voice transcribe` (model usage; mic button only). */
+    transcribe(wavBase64: string): Promise<TranscribeResult>;
+  };
+  media: {
+    /** Validates a dropped video file (mp4/mov, ≤ 50 MB). */
+    registerVideo(path: string): Promise<VideoRef | { error: string }>;
+    /** Sends a registered video to the session with media/upload (on Send). */
+    uploadVideo(token: string, sessionId: string): Promise<VideoUpload>;
+    /** Media files among `candidates` (absolute or workspace-relative) inside the session's workspace. */
+    resolve(sessionId: string, candidates: string[]): Promise<MediaFile[]>;
+    saveAs(sessionId: string, path: string): Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
   };
   shell: {
     openExternal(url: string): Promise<void>;
@@ -337,6 +409,10 @@ export interface MuseApi {
   fs: {
     isDirectory(path: string): Promise<boolean>;
     gitBranch(path: string): Promise<string | null>;
+    /** One level of a pinned project folder (path checked in main). */
+    listDir(root: string, rel: string): Promise<DirListing>;
+    /** Local path of a dropped File (Electron webUtils). */
+    pathForFile(file: File): string;
   };
   app: {
     version(): Promise<string>;

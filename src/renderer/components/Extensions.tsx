@@ -3,6 +3,11 @@ import type { HooksSnapshot, McpEntry, PluginsSnapshot, SkillPreview, SkillRow }
 import { muse } from '../api';
 import { baseName } from '../format';
 import { getState, setState, toast, useStore } from '../store';
+import { IconVideo } from './Icons';
+import { StatusChip } from './ui';
+
+/** User guide section on creating video with the bundled blender skill. */
+const GUIDE_URL = 'https://github.com/DinhDuyQuang/muse-meta-desktop/blob/main/docs/guide.md#t%E1%BA%A1o-video-b%E1%BA%B1ng-skill-blender';
 
 /**
  * Skills, MCP servers, plugins and hooks of the user (global) scope and of
@@ -216,8 +221,38 @@ export function SkillsTab() {
     }
   };
 
+  const blender = rows?.find((r) => r.id === 'bundled:blender');
+
   return (
     <div className="ext-tab">
+      <div className="ext-feature">
+        <span className="ext-feature-icon" aria-hidden="true">
+          <IconVideo size={20} />
+        </span>
+        <div className="ext-feature-text">
+          <div className="row gap">
+            <strong>Tạo video bằng Blender</strong>
+            {blender ? (
+              <StatusChip tone={blender.activation === 'off' ? 'neutral' : 'ok'}>{blender.activation === 'off' ? 'Đang tắt' : ACTIVATION_LABEL[blender.activation] || 'Đang bật'}</StatusChip>
+            ) : rows ? (
+              <StatusChip tone="warn">Không thấy skill blender</StatusChip>
+            ) : null}
+          </div>
+          <div className="small muted">
+            Skill <code>blender</code> có sẵn của Muse dựng cảnh 3D và render ảnh/video ngay trên máy (miễn phí). Cần cài Blender và ffmpeg (miễn phí) và có trong PATH. Video và ảnh Muse tạo trong dự án hiện ngay trong khung chat, có nút Tải về.
+          </div>
+        </div>
+        <div className="ext-feature-actions">
+          {blender && blender.activation === 'off' && (
+            <button className="btn small primary" disabled={busyId === blender.id} onClick={() => void setActivation(blender, 'enable')}>
+              Bật skill blender
+            </button>
+          )}
+          <button className="link-btn" onClick={() => void muse.shell.openExternal(GUIDE_URL)}>
+            Hướng dẫn
+          </button>
+        </div>
+      </div>
       <InstallSkill project={project} onDone={() => void load()} />
       <div className="row gap wrap between">
         <ProjectSelect value={project} onChange={setProject} options={options} />

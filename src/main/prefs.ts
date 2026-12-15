@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { DesktopPrefs } from '../shared/ipc';
 import { ACCENT_IDS, THEMES } from '../shared/themes';
+import { defaultAutoModel, sanitizeAutoModel } from '../shared/auto-model';
 
 /**
  * Desktop-only preferences. Nothing here is read by the Muse CLI and nothing
@@ -55,6 +56,7 @@ const DEFAULTS: DesktopPrefs = {
   cliDefaultsApplied: false,
   browserMcpPrompted: false,
   skillInstallScope: 'user',
+  autoModel: defaultAutoModel(),
 };
 
 /** Keys stored in state.json; everything else goes to userSettings.json. */
@@ -103,12 +105,14 @@ function writeAtomic(p: string, text: string): void {
 
 /** Coerces a loaded object into a valid DesktopPrefs (unknown/invalid values fall back to defaults). */
 function sanitize(raw: Record<string, unknown>): DesktopPrefs {
-  const out: DesktopPrefs = { ...DEFAULTS, hostFlags: { ...DEFAULTS.hostFlags } };
+  const out: DesktopPrefs = { ...DEFAULTS, hostFlags: { ...DEFAULTS.hostFlags }, autoModel: defaultAutoModel() };
   for (const k of Object.keys(DEFAULTS) as Array<keyof DesktopPrefs>) {
     const v = raw[k];
     if (v === undefined) continue;
     const d = DEFAULTS[k];
     if (k === 'lastUsage') (out as any)[k] = v;
+    // Nested object: validated field by field (the generic branch would copy it unchecked).
+    else if (k === 'autoModel') out.autoModel = sanitizeAutoModel(v);
     else if (k === 'hostFlags' && v && typeof v === 'object') {
       const h = v as Record<string, unknown>;
       if (typeof h.trustWorkspace === 'boolean') out.hostFlags.trustWorkspace = h.trustWorkspace;

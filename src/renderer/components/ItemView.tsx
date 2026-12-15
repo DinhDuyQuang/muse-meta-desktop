@@ -1,11 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Item } from '../../shared/msp/msp';
 import { muse, read } from '../api';
 import { duration, prettyJson } from '../format';
+import { speak, speakingIdNow, stopSpeaking, useSpeakingId } from '../speech';
 import { errorText, toast } from '../store';
 import { stepState } from '../workflows';
 import { Markdown } from './Markdown';
-import { IconCheck, IconChevron, IconCopy, IconGlobe, IconWorkflow, IconX } from './Icons';
+import { MediaPreview } from './MediaPreview';
+import { IconCheck, IconChevron, IconCopy, IconGlobe, IconSpeaker, IconStop, IconWorkflow, IconX } from './Icons';
 
 const STATUS_LABEL: Record<string, string> = {
   inProgress: 'đang chạy',
@@ -63,6 +65,30 @@ function FullOutput({ item, sessionId }: { item: Item; sessionId: string }) {
   );
 }
 
+/** "Đọc to" / "Dừng đọc" with the Windows voices (Vietnamese when installed). */
+function ReadAloud({ id, text }: { id: string; text: string }) {
+  const speaking = useSpeakingId() === id;
+  // Leaving the reply (tab change, unmount) stops reading it.
+  useEffect(() => () => {
+    if (speakingIdNow() === id) stopSpeaking();
+  }, [id]);
+  const label = speaking ? 'Dừng đọc' : 'Đọc to';
+  return (
+    <button
+      className={`icon-btn tiny ${speaking ? 'on' : ''}`}
+      title={label}
+      aria-label={label}
+      aria-pressed={speaking}
+      onClick={async () => {
+        if (speaking) return stopSpeaking();
+        if (!(await speak(id, text))) toast('Windows chưa có giọng đọc; cài trong Settings ▸ Time & language ▸ Speech.', 'error');
+      }}
+    >
+      {speaking ? <IconStop size={13} /> : <IconSpeaker size={13} />}
+    </button>
+  );
+}
+
 function toolTitle(item: Item): string {
   const l = item.displayLabel;
   if (l) return item.status === 'inProgress' ? l.active : item.status === 'completed' ? l.done : l.neutral;
@@ -92,11 +118,13 @@ export function ItemView({ item, sessionId }: { item: Item; sessionId: string })
           <Markdown text={item.text || ''} />
           {item.status === 'inProgress' && <span className="cursor-blink" aria-hidden="true" />}
           {item.cutOff && <div className="warn small">Phản hồi bị ngắt giữa chừng.</div>}
+          {item.status !== 'inProgress' && item.text && <MediaPreview sessionId={sessionId} text={item.text} />}
           {item.status !== 'inProgress' && item.text && (
             <div className="msg-actions">
-              <button className="icon-btn tiny" title="Copy" onClick={() => void muse.shell.copy(item.text || '')}>
+              <button className="icon-btn tiny" title="Copy" aria-label="Copy" onClick={() => void muse.shell.copy(item.text || '')}>
                 <IconCopy size={13} />
               </button>
+              <ReadAloud id={`${sessionId}|${item.itemId}`} text={item.text} />
             </div>
           )}
         </div>
@@ -112,7 +140,9 @@ export function ItemView({ item, sessionId }: { item: Item; sessionId: string })
     }
     case 'toolCall': {
       const summary = toolArgSummary(item);
+      const mediaText = item.status === 'completed' ? [item.args || '', item.visibleOutput || ''].join('\n') : '';
       return (
+        <>
         <Collapsible
           className={`tool ${item.status}`}
           head={
@@ -145,6 +175,8 @@ export function ItemView({ item, sessionId }: { item: Item; sessionId: string })
           {item.truncated && <FullOutput item={item} sessionId={sessionId} />}
           {item.failureReason && <div className="error-text small">{item.failureReason}</div>}
         </Collapsible>
+        {mediaText && <MediaPreview sessionId={sessionId} text={mediaText} />}
+        </>
       );
     }
     case 'userShell':

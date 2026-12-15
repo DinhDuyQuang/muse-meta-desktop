@@ -1,0 +1,215 @@
+import { randomUUID } from 'node:crypto';
+import { copyFileSync, createReadStream, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, extname, isAbsolute, resolve, sep } from 'node:path';
+import { Readable } from 'node:stream';
+import type { MediaFile, RpcOutcome, VideoRef, VideoUpload } from '../shared/ipc';
+import { uuidv7, UUID_RE } from '../shared/uuid';
+
+/**
+ * Media for the chat:
+ *  - user-attached videos: registered here (the path never leaves main) and
+ *    sent with `media/upload` in 1 MiB chunks when the user presses Send;
+ *  - media files produced in a session: served through the `muse-media:`
+ *    scheme, only when the file is inside that session's workspace.
+ */
+
+interface HostLike {
+  call(method: string, params: unknown, opts?: { userGesture?: boolean; timeoutMs?: number }): Promise<RpcOutcome>;
+  /** Workspace the CLI reported for a session this host started or loaded. */
+  sessionRoot(sessionId: string): string | undefined;
+}
+
+export const SCHEME = 'muse-media';
+export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const CHUNK = 1024 * 1024;
+
+/** `MediaUploadParams.mediaType` allows exactly these. */
+const VIDEO_TYPES: Record<string, string> = { '.mp4': 'video/mp4', '.mov': 'video/quicktime' };
+
+const SERVE_TYPES: Record<string, { mime: string; kind: 'image' | 'video' }> = {
+  '.png': { mime: 'image/png', kind: 'image' },
+  '.jpg': { mime: 'image/jpeg', kind: 'image' },
+  '.jpeg': { mime: 'image/jpeg', kind: 'image' },
+  '.gif': { mime: 'image/gif', kind: 'image' },
+  '.webp': { mime: 'image/webp', kind: 'image' },
+  '.mp4': { mime: 'video/mp4', kind: 'video' },
+  '.webm': { mime: 'video/webm', kind: 'video' },
+  '.mov': { mime: 'video/quicktime', kind: 'video' },
+};
+
+// ---------------------------------------------------------------------------
+// Attached videos
+// ---------------------------------------------------------------------------
+
+const videos = new Map<string, { path: string; name: string; mediaType: string; size: number }>();
+
+export function registerVideo(p: unknown): VideoRef | { error: string } {
+  if (typeof p !== 'string' || !p || !isAbsolute(p)) return { error: 'Đường dẫn video không hợp lệ.' };
+  const mediaType = VIDEO_TYPES[extname(p).toLowerCase()];
+  if (!mediaType) return { error: 'Chỉ đính kèm được video .mp4 hoặc .mov.' };
+  let size: number;
+  try {
+    const st = statSync(p);
+    if (!st.isFile()) return { error: 'Không phải file.' };
+    size = st.size;
+  } catch {
+    return { error: 'Không đọc được file video.' };
+  }
+  if (size <= 0) return { error: 'File video rỗng.' };
+  if (size > MAX_VIDEO_BYTES) return { error: 'Video lớn hơn 50 MB.' };
+  const token = randomUUID();
+  const name = basename(p);
+  videos.set(token, { path: p, name, mediaType, size });
+  return { token, name, mediaType, size };
+}
+
+/** Sends one registered video to the session's video store (user pressed Send). */
+export async function uploadVideo(host: HostLike, token: unknown, sessionId: unknown): Promise<VideoUpload> {
+  const v = typeof token === 'string' ? videos.get(token) : undefined;
+  if (!v) return { ok: false, error: 'Video đính kèm không còn hợp lệ, hãy chọn lại.' };
+  if (typeof sessionId !== 'string' || !UUID_RE.test(sessionId)) return { ok: false, error: 'Session không hợp lệ.' };
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(v.path);
+  } catch {
+    return { ok: false, error: 'Không đọc được file video.' };
+  }
+  if (bytes.length !== v.size || bytes.length > MAX_VIDEO_BYTES) return { ok: false, error: 'File video đã thay đổi, hãy chọn lại.' };
+  const uploadId = uuidv7();
+  const chunkCount = Math.max(1, Math.ceil(bytes.length / CHUNK));
+  for (let i = 0; i < chunkCount; i++) {
+    const r = await host.call(
+      'media/upload',
+      {
+        commandId: uuidv7(),
+        uploadId,
+        sessionId,
+        mediaType: v.mediaType,
+        totalBytes: bytes.length,
+        chunkCount,
+        chunkIndex: i,
+        chunkBase64: bytes.subarray(i * CHUNK, (i + 1) * CHUNK).toString('base64'),
+      },
+      { userGesture: true, timeoutMs: 120_000 },
+    );
+    if (!r.ok) return { ok: false, error: r.error.message };
+  }
+  return { ok: true, uploadId, sourcePath: v.path };
+}
+
+// ---------------------------------------------------------------------------
+// Session media files
+// ---------------------------------------------------------------------------
+
+const roots = new Map<string, string>();
+
+async function workspaceOf(host: HostLike, sessionId: string): Promise<string | null> {
+  const hit = roots.get(sessionId) || host.sessionRoot(sessionId);
+  if (hit && isAbsolute(hit)) return hit;
+  const r = await host.call('session/read', { sessionId, excludeItems: true });
+  if (!r.ok) return null;
+  const root = (r.result as { session?: { workspaceRoot?: string } }).session?.workspaceRoot;
+  if (typeof root !== 'string' || !root || !isAbsolute(root)) return null;
+  roots.set(sessionId, root);
+  return root;
+}
+
+function inside(realRoot: string, real: string): boolean {
+  const r = realRoot.toLowerCase();
+  const p = real.toLowerCase();
+  return p === r || p.startsWith(r.endsWith(sep) ? r : r + sep);
+}
+
+/** A media file inside the session's workspace, or null. `candidate` may be relative to the workspace. */
+async function check(host: HostLike, sessionId: unknown, candidate: unknown): Promise<{ path: string; mime: string; kind: 'image' | 'video'; size: number } | null> {
+  if (typeof sessionId !== 'string' || !UUID_RE.test(sessionId) || typeof candidate !== 'string' || !candidate || candidate.length > 4096 || candidate.includes('\0')) return null;
+  const type = SERVE_TYPES[extname(candidate).toLowerCase()];
+  if (!type) return null;
+  const root = await workspaceOf(host, sessionId);
+  if (!root) return null;
+  const abs = isAbsolute(candidate) ? candidate : resolve(root, candidate);
+  if (!existsSync(abs)) return null;
+  try {
+    const real = realpathSync(abs);
+    if (!inside(realpathSync(root), real) || !SERVE_TYPES[extname(real).toLowerCase()]) return null;
+    const st = statSync(real);
+    if (!st.isFile()) return null;
+    return { path: real, mime: type.mime, kind: type.kind, size: st.size };
+  } catch {
+    return null;
+  }
+}
+
+export function mediaUrl(sessionId: string, path: string): string {
+  return `${SCHEME}://file/${sessionId}/${Buffer.from(path, 'utf8').toString('base64url')}`;
+}
+
+export async function resolveMedia(host: HostLike, sessionId: unknown, candidates: unknown): Promise<MediaFile[]> {
+  if (!Array.isArray(candidates)) return [];
+  const out: MediaFile[] = [];
+  const seen = new Set<string>();
+  for (const c of candidates.slice(0, 6)) {
+    const f = await check(host, sessionId, c);
+    if (!f || seen.has(f.path.toLowerCase())) continue;
+    seen.add(f.path.toLowerCase());
+    out.push({ path: f.path, url: mediaUrl(sessionId as string, f.path), kind: f.kind, size: f.size });
+  }
+  return out;
+}
+
+const notFound = () => new Response('not found', { status: 404 });
+
+/** `protocol.handle('muse-media', …)`: muse-media://file/<sessionId>/<base64url(absolute path)>; supports Range for video seeking. */
+export async function serveMedia(host: HostLike, req: Request): Promise<Response> {
+  let u: URL;
+  try {
+    u = new URL(req.url);
+  } catch {
+    return notFound();
+  }
+  const parts = u.pathname.split('/').filter(Boolean);
+  if (u.hostname !== 'file' || parts.length !== 2) return notFound();
+  let p: string;
+  try {
+    p = Buffer.from(parts[1], 'base64url').toString('utf8');
+  } catch {
+    return notFound();
+  }
+  if (!isAbsolute(p)) return notFound();
+  const f = await check(host, parts[0], p);
+  if (!f) return notFound();
+  const size = f.size;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');
+  if (m && (m[1] || m[2])) {
+    let start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+    let end = m[1] && m[2] ? Number(m[2]) : size - 1;
+    end = Math.min(end, size - 1);
+    if (!(start >= 0) || start > end) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+    const body = Readable.toWeb(createReadStream(f.path, { start, end })) as unknown as ReadableStream;
+    return new Response(body, {
+      status: 206,
+      headers: { 'Content-Type': f.mime, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${size}`, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' },
+    });
+  }
+  const body = Readable.toWeb(createReadStream(f.path)) as unknown as ReadableStream;
+  return new Response(body, { status: 200, headers: { 'Content-Type': f.mime, 'Content-Length': String(size), 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' } });
+}
+
+/** Copies a validated session media file to where the user picks. */
+export async function saveMediaAs(
+  host: HostLike,
+  sessionId: unknown,
+  path: unknown,
+  pick: (defaultName: string) => Promise<string | null>,
+): Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }> {
+  const f = await check(host, sessionId, path);
+  if (!f) return { ok: false, error: 'File không nằm trong dự án của session.' };
+  const target = await pick(basename(f.path));
+  if (!target) return { ok: false, canceled: true };
+  try {
+    copyFileSync(f.path, target);
+    return { ok: true, path: target };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}

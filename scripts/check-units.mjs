@@ -146,6 +146,139 @@ ok(r2 && r2.steps[0].state === 'failed', 'completed + failureKind counts as fail
 ok(wf.collectWorkflows(views, sessions) === runs, 'memoized on views/sessions identity');
 ok(wf.collectWorkflows({ ...views }, sessions) !== runs, 'recomputed when views change');
 
+// Workflows screen filters and current attempts.
+ok(wf.filterRuns(runs, 'all').length === 2, 'filter all');
+ok(wf.filterRuns(runs, 'running').map((r) => r.workflowRunId).join() === 'run-1', 'filter running excludes the paused run');
+ok(wf.filterRuns(runs, 'paused').map((r) => r.workflowRunId).join() === 'run-2', 'filter paused');
+ok(wf.filterRuns(runs, 'done').length === 0, 'filter done (both runs still active)');
+ok(wf.filterRuns([{ ...r1, active: false, status: 'completed' }], 'done').length === 1, 'filter done keeps finished runs');
+const att = wf.currentAttempts([{ childId: 'a', attempt: 1 }, { childId: 'a', attempt: 2 }, { childId: 'b', attempt: 1 }]);
+ok(att.get('a') === 2 && att.get('b') === 1, 'current attempt is the highest per child');
+const lone = wf.standaloneSubagents({ s3: { sessionId: 's3', order: ['q', 'r'], items: { q: { itemId: 'q', kind: 'subagent', status: 'completed', revision: 1, role: 'explorer' }, r: { itemId: 'r', kind: 'subagent', status: 'inProgress', revision: 1, workflowRunId: 'run-9' } } } }, []);
+ok(lone.length === 1 && lone[0].role === 'explorer', 'standalone subagents skip workflow children');
+
+// ---- File Explorer listing (src/main/files.ts) ---------------------------------
+{
+  const { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
+  const files = await load('src/main/files.ts');
+  const base = mkdtempSync(join(tmpdir(), 'muse-files-check-'));
+  try {
+    const proj = join(base, 'proj');
+    const other = join(base, 'other');
+    mkdirSync(join(proj, 'src', 'nested'), { recursive: true });
+    mkdirSync(join(proj, 'node_modules', 'pkg'), { recursive: true });
+    mkdirSync(join(proj, '.git'), { recursive: true });
+    mkdirSync(other);
+    writeFileSync(join(proj, 'README.md'), '# hi');
+    writeFileSync(join(proj, 'src', 'a.ts'), 'export {}');
+    writeFileSync(join(proj, 'src', 'nested', 'b.ts'), 'export {}');
+    writeFileSync(join(other, 'secret.txt'), 'x');
+    symlinkSync(other, join(proj, 'link-out'), 'junction');
+    symlinkSync(join(proj, 'src'), join(proj, 'link-in'), 'junction');
+    const pinned = [proj];
+    const top = await files.listDir(proj, '', pinned);
+    const names = top.entries.map((e) => e.name);
+    ok(top.ok, `listing works (${top.error || ''})`);
+    ok(names.includes('src') && names.includes('README.md'), `top entries (got ${names.join(',')})`);
+    ok(!names.includes('node_modules') && !names.includes('.git'), 'node_modules and .git hidden');
+    ok(!names.includes('link-out'), 'junction to outside the project is hidden');
+    ok(top.entries.find((e) => e.name === 'link-in')?.dir === true, 'junction inside the project is listed as a folder');
+    ok(top.entries[0].dir && !top.entries[top.entries.length - 1].dir, 'folders first');
+    const src = await files.listDir(proj, 'src', pinned);
+    ok(src.ok && src.entries.some((e) => e.rel === 'src/a.ts' && !e.dir && e.size === 9) && src.entries.some((e) => e.rel === 'src/nested' && e.dir), 'nested listing with rel paths and sizes');
+    ok(!(await files.listDir(proj, '../other', pinned)).ok, '.. rejected');
+    ok(!(await files.listDir(proj, 'src/../..', pinned)).ok, 'nested .. rejected');
+    ok(!(await files.listDir(proj, other, pinned)).ok, 'absolute rel rejected');
+    ok(!(await files.listDir(proj, 'src\\nested', pinned)).ok, 'backslash rel rejected');
+    ok(!(await files.listDir(proj, 'link-out', pinned)).ok, 'junction target outside the project rejected');
+    ok(!(await files.listDir(other, '', pinned)).ok, 'unpinned root rejected');
+    ok((await files.listDir(proj.toUpperCase() + '\\', '', pinned)).ok, 'pinned root matches case-insensitively with a trailing slash');
+
+    // .gitignore (only when git is installed)
+    let git = true;
+    try {
+      execFileSync('git', ['--version'], { stdio: 'ignore' });
+    } catch {
+      git = false;
+    }
+    if (git) {
+      const repo = join(base, 'repo');
+      mkdirSync(join(repo, 'dist'), { recursive: true });
+      writeFileSync(join(repo, '.gitignore'), 'dist/\n*.log\n');
+      writeFileSync(join(repo, 'dist', 'x.js'), '');
+      writeFileSync(join(repo, 'a.log'), '');
+      writeFileSync(join(repo, 'b.txt'), '');
+      execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'ignore' });
+      const g = await files.listDir(repo, '', [repo]);
+      const gn = g.entries.map((e) => e.name).sort().join(',');
+      ok(gn === '.gitignore,b.txt', `.gitignore respected (got ${gn})`);
+    } else console.log('git not found: .gitignore check skipped');
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+}
+
+// ---- media path candidates (src/renderer/media-paths.ts) -----------------------
+{
+  const { extractMediaPaths: x } = await load('src/renderer/media-paths.ts');
+  const eq = (got, want, msg) => ok(JSON.stringify(got) === JSON.stringify(want), `${msg} (got ${JSON.stringify(got)})`);
+  eq(x('Đã lưu ảnh vào out/demo.png.'), ['out/demo.png'], 'relative path with a trailing dot');
+  eq(x('File: E:\\proj\\render\\clip.mp4 và `assets/logo.webp`'), ['E:\\proj\\render\\clip.mp4', 'assets/logo.webp'], 'absolute Windows path and backticked relative path');
+  eq(x('C:/Users/q/a.GIF xong'), ['C:/Users/q/a.GIF'], 'forward-slash absolute path, upper-case extension');
+  eq(x('xem https://example.com/a.png hoặc http://x.io/v.mp4'), [], 'URLs are not files');
+  eq(x('![ảnh](./img/a.jpg) và ./img/a.jpg'), ['./img/a.jpg'], 'markdown image, duplicates removed');
+  eq(x('render.mov, frame_01.jpeg'), ['render.mov', 'frame_01.jpeg'], 'bare file names');
+  eq(x('notes.txt, main.ts, archive.zip'), [], 'non-media files ignored');
+  eq(x('a.png b.png c.png d.png e.png f.png g.png').length, 6, 'at most 6 candidates');
+  eq(x('{"path":"out\\\\shot.webp","to":"E:\\\\p\\\\a.mov"}'), ['E:\\p\\a.mov', 'out\\shot.webp'], 'JSON-escaped paths are unescaped');
+}
+
+// ---- auto model (src/renderer/auto-model.ts, src/shared/auto-model.ts) --------
+{
+  const am = await load('src/renderer/auto-model.ts');
+  const sh = await load('src/shared/auto-model.ts');
+  const base = { text: '', images: 0, videos: 0, mentions: 0, fromVoice: false };
+  const c = (o) => am.classify({ ...base, ...o });
+  ok(c({ text: 'Xin chào, hôm nay thế nào?' }) === 'text', 'short question -> text');
+  ok(c({ text: 'Xin lỗi, cảm ơn bạn' }) === 'text', '"xin lỗi" is not code');
+  ok(c({ text: 'Sửa lỗi build giúp tôi' }) === 'code', 'Vietnamese bug fix -> code');
+  ok(c({ text: 'refactor the parser' }) === 'code', 'coding keyword -> code');
+  ok(c({ text: 'xem file store.ts' }) === 'code', 'file name -> code');
+  ok(c({ text: '```js\nx()\n```' }) === 'code', 'code fence -> code');
+  ok(c({ text: 'TypeError: x is undefined' }) === 'code', 'stack trace -> code');
+  ok(c({ text: 'a'.repeat(401) }) === 'code', 'long request -> code');
+  ok(c({ text: 'tóm tắt', mentions: 1 }) === 'code', 'file mentions -> code');
+  ok(c({ text: 'đây là gì?', images: 1 }) === 'image', 'image attached -> image');
+  ok(c({ text: 'mô tả', images: 1, videos: 1 }) === 'video', 'video wins over image');
+  ok(c({ text: 'sửa lỗi', fromVoice: true }) === 'voice', 'voice wins over code words');
+  const rules = sh.defaultAutoModel().rules;
+  const catalog = {
+    models: [
+      { modelId: 'muse-wonder-1.0', variants: ['low', 'medium', 'high'] },
+      { modelId: 'muse-spark-1.3', variants: { unknown: true } },
+    ],
+  };
+  const fb = { model: 'muse-spark-1.3', effort: 'medium' };
+  const p1 = am.pick('code', rules, catalog, fb);
+  ok(p1.modelId === 'muse-wonder-1.0' && p1.effort === 'high' && !p1.fallback, `code -> wonder/high (got ${p1.modelId}/${p1.effort})`);
+  const p2 = am.pick('text', rules, catalog, fb);
+  ok(p2.modelId === 'muse-spark-1.3' && p2.effort === 'medium', 'text -> spark/medium (non-array variants tolerated)');
+  const p3 = am.pick('image', { ...rules, image: { model: 'gone-model', effort: 'high' } }, catalog, fb);
+  ok(p3.modelId === 'muse-spark-1.3' && p3.effort === 'medium' && p3.fallback, 'missing model falls back to the Desktop default');
+  const p4 = am.pick('image', { ...rules, image: { model: 'gone-model', effort: 'high' } }, { models: [{ modelId: 'echo' }] }, fb);
+  ok(p4.modelId === null && p4.fallback, 'no usable model -> keep the session model');
+  const p5 = am.pick('code', { ...rules, code: { model: 'muse-wonder-1.0', effort: 'ultra' } }, catalog, fb);
+  ok(p5.effort === 'medium', 'effort outside the model variants is clamped');
+  const p6 = am.pick('video', rules, null, fb);
+  ok(p6.modelId === 'muse-wonder-1.0', 'no catalog yet: rule used as is');
+  const s1 = sh.sanitizeAutoModel({ enabled: true, rules: { code: { model: 'x-1', effort: 'bogus' }, junk: { model: 'y', effort: 'low' } } });
+  ok(s1.enabled === true && s1.rules.code.model === 'x-1' && s1.rules.code.effort === 'high' && !('junk' in s1.rules) && s1.rules.voice.model === 'muse-spark-1.3', 'sanitize: unknown kinds dropped, invalid effort and missing kinds from defaults');
+  ok(sh.sanitizeAutoModel('nope').enabled === false && Object.keys(sh.sanitizeAutoModel(null).rules).length === 5, 'sanitize: non-object -> defaults');
+}
+
 if (failures) {
   console.log(`\n${failures} check(s) failed`);
   process.exit(1);

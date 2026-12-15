@@ -71,6 +71,9 @@ export const METHOD_POLICY: Record<string, MethodClass> = {
   'subagent/interrupt': 'session',
   'subagent/stop': 'session',
   'subagent/close': 'session',
+  // One chunk of a user-attached video into the session's video store. No
+  // model call: the model only sees the video through a user-sent turn/start.
+  'media/upload': 'session',
 
   // --- config-write -------------------------------------------------------
   'settings/writeValue': 'config-write',
@@ -96,6 +99,9 @@ export const METHOD_POLICY: Record<string, MethodClass> = {
   'subagent/resume': 'model-usage',
   'subagent/reopen': 'model-usage',
   'workflow/resume': 'model-usage',
+  // `retry` re-runs a workflow child (model calls); `skip` shares the method,
+  // so the whole method takes the stricter class.
+  'workflow/childControl': 'model-usage',
 
   // --- local-exec ---------------------------------------------------------
   'session/userShell': 'local-exec',
@@ -104,9 +110,10 @@ export const METHOD_POLICY: Record<string, MethodClass> = {
 /**
  * Methods the desktop app never calls even with a user gesture.
  * `session/promptHint` is a display-only model side call; the app has no
- * feature that needs it, so it is blocked outright.
+ * feature that needs it, so it is blocked outright. (`media/upload` left this
+ * list in v0.4: the main process sends it only for a video the user attached.)
  */
-export const BLOCKED_METHODS = new Set<string>(['session/promptHint', 'media/upload']);
+export const BLOCKED_METHODS = new Set<string>(['session/promptHint']);
 
 export const CLASS_LABEL: Record<MethodClass, string> = {
   read: 'Chỉ đọc',

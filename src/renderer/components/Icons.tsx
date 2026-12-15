@@ -127,6 +127,7 @@ export const IconTaskList = (p: P) =>
       <circle cx="18" cy="16" r="3" />
     </>,
   );
+export const IconFile = (p: P) => base(p, <path d="M6 3h8l4 4v14H6zM14 3v4h4" />);
 export const IconFiles = (p: P) =>
   base(
     p,

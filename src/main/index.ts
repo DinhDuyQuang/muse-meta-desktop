@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell, Menu } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, protocol, session, shell, Menu } from 'electron';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { DesktopPrefs, ExportRequest, TerminalRequest, TrashRequest } from '../shared/ipc';
@@ -13,8 +13,39 @@ import { hooksList, mcpList, mcpRemove, mcpSave, pluginOp, pluginsList, skillRem
 import type { MethodClass } from '../shared/method-policy';
 import { resolveTheme } from '../shared/themes';
 import type { McpSaveRequest, PluginOp, SkillAction, SkillInstallRequest, SkillRow } from '../shared/ipc';
+import { listDir } from './files';
+import { transcribe } from './voice';
+import { registerVideo, resolveMedia, saveMediaAs, SCHEME, serveMedia, uploadVideo } from './media';
 
 const host = new HostManager();
+
+// Session media files (images/videos a session produced) are served through
+// this scheme; must be registered before the app is ready.
+protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }]);
+
+/** The app's own pages (packaged file:// or the dev server). */
+function ownPage(url: string | undefined): boolean {
+  if (!url) return false;
+  const dev = process.env.MUSE_DESKTOP_DEV_URL;
+  return url.startsWith('file://') || (!!dev && url.startsWith(dev));
+}
+
+/**
+ * Microphone only (voice input), only for the app's own page. Every other
+ * permission request (camera, notifications, geolocation…) is denied.
+ */
+function restrictPermissions(): void {
+  session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {
+    const types = (details as { mediaTypes?: string[] }).mediaTypes;
+    const audioOnly = Array.isArray(types) && types.length > 0 && types.every((t) => t === 'audio');
+    cb(permission === 'media' && audioOnly && ownPage(details.requestingUrl || wc.getURL()));
+  });
+  session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => {
+    if (permission !== 'media') return false;
+    if ((details as { mediaType?: string }).mediaType === 'video') return false;
+    return ownPage(details.requestingUrl || wc?.getURL() || origin);
+  });
+}
 let win: BrowserWindow | null = null;
 
 const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
@@ -308,6 +339,43 @@ function registerIpc(): void {
     }
   });
   ipcMain.handle('fs:gitBranch', (_e, p: string) => gitBranch(String(p || '')));
+  ipcMain.handle('fs:listDir', (_e, root: unknown, rel: unknown) => listDir(String(root ?? ''), String(rel ?? ''), getPrefs().workspaces));
+
+  ipcMain.handle('dialog:pickAttachment', async () => {
+    const r = await dialog.showOpenDialog(win!, {
+      title: 'Đính kèm ảnh hoặc video',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Ảnh hoặc video', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'mp4', 'mov'] },
+        { name: 'Ảnh', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] },
+        { name: 'Video (mp4, mov)', extensions: ['mp4', 'mov'] },
+      ],
+    });
+    const f = r.filePaths[0];
+    if (r.canceled || !f) return null;
+    const ext = extname(f).toLowerCase();
+    if (ext === '.mp4' || ext === '.mov') {
+      const v = registerVideo(f);
+      if ('error' in v) throw new Error(v.error);
+      return { kind: 'video', ...v };
+    }
+    const mediaType = IMAGE_TYPES[ext];
+    if (!mediaType) return null;
+    if (statSync(f).size > MAX_IMAGE_BYTES) throw new Error('Ảnh lớn hơn 8 MB.');
+    return { kind: 'image', name: f.split(/[\\/]/).pop(), mediaType, base64: readFileSync(f).toString('base64') };
+  });
+
+  ipcMain.handle('voice:transcribe', (_e, wav: unknown) => journal('muse voice transcribe', 'model-usage', async () => transcribe(await cliNow(), typeof wav === 'string' ? wav : '')));
+
+  ipcMain.handle('media:registerVideo', (_e, p: unknown) => registerVideo(p));
+  ipcMain.handle('media:uploadVideo', (_e, token: unknown, sessionId: unknown) => uploadVideo(host, token, sessionId));
+  ipcMain.handle('media:resolve', (_e, sessionId: unknown, candidates: unknown) => resolveMedia(host, sessionId, candidates));
+  ipcMain.handle('media:saveAs', (_e, sessionId: unknown, p: unknown) =>
+    saveMediaAs(host, sessionId, p, async (name) => {
+      const pick = await dialog.showSaveDialog(win!, { title: 'Tải về', defaultPath: join(app.getPath('downloads'), name) });
+      return pick.canceled || !pick.filePath ? null : pick.filePath;
+    }),
+  );
   ipcMain.handle('app:version', () => app.getVersion());
 }
 
@@ -325,6 +393,8 @@ if (!single) {
     }
   });
   app.whenReady().then(() => {
+    restrictPermissions();
+    protocol.handle(SCHEME, (req) => serveMedia(host, req));
     registerIpc();
     createWindow();
     void host.start();

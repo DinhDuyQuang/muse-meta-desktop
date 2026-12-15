@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { MuseApi } from '../shared/ipc';
 
 function on(channel: string, cb: (...args: any[]) => void): () => void {
@@ -56,6 +56,7 @@ const api: MuseApi = {
   dialog: {
     pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
     pickImage: () => ipcRenderer.invoke('dialog:pickImage'),
+    pickAttachment: () => ipcRenderer.invoke('dialog:pickAttachment'),
   },
   shell: {
     openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
@@ -65,6 +66,17 @@ const api: MuseApi = {
   fs: {
     isDirectory: (p) => ipcRenderer.invoke('fs:isDirectory', p),
     gitBranch: (p) => ipcRenderer.invoke('fs:gitBranch', p),
+    listDir: (root, rel) => ipcRenderer.invoke('fs:listDir', root, rel),
+    pathForFile: (file) => webUtils.getPathForFile(file),
+  },
+  voice: {
+    transcribe: (wav) => ipcRenderer.invoke('voice:transcribe', wav),
+  },
+  media: {
+    registerVideo: (p) => ipcRenderer.invoke('media:registerVideo', p),
+    uploadVideo: (token, sessionId) => ipcRenderer.invoke('media:uploadVideo', token, sessionId),
+    resolve: (sessionId, candidates) => ipcRenderer.invoke('media:resolve', sessionId, candidates),
+    saveAs: (sessionId, p) => ipcRenderer.invoke('media:saveAs', sessionId, p),
   },
   app: {
     version: () => ipcRenderer.invoke('app:version'),

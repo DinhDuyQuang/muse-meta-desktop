@@ -20,11 +20,13 @@ import type {
   TurnRef,
   UserInputRequestParams,
 } from '../shared/msp/msp';
-import type { CliFilesSnapshot, CliUpdateCheck, CliUpdateResult, DesktopPrefs, HostState, RpcErrorShape, RpcOutcome } from '../shared/ipc';
+import type { CliFilesSnapshot, CliUpdateCheck, CliUpdateResult, DesktopPrefs, HostState, RpcErrorShape, RpcOutcome, VideoRef } from '../shared/ipc';
 import { uuidv7 } from '../shared/uuid';
 import { act, muse, read } from './api';
 import { samePath } from './format';
 import type { TaskRow } from './tasks';
+import type { AutoKind } from '../shared/auto-model';
+import { classify as classifyInput, pick as pickAuto } from './auto-model';
 
 // ---------------------------------------------------------------------------
 // State
@@ -56,6 +58,17 @@ export interface SessionView {
   permissionProfileId?: string | null;
   branch?: string | null;
   historyNote?: string;
+  /** What "Tự động" mode picked, per turnId sent from this window. */
+  autoPicks?: Record<string, AutoTurn>;
+}
+
+/** Shown under the user message of a turn sent in "Tự động" mode. */
+export interface AutoTurn {
+  kind: AutoKind;
+  modelId: string | null;
+  effort: string;
+  /** false: the session kept its model (busy, catalog without the model, or setModel failed). */
+  applied: boolean;
 }
 
 export interface Toast {
@@ -169,6 +182,8 @@ export interface State {
   recaps: Record<string, RecapResult>;
   login: LoginFlow | null;
   composerSeed: { text: string; nonce: number } | null;
+  /** File Explorer "Tag vào chat": paths for the composer of tab `tabKey`. */
+  composerMentions: { paths: string[]; nonce: number; tabKey: string } | null;
 }
 
 const initial: State = {
@@ -207,6 +222,7 @@ const initial: State = {
   recaps: {},
   login: null,
   composerSeed: null,
+  composerMentions: null,
 };
 
 let state: State = initial;
@@ -979,6 +995,20 @@ export function newDraft(workspace?: string): void {
   activateTab(tab.key);
 }
 
+/**
+ * File Explorer "Tag vào chat": shows the chat of `workspace` (the active tab
+ * when it is in that project, else a draft there) and hands the paths to its
+ * composer as `@` mention chips.
+ */
+export function tagIntoChat(workspace: string, paths: string[]): void {
+  if (!paths.length) return;
+  const cur = state.tabs.find((t) => t.key === state.activeTab);
+  if (cur && samePath(cur.workspace, workspace)) activateTab(cur.key);
+  else newDraft(workspace);
+  const tabKey = state.activeTab;
+  if (tabKey) setState({ composerMentions: { paths, nonce: Date.now(), tabKey } });
+}
+
 function openTabFor(sessionId: string, workspace: string): void {
   const existing = state.tabs.find((t) => t.sessionId === sessionId);
   if (existing) return activateTab(existing.key);
@@ -1204,12 +1234,12 @@ export async function ensureLive(id: string): Promise<boolean> {
   return true;
 }
 
-async function startNewSession(): Promise<string | null> {
+async function startNewSession(override: Draft = {}): Promise<string | null> {
   if (!state.project) {
     toast('Hãy chọn thư mục dự án trước khi bắt đầu session.', 'error');
     return null;
   }
-  const d = { ...draftDefaults(), ...state.draft };
+  const d = { ...draftDefaults(), ...state.draft, ...override };
   const params: Record<string, unknown> = { commandId: uuidv7(), workspaceRoot: state.project };
   if (d.modelId) params.modelId = d.modelId;
   if (d.profileId) params.permissionProfile = d.profileId;
@@ -1282,24 +1312,75 @@ export interface Attachment {
   base64: string;
 }
 
-export async function sendPrompt(text: string, attachments: Attachment[], opts: { skill?: { selector: string; args?: string }; displayText?: string } = {}): Promise<boolean> {
+export interface SendOptions {
+  skill?: { selector: string; args?: string };
+  displayText?: string;
+  /** Project-relative paths from File Explorer; folders end with `/`. Sent as `@path` mentions. */
+  mentions?: string[];
+  /** Videos registered in main (media:registerVideo / pickAttachment). */
+  videos?: VideoRef[];
+  /** The text came from voice input (auto mode treats it as `voice`). */
+  fromVoice?: boolean;
+}
+
+export async function sendPrompt(text: string, attachments: Attachment[], opts: SendOptions = {}): Promise<boolean> {
+  const mentions = opts.mentions || [];
+  const videos = opts.videos || [];
+  // "Tự động": choose model + effort for this input before the turn.
+  const am = state.prefs?.autoModel;
+  const autoPick =
+    am?.enabled && !opts.skill
+      ? pickAuto(classifyInput({ text, images: attachments.length, videos: videos.length, mentions: mentions.length, fromVoice: !!opts.fromVoice }), am.rules, state.models, {
+          model: state.prefs?.defaultModel || '',
+          effort: state.prefs?.defaultEffort || 'medium',
+        })
+      : null;
+  let applied = false;
   let id = state.activeId;
-  if (!id) id = await startNewSession();
-  else if (!(await ensureLive(id))) return false;
+  if (!id) {
+    id = await startNewSession(autoPick?.modelId ? { modelId: autoPick.modelId } : {});
+    applied = !!autoPick?.modelId;
+  } else if (!(await ensureLive(id))) return false;
   if (!id) return false;
   const v = state.views[id];
+  if (autoPick && state.activeId === id && !applied) {
+    // Switch model only between turns; a queued turn keeps the current one.
+    if (autoPick.modelId && !v?.activeTurnId && autoPick.modelId !== v?.modelId) {
+      const m = state.models?.models.find((x) => x.modelId === autoPick.modelId);
+      const sm = await act('session/setModel', { commandId: uuidv7(), sessionId: id, model: { modelId: autoPick.modelId, ...(m ? { providerId: m.providerId, profileId: m.profileId } : {}) } });
+      if (sm.ok) {
+        patchView(id, () => ({ modelId: autoPick.modelId }));
+        applied = true;
+      } else fail(sm, 'Tự động: không đổi được model');
+    } else applied = !!autoPick.modelId && autoPick.modelId === v?.modelId;
+  }
   const input: any[] = [];
   if (opts.skill) input.push({ type: 'skill', selector: opts.skill.selector, ...(opts.skill.args ? { arguments: opts.skill.args } : {}) });
-  if (text && !opts.skill) input.push({ type: 'text', text });
+  // `@relative/path` is the CLI's mention syntax (TurnInputPart: mentions are text).
+  const fullText = mentions.length ? `${mentions.map((m) => '@' + m).join(' ')} ${text}`.trim() : text;
+  if (fullText && !opts.skill) input.push({ type: 'text', text: fullText });
   for (const a of attachments) input.push({ type: 'image', mediaType: a.mediaType, base64Data: a.base64 });
+  for (const vid of videos) {
+    const up = await muse.media.uploadVideo(vid.token, id);
+    if (!up.ok || !up.uploadId) {
+      toast(`Không tải được video ${vid.name} lên Muse CLI: ${up.error || 'lỗi'}`, 'error');
+      return false;
+    }
+    input.push({ type: 'video', uploadId: up.uploadId, ...(up.sourcePath ? { sourcePath: up.sourcePath } : {}) });
+  }
   if (!input.length) return false;
   const params: Record<string, unknown> = { commandId: uuidv7(), sessionId: id, input };
   if (opts.displayText) params.displayText = opts.displayText;
+  if (autoPick) params.reasoningEffort = autoPick.effort;
   if (v?.activeTurnId) params.ifBusy = 'queue';
   const r = await act<{ turnId: string; disposition: string }>('turn/start', params);
   if (!r.ok) {
     fail(r, 'Không gửi được');
     return false;
+  }
+  if (autoPick) {
+    const info: AutoTurn = { kind: autoPick.kind, modelId: applied ? autoPick.modelId : state.views[id]?.modelId ?? null, effort: autoPick.effort, applied };
+    patchView(id!, (cur) => ({ autoPicks: { ...(cur.autoPicks || {}), [r.result.turnId]: info } }));
   }
   if (r.result.disposition === 'queued') {
     patchView(id, (cur) => ({ queued: [...cur.queued, { turnId: r.result.turnId, commandId: params.commandId as string, displayText: text }] }));

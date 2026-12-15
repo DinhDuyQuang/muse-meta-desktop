@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReasoningEffort, SkillCatalogEntry } from '../../shared/msp/msp';
+import type { VideoRef } from '../../shared/ipc';
 import { muse, read } from '../api';
+import { cancelRecording, startRecording, stopRecording } from '../audio';
 import { EFFORTS, findCommand, SLASH_COMMANDS } from '../commands';
 import {
   compact,
@@ -23,11 +25,12 @@ import {
   steer,
   stopAllTasks,
   toast,
+  updatePrefs,
   useStore,
   type Attachment,
 } from '../store';
 import { Dropdown } from './Menu';
-import { IconCpu, IconImage, IconSend, IconShield, IconSpark, IconStop, IconX } from './Icons';
+import { IconCpu, IconFile, IconFolder, IconMic, IconPaperclip, IconSend, IconShield, IconSpark, IconStop, IconVideo, IconX } from './Icons';
 
 interface Suggestion {
   key: string;
@@ -177,8 +180,10 @@ async function runSlash(raw: string, skills: SkillCatalogEntry[]): Promise<boole
       // TUI built-ins that run as a prompt; forwarded verbatim like the TUI records them.
       await sendPrompt(raw.trim(), []);
       return true;
-    case 'rules':
     case 'voice':
+      toast('Bấm nút micro ở khung soạn để nói thay vì gõ.');
+      return true;
+    case 'rules':
       toast(`/${cmd.name} chỉ có trong TUI. Đang mở terminal…`);
       await openInTerminal(id);
       return true;
@@ -188,8 +193,37 @@ async function runSlash(raw: string, skills: SkillCatalogEntry[]): Promise<boole
   }
 }
 
+interface TabDraft {
+  text: string;
+  atts: Attachment[];
+  /** `@` mentions from File Explorer (folders end with `/`). */
+  mentions: string[];
+  videos: VideoRef[];
+  /** The text came from voice input. */
+  fromVoice: boolean;
+}
+
 /** Unsent composer content per tab key (in memory only). */
-const TAB_DRAFTS = new Map<string, { text: string; atts: Attachment[] }>();
+const TAB_DRAFTS = new Map<string, TabDraft>();
+const NO_MENTIONS: string[] = [];
+const NO_VIDEOS: VideoRef[] = [];
+/** Last File Explorer hand-off applied (so a remount does not re-add removed chips). */
+let consumedMentions = 0;
+
+const sizeText = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+function clock(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function micError(e: unknown): string {
+  const name = (e as { name?: string })?.name;
+  if (name === 'NotAllowedError' || name === 'SecurityError') return 'Muse Desktop không được phép dùng micro. Kiểm tra Windows Settings ▸ Privacy & security ▸ Microphone.';
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'Không tìm thấy micro trên máy.';
+  if (name === 'NotReadableError') return 'Micro đang được ứng dụng khác dùng.';
+  return `Không ghi âm được: ${(e as Error)?.message || e}`;
+}
 
 export function Composer() {
   const activeId = useStore((s) => s.activeId);
@@ -199,31 +233,109 @@ export function Composer() {
   const draft = useStore((s) => s.draft);
   const seed = useStore((s) => s.composerSeed);
   const project = useStore((s) => s.project);
+  const mentionSeed = useStore((s) => s.composerMentions);
+  const autoModel = useStore((s) => s.prefs?.autoModel);
   const [text, setText] = useState('');
   const [atts, setAtts] = useState<Attachment[]>([]);
+  const [mentions, setMentions] = useState<string[]>(NO_MENTIONS);
+  const [videos, setVideos] = useState<VideoRef[]>(NO_VIDEOS);
+  const [fromVoice, setFromVoice] = useState(false);
+  const [rec, setRec] = useState<'idle' | 'recording' | 'transcribing'>('idle');
+  const [recStart, setRecStart] = useState(0);
+  const [, tick] = useState(0);
   const [busy, setBusy] = useState(false);
   const [skills, setSkills] = useState<SkillCatalogEntry[]>([]);
   const [sugIdx, setSugIdx] = useState(0);
   const ta = useRef<HTMLTextAreaElement>(null);
   const activeTab = useStore((s) => s.activeTab);
-  const textRef = useRef(text);
-  textRef.current = text;
-  const attsRef = useRef(atts);
-  attsRef.current = atts;
+  const draftRef = useRef<TabDraft>({ text, atts, mentions, videos, fromVoice });
+  draftRef.current = { text, atts, mentions, videos, fromVoice };
 
   const running = !!view?.activeTurnId;
   const live = view?.mode === 'live';
 
-  // Each tab keeps its own unsent text and attachments.
+  // Each tab keeps its own unsent text, attachments and mentions.
   useEffect(() => {
     const key = activeTab;
-    setText(key ? TAB_DRAFTS.get(key)?.text ?? '' : '');
-    setAtts(key ? TAB_DRAFTS.get(key)?.atts ?? [] : []);
+    const d = key ? TAB_DRAFTS.get(key) : undefined;
+    setText(d?.text ?? '');
+    setAtts(d?.atts ?? []);
+    setMentions(d?.mentions ?? NO_MENTIONS);
+    setVideos(d?.videos ?? NO_VIDEOS);
+    setFromVoice(d?.fromVoice ?? false);
     if (key) ta.current?.focus();
     return () => {
-      if (key) TAB_DRAFTS.set(key, { text: textRef.current, atts: attsRef.current });
+      if (key) TAB_DRAFTS.set(key, draftRef.current);
     };
   }, [activeTab]);
+
+  // File Explorer "Tag vào chat" hands paths to this tab's composer.
+  useEffect(() => {
+    if (!mentionSeed || mentionSeed.nonce === consumedMentions || mentionSeed.tabKey !== activeTab) return;
+    consumedMentions = mentionSeed.nonce;
+    setMentions((m) => [...m, ...mentionSeed.paths.filter((p) => !m.includes(p))]);
+    ta.current?.focus();
+  }, [mentionSeed, activeTab]);
+
+  // Recording timer; leaving the composer drops an unfinished recording.
+  useEffect(() => {
+    if (rec !== 'recording') return;
+    const t = setInterval(() => tick((n) => n + 1), 500);
+    return () => clearInterval(t);
+  }, [rec]);
+  useEffect(() => () => cancelRecording(), []);
+
+  const insertAtCursor = (said: string) => {
+    const el = ta.current;
+    const cur = draftRef.current.text;
+    const start = el ? el.selectionStart : cur.length;
+    const end = el ? el.selectionEnd : cur.length;
+    const before = cur.slice(0, start);
+    const after = cur.slice(end);
+    const pad = before && !/\s$/.test(before) ? ' ' : '';
+    setText(before + pad + said + (after && !/^\s/.test(after) ? ' ' : '') + after);
+    requestAnimationFrame(() => {
+      const pos = (before + pad + said).length;
+      ta.current?.focus();
+      ta.current?.setSelectionRange(pos, pos);
+    });
+  };
+
+  const toggleMic = async () => {
+    if (rec === 'transcribing') return;
+    if (rec === 'idle') {
+      try {
+        await startRecording();
+        setRecStart(Date.now());
+        setRec('recording');
+      } catch (e) {
+        toast(micError(e), 'error');
+      }
+      return;
+    }
+    // Stop: the only place that runs `muse voice transcribe` (model usage).
+    setRec('transcribing');
+    try {
+      const wav = await stopRecording();
+      const r = await muse.voice.transcribe(wav);
+      if (!r.ok) toast(`Không chuyển được giọng nói thành chữ: ${r.error}`, 'error');
+      else if (!r.text) toast('Không nhận ra lời nói nào trong đoạn ghi âm.');
+      else {
+        insertAtCursor(r.text);
+        setFromVoice(true);
+      }
+    } catch (e) {
+      toast(`Không xử lý được đoạn ghi âm: ${(e as Error)?.message || e}`, 'error');
+    } finally {
+      setRec('idle');
+    }
+  };
+
+  const cancelMic = () => {
+    cancelRecording();
+    setRec('idle');
+    toast('Đã huỷ ghi âm.');
+  };
 
   useEffect(() => {
     if (seed) {
@@ -281,11 +393,24 @@ export function Composer() {
     void addImageFiles(files);
   };
 
+  const addVideoFiles = async (files: File[]) => {
+    for (const f of files) {
+      const path = muse.fs.pathForFile(f);
+      if (!path) continue;
+      const r = await muse.media.registerVideo(path);
+      if ('error' in r) toast(`${f.name}: ${r.error}`, 'error');
+      else setVideos((v) => [...v, r]);
+    }
+  };
+
   const onDrop = (e: React.DragEvent) => {
-    const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
-    if (!files.length) return;
+    const all = Array.from(e.dataTransfer.files);
+    const images = all.filter((f) => f.type.startsWith('image/'));
+    const vids = all.filter((f) => f.type.startsWith('video/') || /\.(mp4|mov)$/i.test(f.name));
+    if (!images.length && !vids.length) return;
     e.preventDefault();
-    void addImageFiles(files);
+    void addImageFiles(images);
+    void addVideoFiles(vids);
   };
 
   useEffect(() => {
@@ -310,27 +435,32 @@ export function Composer() {
 
   useEffect(() => setSugIdx(0), [suggestions.length]);
 
+  const hasExtras = atts.length > 0 || mentions.length > 0 || videos.length > 0;
+
   const submit = async () => {
     const t = text.trim();
-    if ((!t && !atts.length) || busy) return;
+    if ((!t && !hasExtras) || busy || rec !== 'idle') return;
     setBusy(true);
     try {
-      if (t.startsWith('!') && t.length > 1 && !atts.length) {
+      if (t.startsWith('!') && t.length > 1 && !hasExtras) {
         setText('');
         await runUserShell(t.slice(1).trim());
         return;
       }
-      if (t.startsWith('/') && !atts.length) {
+      if (t.startsWith('/') && !hasExtras) {
         const handled = await runSlash(t, skills);
         if (handled) {
           setText('');
           return;
         }
       }
-      const ok = await sendPrompt(t, atts);
+      const ok = await sendPrompt(t, atts, { mentions, videos, fromVoice });
       if (ok) {
         setText('');
         setAtts([]);
+        setMentions(NO_MENTIONS);
+        setVideos(NO_VIDEOS);
+        setFromVoice(false);
       }
     } finally {
       setBusy(false);
@@ -364,16 +494,27 @@ export function Composer() {
       }
       void submit();
     }
+    if (e.key === 'Escape' && rec === 'recording') {
+      e.preventDefault();
+      cancelMic();
+      return;
+    }
     if (e.key === 'Escape' && running) void interrupt();
   };
 
   const attach = async () => {
     try {
-      const img = await muse.dialog.pickImage();
-      if (img) setAtts((a) => [...a, img]);
+      const picked = await muse.dialog.pickAttachment();
+      if (!picked) return;
+      if (picked.kind === 'image') setAtts((a) => [...a, { name: picked.name, mediaType: picked.mediaType, base64: picked.base64 }]);
+      else setVideos((v) => [...v, { token: picked.token, name: picked.name, mediaType: picked.mediaType, size: picked.size }]);
     } catch (err) {
-      toast(String((err as Error).message || err), 'error');
+      toast(String((err as Error).message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'error');
     }
+  };
+
+  const toggleAuto = (enabled: boolean) => {
+    if (autoModel) void updatePrefs({ autoModel: { ...autoModel, enabled } });
   };
 
   const defaults = draftDefaults();
@@ -401,12 +542,31 @@ export function Composer() {
         </div>
       )}
       <div className={`composer ${running ? 'running' : ''}`} onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()} onDrop={onDrop}>
-        {atts.length > 0 && (
+        {hasExtras && (
           <div className="atts">
+            {mentions.map((m) => (
+              <span key={'m:' + m} className="att mention" title={`Gửi dưới dạng @${m}`}>
+                {m.endsWith('/') ? <IconFolder size={14} /> : <IconFile size={14} />}
+                <span className="att-name">@{m}</span>
+                <button className="icon-btn tiny" aria-label={`Bỏ ${m}`} onClick={() => setMentions((x) => x.filter((k) => k !== m))}>
+                  <IconX size={12} />
+                </button>
+              </span>
+            ))}
             {atts.map((a, i) => (
-              <span key={i} className="att">
-                <img className="att-thumb" src={`data:${a.mediaType};base64,${a.base64}`} alt="" /> {a.name}
+              <span key={'i:' + i} className="att">
+                <img className="att-thumb" src={`data:${a.mediaType};base64,${a.base64}`} alt="" /> <span className="att-name">{a.name}</span>
                 <button className="icon-btn tiny" aria-label="Bỏ ảnh" onClick={() => setAtts((x) => x.filter((_, k) => k !== i))}>
+                  <IconX size={12} />
+                </button>
+              </span>
+            ))}
+            {videos.map((v) => (
+              <span key={'v:' + v.token} className="att video" title="Gửi lên Muse CLI bằng media/upload khi bấm Gửi">
+                <IconVideo size={14} />
+                <span className="att-name">{v.name}</span>
+                <span className="muted">{sizeText(v.size)}</span>
+                <button className="icon-btn tiny" aria-label={`Bỏ video ${v.name}`} onClick={() => setVideos((x) => x.filter((k) => k.token !== v.token))}>
                   <IconX size={12} />
                 </button>
               </span>
@@ -425,32 +585,75 @@ export function Composer() {
           disabled={!project && !activeId}
         />
         <div className="composer-bar">
-          <button className="icon-btn" title="Đính kèm ảnh (hoặc dán Ctrl+V, kéo thả)" aria-label="Đính kèm ảnh" onClick={() => void attach()}>
-            <IconImage />
+          <button className="icon-btn" title="Đính kèm ảnh hoặc video mp4/mov (hoặc dán ảnh Ctrl+V, kéo thả)" aria-label="Đính kèm ảnh hoặc video" onClick={() => void attach()}>
+            <IconPaperclip />
           </button>
+          <button
+            className={`icon-btn mic ${rec !== 'idle' ? 'on' : ''}`}
+            title={rec === 'recording' ? 'Dừng và chuyển thành chữ (Esc để huỷ)' : rec === 'transcribing' ? 'Đang chuyển giọng nói thành chữ…' : 'Nói thay vì gõ (muse voice transcribe, có tính vào mức sử dụng)'}
+            aria-label={rec === 'recording' ? 'Dừng ghi âm và chuyển thành chữ' : 'Ghi âm giọng nói'}
+            aria-pressed={rec === 'recording'}
+            disabled={rec === 'transcribing' || (!project && !activeId)}
+            onClick={() => void toggleMic()}
+          >
+            {rec === 'recording' ? <IconStop size={15} /> : <IconMic />}
+          </button>
+          {rec === 'recording' && (
+            <span className="rec-indicator" role="status">
+              <span className="rec-dot" aria-hidden="true" /> Đang ghi {clock(Date.now() - recStart)}
+            </span>
+          )}
+          {rec === 'transcribing' && (
+            <span className="rec-indicator busy" role="status">
+              <span className="pill-spin" aria-hidden="true" /> Đang chuyển giọng nói thành chữ…
+            </span>
+          )}
           <Dropdown
             up
             title="Model (session/setModel)"
             trigger={
-              <span className="chip">
-                <IconCpu size={13} /> {modelRow?.displayLabel || modelId || 'model mặc định'}
-              </span>
+              autoModel?.enabled ? (
+                <span className="chip auto">
+                  <IconCpu size={13} /> Tự động
+                </span>
+              ) : (
+                <span className="chip">
+                  <IconCpu size={13} /> {modelRow?.displayLabel || modelId || 'model mặc định'}
+                </span>
+              )
             }
             items={[
               { header: activeId ? 'Model cho session này' : 'Model cho session mới' },
-              ...(models?.models ?? []).map((m) => ({ label: m.displayLabel, hint: m.isDefault ? 'mặc định' : m.releaseDate || undefined, checked: m.modelId === modelId, onClick: () => void setModel(m.modelId) })),
+              { label: 'Tự động (chọn theo yêu cầu)', hint: 'theo Cài đặt ▸ Model', checked: !!autoModel?.enabled, onClick: () => toggleAuto(!autoModel?.enabled) },
+              'sep' as const,
+              ...(models?.models ?? []).map((m) => ({
+                label: m.displayLabel,
+                hint: m.isDefault ? 'mặc định' : m.releaseDate || undefined,
+                checked: !autoModel?.enabled && m.modelId === modelId,
+                onClick: () => {
+                  // Picking a model by hand leaves auto mode.
+                  if (autoModel?.enabled) toggleAuto(false);
+                  void setModel(m.modelId);
+                },
+              })),
             ]}
           />
-          <Dropdown
-            up
-            title="Mức suy luận (session/setReasoningEffort)"
-            trigger={
-              <span className="chip">
-                <IconSpark size={13} /> {effort || 'effort mặc định'}
-              </span>
-            }
-            items={[{ header: 'Mức suy luận' }, ...variants.map((e) => ({ label: e, checked: e === effort, onClick: () => void setEffort(e) }))]}
-          />
+          {autoModel?.enabled ? (
+            <span className="chip" title="Chế độ Tự động chọn mức suy luận cho từng lượt">
+              <IconSpark size={13} /> effort tự động
+            </span>
+          ) : (
+            <Dropdown
+              up
+              title="Mức suy luận (session/setReasoningEffort)"
+              trigger={
+                <span className="chip">
+                  <IconSpark size={13} /> {effort || 'effort mặc định'}
+                </span>
+              }
+              items={[{ header: 'Mức suy luận' }, ...variants.map((e) => ({ label: e, checked: e === effort, onClick: () => void setEffort(e) }))]}
+            />
+          )}
           <Dropdown
             up
             title="Quyền (permission profile)"
@@ -475,7 +678,7 @@ export function Composer() {
               <IconStop size={14} /> Dừng
             </button>
           ) : null}
-          <button className="btn primary small" onClick={() => void submit()} disabled={busy || (!text.trim() && !atts.length)} title="Gửi (Enter)">
+          <button className="btn primary small" onClick={() => void submit()} disabled={busy || rec !== 'idle' || (!text.trim() && !hasExtras)} title="Gửi (Enter)">
             <IconSend size={14} /> Gửi
           </button>
         </div>

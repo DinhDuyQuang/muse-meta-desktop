@@ -27,7 +27,15 @@ Renderer (React, sandbox)  --IPC-->  Main (Electron, Node)  --stdio JSON-RPC--> 
 | `src/main/cli-files.ts` | Đọc `settings.json` của CLI (chỉ đọc); với `auth.json` chỉ kiểm tra tồn tại |
 | `src/main/cli-run.ts` | Chạy lệnh một lần của CLI (`muse skills|mcp|plugins …`): gọi thẳng binary, không qua shell |
 | `src/main/cli-admin.ts` | Skills (gồm cài từ GitHub), MCP (đọc file, ghi qua `muse mcp add-json/remove`), plugins, hooks; không cần session |
-| `src/renderer/components/Extensions.tsx` | Màn hình Skills, MCP, Plugins, Hooks trong Cài đặt |
+| `src/main/files.ts` | File Explorer: `listDir(root, rel, pinned)` (root phải là dự án ghim, `rel` tương đối không `..`, realpath phải nằm trong dự án, ẩn `.git`/`node_modules`, lọc `.gitignore` bằng `git check-ignore --stdin` khi là git repo, tối đa 2000 mục); không import `electron`, có kiểm tra đơn vị |
+| `src/main/voice.ts` | `muse voice transcribe <file>`: nhận WAV (kiểm tra header `RIFF…WAVE`, ≤ 25 MB), ghi file tạm do main đặt tên, luôn xoá sau khi chạy |
+| `src/main/media.ts` | Video đính kèm (mp4/mov ≤ 50 MB, đăng ký theo token, `media/upload` từng phần 1 MiB khi bấm Gửi); scheme `muse-media:` phục vụ ảnh/video của session (có Range); `media:resolve`, `media:saveAs` |
+| `src/renderer/components/Extensions.tsx` | Màn hình Skills, MCP, Plugins, Hooks trong Cài đặt; thẻ "Tạo video bằng Blender" bật skill `bundled:blender` |
+| `src/renderer/components/Workflows.tsx`, `src/renderer/workflow-actions.ts` | Màn hình Workflows (lọc, tiến độ, bước, subagent); lệnh pause/resume/cancel/childControl từ thao tác bấm |
+| `src/renderer/components/FileExplorer.tsx` | Cây thư mục đọc từng cấp, chọn nhiều file/thư mục, "Tag vào chat" (`tagIntoChat` → chip `@path` trong khung soạn) |
+| `src/renderer/audio.ts`, `src/renderer/speech.ts` | Ghi âm (MediaRecorder → WAV 16 kHz mono); đọc to bằng Web Speech (giọng Windows, ưu tiên tiếng Việt) |
+| `src/renderer/components/MediaPreview.tsx`, `src/renderer/media-paths.ts` | Ảnh/video inline có nút Tải về; tách đường dẫn media từ text (thuần, có kiểm tra đơn vị) |
+| `src/renderer/auto-model.ts`, `src/shared/auto-model.ts` | Chế độ "Tự động": `classify` (video > ảnh > giọng nói > code > tin nhắn), `pick` (model theo luật, rơi về `defaultModel`); mặc định và `sanitizeAutoModel` dùng chung với main |
 | `src/preload/index.ts` | Đưa `window.muse` (kiểu `MuseApi`) sang renderer qua `contextBridge` |
 | `src/shared/ipc.ts` | Hợp đồng IPC (`MuseApi`, `DesktopPrefs`, `HostState`…) |
 | `src/shared/method-policy.ts` | Bảng phân loại method MSP |
@@ -38,22 +46,24 @@ Renderer (React, sandbox)  --IPC-->  Main (Electron, Node)  --stdio JSON-RPC--> 
 | `src/renderer/tasks.ts` | Tác vụ nền của mọi session: `task/list` của view live + `toolCall` chạy nền; poll 5 giây khi cửa sổ hiện, chỉ đọc; giữ `State.taskRows` |
 | `src/renderer/workflows.ts` | `collectWorkflows(views, sessions)`: mọi item `workflow` (tiến độ bước, subagent theo `workflowRunId`), memo theo identity; thuần, có kiểm tra đơn vị |
 | `src/renderer/styles/` | CSS theo token: `tokens.css` (màu, bóng, bo góc, mật độ, độ rộng chat, thời lượng chuyển động), rồi base, controls, layout, sidebar, tabs, dashboard, chat, panels, modal, settings, extensions, startup, toasts |
-| `src/renderer/components/Dashboard.tsx`, `Screens.tsx` | Dashboard; màn hình Tác vụ nền và trang chờ Workflows/File Explorer |
+| `src/renderer/components/Dashboard.tsx`, `Screens.tsx` | Dashboard; màn hình Tác vụ nền (Screens.tsx cũng xuất Workflows và File Explorer) |
 | `src/renderer/components/Profile.tsx`, `AccountSection.tsx` | Hộp thoại Hồ sơ; phần đăng nhập dùng chung với Cài đặt ▸ Tài khoản |
 | `src/renderer/components/ui.tsx`, `Logo.tsx` | Control dùng chung (`Segmented`, `Switch`, `StatusChip`, `Card`, `Kpi`, `Field`); logo B |
 | `src/renderer/commands.ts` | Danh sách lệnh slash của TUI |
 | `src/renderer/components/` | Giao diện React |
 | `build/` | Script NSIS, `check-muse.ps1` (bộ cài kiểm tra CLI, chỉ đọc) |
-| `scripts/` | Build, sinh icon (`make-icon.mjs` vẽ logo B), e2e bằng provider `echo`; `check-units.mjs` (`npm run check`: độ tương phản theme/màu nhấn, `resolveTheme`, `collectWorkflows`); `shots.mjs <thư mục>` (chụp Dashboard, chat, Cài đặt, Hồ sơ ở chế độ sáng và tối, hồ sơ cô lập + provider echo, báo lỗi console của renderer) |
+| `scripts/` | Build, sinh icon (`make-icon.mjs` vẽ logo B), e2e bằng provider `echo`; `check-units.mjs` (`npm run check`: độ tương phản theme/màu nhấn, `resolveTheme`, `collectWorkflows`/bộ lọc, `listDir` với junction và `.gitignore`, tách đường dẫn media, `classify`/`pick` của chế độ Tự động); `shots.mjs <thư mục> [kịch bản…]` (chụp Dashboard, chat, Cài đặt, Hồ sơ, Workflows, File Explorer + chip tag, nút micro/đọc to, chip Tự động, ảnh inline, thử `media/upload` ở chế độ sáng và tối, hồ sơ cô lập + provider echo, báo lỗi console của renderer) |
 
 ## Quy tắc vận hành (bất biến)
 
-1. **Policy method.** Method không có trong `METHOD_POLICY` bị từ chối. Mọi nhóm khác `read` (`session`, `config-write`, `model-usage`, `local-exec`) phải kèm `userGesture: true`. Renderer dùng `read()` và `act()` trong `api.ts`. `session/promptHint`, `media/upload` bị chặn.
+1. **Policy method.** Method không có trong `METHOD_POLICY` bị từ chối. Mọi nhóm khác `read` (`session`, `config-write`, `model-usage`, `local-exec`) phải kèm `userGesture: true`. Renderer dùng `read()` và `act()` trong `api.ts`. `session/promptHint` bị chặn. `media/upload` (`session`) chỉ được main gửi cho video người dùng đính kèm, khi bấm Gửi. `workflow/childControl` là `model-usage` (`retry` chạy lại bước; `skip` dùng chung method) và luôn hỏi xác nhận.
 2. **Không tự dùng model.** Khởi động chỉ handshake. Tab khôi phục mở bằng `session/read` (không lease, không ghi). Lệnh tốn usage phải hỏi xác nhận.
 3. **Không ghi file của CLI.** Thay đổi cài đặt CLI đi qua `settings/write*` hoặc lệnh một lần của chính CLI (`muse mcp add-json`, `muse skills install`…). Ngoại lệ duy nhất: cài skill cấp dự án chép thư mục vào `<dự án>/.agents/skills/` (CLI không có lệnh này). Không đọc nội dung credential.
 4. **Không đưa text tự do vào command line.** Tham số terminal theo allow-list, session id theo UUID, đường dẫn có `"`/`%` bị từ chối.
 5. **Môi trường cho CLI:** xoá `ELECTRON_*`; chế độ `direct` export `MUSE_RELEASE_INFO` như launcher.
-6. **Hook kiểm thử** (app không tự bật): `MUSE_DESKTOP_TEST_ECHO`, `MUSE_DESKTOP_USER_DATA`, `MUSE_DESKTOP_TEST_DATA_HOME`, `MUSE_DESKTOP_SCREENSHOT*`.
+6. **File và media chỉ trong dự án.** `fs:listDir` chỉ đọc bên trong dự án đã ghim; `muse-media:` và `media:resolve`/`media:saveAs` chỉ phục vụ file ảnh/video có realpath nằm trong `workspaceRoot` của session (lấy bằng `session/read` trong main). CSP: `img-src`/`media-src` thêm `muse-media:`.
+7. **Quyền của Chromium.** Chỉ cấp `media` dạng audio (micro) cho trang của app; mọi quyền khác bị từ chối.
+8. **Hook kiểm thử** (app không tự bật): `MUSE_DESKTOP_TEST_ECHO`, `MUSE_DESKTOP_USER_DATA`, `MUSE_DESKTOP_TEST_DATA_HOME`, `MUSE_DESKTOP_SCREENSHOT*`.
 
 ## Luồng nghiệp vụ chính
 
@@ -73,11 +83,15 @@ Renderer (React, sandbox)  --IPC-->  Main (Electron, Node)  --stdio JSON-RPC--> 
 - Skill toàn cục: `~/.config/muse/skills/<id>/`; skill dự án: `<dự án>/.agents/skills/<id>/`. MCP toàn cục: khoá `mcpServers` của `~/.config/muse/settings.json`; MCP dự án: `<gốc repo>/.mcp.json`.
 - `muse mcp add-json` từ chối ghi đè tên đã có và từ chối cấu hình sai ("file unchanged"); thay đổi MCP áp dụng cho session mới.
 - `usage/refresh` (CLI 1.4.28) trả hạn mức của cả tài khoản, không cần session, không gọi model. `muse usage --json` là bản dòng lệnh.
-- `muse voice transcribe <file>` chuyển file âm thanh (wav, m4a) thành chữ.
+- `muse voice transcribe <file>` chuyển file âm thanh (wav, m4a) thành chữ, in ra stdout (có trong 1.4.28, `muse voice --help` chỉ có lệnh con `transcribe`).
+- `media/upload` (MSP): `{commandId, uploadId (UUIDv7 do client tạo), sessionId, mediaType: video/mp4 | video/quicktime, totalBytes, chunkCount, chunkIndex, chunkBase64}`; phần `video` của `turn/start` mang `uploadId` (và `sourcePath` tuỳ chọn). Không gọi model.
+- `workflow/pause|resume|cancel` nhận `{commandId, sessionId, workflowRunId}`; `workflow/childControl` thêm `{childId, attempt, action: skip|retry}`, `attempt` phải là lần chạy hiện tại (sai thì lỗi `stale_attempt`). Kết quả chỉ là "đã nhận"; trạng thái đi qua view event của item `workflow`.
+- Mention file trong prompt là text `@relative/path` (không có kiểu part `mention`).
+- Skill `blender` có sẵn: id `bundled:blender`, mặc định `off`; bật bằng `muse skills enable bundled:blender --scope built-in`.
 - `skill/import` chỉ nhập từ hệ `claude` hoặc `codex`, không nhận URL.
 - `plugin/marketplaceAdd` nhận `owner/repo`, git URL, `file://` hoặc đường dẫn local; `plugin/install` cài theo marketplace hoặc thư mục local.
 - `usage/read` trả cửa sổ hiện tại (`windowDurationMins`, thường 5 giờ) và khối tuần. Không có hạn mức tháng.
 - `ApprovalMode`: `allowAll | promptUnmatched | onRequest | denyUnmatched`.
 - `TurnInputPartType`: `text | image | skill | video` (video cần `media/upload`). Không có kiểu audio.
-- Item kind có `workflow` (kèm danh sách con) và `subagent`; có `workflow/childControl` (skip/retry).
+- Item kind có `workflow` (kèm danh sách con) và `subagent`.
 - Có bản cài Linux: `https://dev.meta.ai/install.sh` (cài vào `~/.local/bin`).

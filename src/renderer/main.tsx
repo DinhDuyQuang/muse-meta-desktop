@@ -9,6 +9,7 @@ import './styles/layout.css';
 import './styles/sidebar.css';
 import './styles/tabs.css';
 import './styles/dashboard.css';
+import './styles/features.css';
 import './styles/chat.css';
 import './styles/panels.css';
 import './styles/modal.css';

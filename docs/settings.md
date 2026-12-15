@@ -37,6 +37,12 @@ Lần đầu chạy bản 0.4, Desktop chuyển dữ liệu từ `%APPDATA%\Muse
 | `workspaces` | `[]` | Các thư mục dự án ghim ở sidebar |
 | `showInternalItems` | `false` | Hiện các item nội bộ (hook, reminder) trong transcript |
 | `skillInstallScope` | `"user"` | Phạm vi chọn lần trước khi cài skill: `user` hoặc `project` |
+| `autoModel.enabled` | `false` | Chế độ model "Tự động": trước mỗi lượt Desktop chọn model và mức suy luận theo loại yêu cầu ([guide.md](guide.md#chế-độ-model-tự-động)) |
+| `autoModel.rules.text` | `{ "model": "muse-spark-1.3", "effort": "medium" }` | Tin nhắn ngắn |
+| `autoModel.rules.code` | `{ "model": "muse-wonder-1.0", "effort": "high" }` | Code / việc phức tạp |
+| `autoModel.rules.image` | `{ "model": "muse-wonder-1.0", "effort": "medium" }` | Có ảnh đính kèm |
+| `autoModel.rules.video` | `{ "model": "muse-wonder-1.0", "effort": "medium" }` | Có video đính kèm |
+| `autoModel.rules.voice` | `{ "model": "muse-spark-1.3", "effort": "medium" }` | Nội dung nói qua micro |
 
 Thay đổi `hostFlags`, `launchMode` hoặc `cliPathOverride` có hiệu lực khi kết nối lại Muse CLI (Cài đặt ▸ Chẩn đoán ▸ Khởi động lại kết nối).
 
@@ -53,6 +59,10 @@ Thay đổi `hostFlags`, `launchMode` hoặc `cliPathOverride` có hiệu lực 
 ## Model và effort mặc định
 
 Desktop luôn tạo session mới với `defaultModel` và `defaultEffort`. Lần đầu kết nối, nếu `settings.json` của CLI chưa có `model` hoặc `reasoning_effort`, Desktop ghi hai giá trị này vào CLI (qua `settings/writeMany` của chính CLI) để terminal và Desktop khởi động giống nhau. Nút "Lưu làm mặc định cho Muse CLI" ở Cài đặt ▸ Model ghi lại bất cứ lúc nào.
+
+## Chế độ model "Tự động" (`autoModel`)
+
+`autoModel.rules` có đúng năm loại `text`, `code`, `image`, `video`, `voice`; mỗi loại là `{ "model", "effort" }`. Loại lạ bị bỏ, loại thiếu hoặc `effort` không hợp lệ (không thuộc `none, minimal, low, medium, high, xhigh, max, ultra`) lấy giá trị mặc định ở bảng trên. Nếu Muse CLI không còn phục vụ model của một loại, Desktop dùng `defaultModel` cho lượt đó; mức suy luận được giữ trong các mức model đó hỗ trợ. Sửa trong Cài đặt ▸ Model (bảng "Chế độ Tự động", nút "Khôi phục mặc định") hoặc trực tiếp trong file.
 
 ## Hồ sơ
 

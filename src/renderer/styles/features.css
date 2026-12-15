@@ -1,0 +1,288 @@
+/* Workflows screen (components/Workflows.tsx) */
+.wf-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.wf-run {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wf-run.active {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+}
+
+.wf-run-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.wf-run-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-ctl);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  flex-shrink: 0;
+}
+
+.wf-run-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.wf-run-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 1.05em;
+}
+
+.wf-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.wf-progress .bar {
+  flex: 1;
+  margin: 0;
+}
+
+.wf-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  overflow: hidden;
+}
+
+.wf-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: var(--row-py) 12px;
+}
+
+.wf-step + .wf-step {
+  border-top: 1px solid var(--border);
+}
+
+.wf-step-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 20px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.wf-step.done .wf-step-mark {
+  color: var(--green);
+}
+
+.wf-step.failed .wf-step-mark {
+  color: var(--red);
+}
+
+.wf-step.running .wf-step-mark {
+  color: var(--accent-ink);
+}
+
+.wf-step.running {
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
+
+.wf-step-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.wf-step-title {
+  font-weight: 500;
+}
+
+.wf-step-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.wf-subs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wf-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--fg);
+  font-size: 0.92em;
+}
+
+.wf-sub > svg {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.wf-sub .ellipsis {
+  flex: 1;
+  min-width: 0;
+}
+
+.wf-run-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+
+.wf-standalone .list-row > svg {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+/* File Explorer (components/FileExplorer.tsx) */
+.fx {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+
+.fx-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fx-toolbar code {
+  max-width: 360px;
+}
+
+.fx-hint {
+  margin: 0;
+}
+
+.fx-tree {
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  padding: 4px;
+  max-height: calc(100vh - 290px);
+  min-height: 160px;
+  overflow: auto;
+  background: var(--bg);
+}
+
+.fx-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-right: 10px;
+  border-radius: var(--r-sm);
+  cursor: default;
+  user-select: none;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.fx-row:hover {
+  background: var(--hover);
+}
+
+.fx-row.sel {
+  background: var(--accent-soft);
+}
+
+.fx-row:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.fx-twisty {
+  width: 16px;
+  display: inline-flex;
+  justify-content: center;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.fx-twisty svg {
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.fx-twisty.open svg {
+  transform: rotate(90deg);
+}
+
+.fx-row input[type='checkbox'] {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.fx-icon {
+  display: inline-flex;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.fx-icon.dir {
+  color: var(--accent-ink);
+}
+
+.fx-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.fx-size {
+  color: var(--muted);
+  font-size: 0.82em;
+  flex-shrink: 0;
+}
+
+.fx-note {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+/* Settings ▸ Model: auto mode table */
+.auto-table th[scope='row'] {
+  font-weight: 600;
+  color: var(--fg);
+  position: static;
+  background: transparent;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.auto-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.auto-foot .btn {
+  flex-shrink: 0;
+}
+
+.auto-table td {
+  vertical-align: middle;
+}
+
+.auto-table select.input {
+  min-width: 0;
+  width: 100%;
+}

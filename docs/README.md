@@ -1,5 +1,6 @@
 # Tài liệu Muse Desktop
 
+- [Hướng dẫn sử dụng](guide.md): Dashboard, Workflows, File Explorer và tag `@file`, nói thay vì gõ và đọc to, ảnh/video trong chat, tạo video bằng skill blender, chế độ model "Tự động".
 - [Kiến trúc](architecture.md): cấu trúc mã nguồn, quy tắc vận hành, luồng nghiệp vụ, dữ kiện về Muse CLI đã xác minh.
 - [Cài đặt (`userSettings.json`)](settings.md): vị trí file, các khoá, mặc định model/effort, tin cậy và sandbox.
 - [Skills, MCP, Plugins, Hooks](extensions.md): cài skill từ GitHub, sửa MCP bằng JSON, Browser MCP, marketplace plugin.

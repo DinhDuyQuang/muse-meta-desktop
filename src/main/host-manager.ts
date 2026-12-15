@@ -168,6 +168,18 @@ export class HostManager extends EventEmitter {
     return this.start();
   }
 
+  private roots = new Map<string, string>();
+
+  /** Workspace of a session, as the CLI reported it in a session/* result (used to scope media files). */
+  sessionRoot(sessionId: string): string | undefined {
+    return this.roots.get(sessionId);
+  }
+
+  private noteSession(result: unknown): void {
+    const s = (result as { session?: { sessionId?: unknown; workspaceRoot?: unknown } } | null)?.session;
+    if (s && typeof s.sessionId === 'string' && typeof s.workspaceRoot === 'string' && s.workspaceRoot) this.roots.set(s.sessionId, s.workspaceRoot);
+  }
+
   /** Also used for app actions outside MSP (e.g. CLI update) so the journal stays complete. */
   record(entry: ActivityEntry): void {
     this.activityLog.push(entry);
@@ -198,6 +210,7 @@ export class HostManager extends EventEmitter {
     try {
       const result = await client.request(method, params, opts.timeoutMs ?? 120_000);
       this.record({ at: t0, method, cls, ok: true, ms: Date.now() - t0 });
+      this.noteSession(result);
       return { ok: true, result };
     } catch (e) {
       const shape =

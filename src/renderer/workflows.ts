@@ -66,6 +66,44 @@ export function stepState(c: WorkflowChild): StepState {
   return 'todo';
 }
 
+export type RunFilter = 'running' | 'paused' | 'done' | 'all';
+
+/** Workflows screen filter chips: running (not paused), paused, finished, all. */
+export function filterRuns(runs: WorkflowRun[], f: RunFilter): WorkflowRun[] {
+  if (f === 'all') return runs;
+  if (f === 'paused') return runs.filter((r) => r.paused);
+  if (f === 'running') return runs.filter((r) => r.active && !r.paused);
+  return runs.filter((r) => !r.active);
+}
+
+/** Steps that may take skip/retry: the highest attempt of each child. */
+export function currentAttempts(children: WorkflowChild[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const c of children) if (!m.has(c.childId) || (m.get(c.childId) as number) < c.attempt) m.set(c.childId, c.attempt);
+  return m;
+}
+
+export interface StandaloneSubagent extends WorkflowSubagent {
+  key: string;
+  sessionId: string;
+  sessionTitle: string;
+  durationMs?: number;
+}
+
+/** Subagent items that belong to no workflow run, across every view. */
+export function standaloneSubagents(views: Record<string, ViewLike>, sessions: Session[]): StandaloneSubagent[] {
+  const out: StandaloneSubagent[] = [];
+  for (const v of Object.values(views)) {
+    const row = sessions.find((s) => s.sessionId === v.sessionId);
+    for (const k of v.order) {
+      const s = v.items[k];
+      if (!s || s.kind !== 'subagent' || s.workflowRunId) continue;
+      out.push({ key: `${v.sessionId}|${s.itemId}`, sessionId: v.sessionId, sessionTitle: sessionTitle(row), itemId: s.itemId, subagentId: s.subagentId, role: s.role, objective: s.objective, status: s.status, durationMs: s.durationMs });
+    }
+  }
+  return out;
+}
+
 let memoViews: unknown = null;
 let memoSessions: unknown = null;
 let memo: WorkflowRun[] = [];

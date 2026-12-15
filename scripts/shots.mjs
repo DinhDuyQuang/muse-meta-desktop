@@ -25,6 +25,28 @@ const helpers = `
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, text);
     el.dispatchEvent(new Event('input', { bubbles: true }));
   };
+  const uuid7 = () => {
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    const ts = Date.now();
+    for (let i = 0; i < 6; i++) b[i] = Math.floor(ts / 2 ** (8 * (5 - i))) & 255;
+    b[6] = (b[6] & 15) | 112;
+    b[8] = (b[8] & 63) | 128;
+    const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  };
+  const nav = async (label) => (await until(() => byText('.nav-item', label))).click();
+  const quick = async (text) => {
+    const ta = await until(() => document.querySelector('.quick-start textarea'));
+    typeInto(ta, text);
+    await sleep(300);
+    document.querySelector('.quick-start .btn.primary').click();
+  };
+  const pickFiles = async (names) => {
+    await nav('File Explorer');
+    await until(() => document.querySelectorAll('.fx-row').length > 2);
+    for (const n of names) [...document.querySelectorAll('.fx-row')].find((r) => r.querySelector('.fx-name')?.textContent === n)?.querySelector('input[type=checkbox]').click();
+    await sleep(300);
+  };
   const openSettings = async (label) => {
     (await until(() => document.querySelector('.profile-card button[aria-label="Cài đặt"]'))).click();
     await sleep(400);
@@ -50,6 +72,44 @@ const SCENARIOS = {
   'settings-skills': { delay: 12000, js: wrap(`await openSettings('Skills');`) },
   'settings-diagnostics': { delay: 9000, js: wrap(`await openSettings('Chẩn đoán');`) },
   profile: { delay: 9000, js: wrap(`(await until(() => document.querySelector('.profile-card .profile-main'))).click();`) },
+  // ---- Phase B ----
+  // The echo provider launches no workflow, so this shows the empty state.
+  workflows: { delay: 9000, js: wrap(`await nav('Workflows');`) },
+  files: { delay: 11000, js: wrap(`await pickFiles(['src', 'README.md']);`) },
+  'files-tagged': {
+    delay: 12000,
+    js: wrap(`
+      await pickFiles(['src', 'README.md']);
+      byText('.fx-toolbar .btn.primary', 'Tag vào chat').click();
+      const chips = await until(() => document.querySelectorAll('.composer .att.mention').length === 2 && document.querySelectorAll('.composer .att.mention'));
+      console.log('CHECK composer chips: ' + JSON.stringify(chips ? [...chips].map((c) => c.textContent.trim()) : null));`),
+  },
+  'voice-buttons': {
+    delay: 15000,
+    js: wrap(`
+      await quick('Xin chào **Muse**');
+      await until(() => [...document.querySelectorAll('.msg.agent')].some((m) => m.textContent.includes('Muse')));
+      await sleep(400);
+      const speaker = document.querySelector('.msg.agent .msg-actions button[aria-label="Đọc to"]');
+      speaker?.focus();
+      console.log('CHECK mic button: ' + !!document.querySelector('.composer .icon-btn.mic') + ', speaker button: ' + !!speaker);`),
+  },
+  'auto-model': {
+    delay: 15000,
+    seed: { autoModel: { enabled: true } },
+    js: wrap(`
+      await quick('Sửa lỗi build trong src/main.ts');
+      const chip = await until(() => document.querySelector('.auto-chip'));
+      console.log('CHECK auto chip: ' + (chip ? chip.textContent.trim() : 'missing') + ' | composer chip: ' + (document.querySelector('.composer .chip.auto')?.textContent.trim() || 'missing'));`),
+  },
+  'media-preview': {
+    delay: 16000,
+    js: wrap(`
+      await quick('Đã render xong: out/demo.png');
+      const img = await until(() => { const i = document.querySelector('.msg.agent .media-preview img'); return i && i.complete && i.naturalWidth > 0 && i; }, 9000);
+      if (!img) console.log('CHECK session/read: ' + JSON.stringify((await window.muse.msp.activity()).filter((a) => a.method === 'session/read').map((a) => [a.ok, a.error || ''])));
+      console.log('CHECK media preview: ' + (img ? img.naturalWidth + 'x' + img.naturalHeight + ' ' + img.src.slice(0, 40) + '…, button: ' + !!document.querySelector('.media-preview figcaption .btn') : 'missing'));`),
+  },
 };
 
 // Light-only checks of the settings search and the light -> dark switch.
@@ -71,6 +131,30 @@ const EXTRA = {
     delay: 9000,
     seed: { theme: 'muse-sea-light', accent: 'emerald', density: 'compact', radius: 'lg', fontScale: 1.3, chatWidth: 'wide' },
     js: '',
+  },
+  // media/upload against `muse serve --provider echo` with a fixture .mp4 (not a playable video).
+  'video-upload': {
+    modes: ['light'],
+    delay: 20000,
+    // Durable sessions in a throwaway data home (the video store lives in the session folder).
+    env: (userData) => ({ MUSE_DESKTOP_TEST_DATA_HOME: join(userData, 'data-home') }),
+    js: (project) =>
+      wrap(`
+      const call = (m, p) => window.muse.msp.call(m, p, { userGesture: true });
+      const st = await call('session/start', { commandId: uuid7(), workspaceRoot: ${JSON.stringify(project)} });
+      console.log('CHECK session/start: ' + st.ok);
+      const sid = st.ok ? st.result.session.sessionId : '';
+      const reg = await window.muse.media.registerVideo(${JSON.stringify(project + '\\out\\clip.mp4')});
+      console.log('CHECK registerVideo: ' + JSON.stringify(reg));
+      const up = await window.muse.media.uploadVideo(reg.token, sid);
+      console.log('CHECK media/upload: ' + JSON.stringify(up));
+      if (up.ok) {
+        const t = await call('turn/start', { commandId: uuid7(), sessionId: sid, input: [{ type: 'text', text: 'Mô tả video' }, { type: 'video', uploadId: up.uploadId, sourcePath: up.sourcePath }] });
+        console.log('CHECK turn/start with video part: ' + JSON.stringify(t.ok ? t.result : t.error));
+      }
+      const act = (await window.muse.msp.activity()).filter((a) => a.method === 'media/upload' || a.method === 'turn/start');
+      console.log('CHECK activity: ' + JSON.stringify(act.map((a) => [a.method, a.cls, a.ok, a.error || ''])));
+      await openSettings('Chẩn đoán');`),
   },
   'appearance-to-dark': {
     modes: ['light'],
@@ -96,6 +180,16 @@ function runOne(r) {
     const userData = mkdtempSync(join(tmpdir(), 'muse-desktop-shots-'));
     const project = join(userData, 'muse-meta-desktop');
     mkdirSync(project);
+    // Small project tree for File Explorer and media previews.
+    for (const d of ['src/components', 'docs', 'out', 'node_modules/pkg']) mkdirSync(join(project, d), { recursive: true });
+    writeFileSync(join(project, 'README.md'), '# Demo\n');
+    writeFileSync(join(project, 'package.json'), '{ "name": "demo" }\n');
+    writeFileSync(join(project, 'src', 'main.ts'), 'export const x = 1;\n');
+    writeFileSync(join(project, 'src', 'components', 'App.tsx'), 'export {};\n');
+    writeFileSync(join(project, 'docs', 'guide.md'), '# Guide\n');
+    if (existsSync('build/icon.png')) writeFileSync(join(project, 'out', 'demo.png'), readFileSync('build/icon.png'));
+    // Fixture "video": an ftyp box followed by 1.5 MB of filler (two media/upload chunks).
+    writeFileSync(join(project, 'out', 'clip.mp4'), Buffer.concat([Buffer.from('000000206674797069736f6d0000020069736f6d69736f32617663316d703431', 'hex'), Buffer.alloc(1536 * 1024, 7)]));
     writeFileSync(
       join(userData, 'userSettings.json'),
       // reduceMotion: an occluded/background window does not advance CSS transitions, so
@@ -128,7 +222,8 @@ function runOne(r) {
       MUSE_DESKTOP_DEBUG_CONSOLE: '1',
       MUSE_DESKTOP_SCREENSHOT: png,
       MUSE_DESKTOP_SCREENSHOT_DELAY: String(r.delay),
-      ...(r.js ? { MUSE_DESKTOP_SCREENSHOT_JS: r.js } : {}),
+      ...(r.js ? { MUSE_DESKTOP_SCREENSHOT_JS: typeof r.js === 'function' ? r.js(project) : r.js } : {}),
+      ...(r.env ? r.env(userData) : {}),
     };
     delete env.ELECTRON_RUN_AS_NODE;
     const lines = [];
@@ -160,7 +255,7 @@ const errors = [];
 for (const r of results) {
   const text = readFileSync(r.logFile, 'utf8');
   for (const line of text.split(/\r?\n/)) if (line.includes('[renderer:error]') || line.includes('[renderer gone]') || line.includes('scenario failed')) errors.push(`${r.name}-${r.mode}: ${line}`);
-  for (const line of text.split(/\r?\n/)) if (line.includes('settings search') || line.includes('userSettings.json after')) console.log(`${r.name}-${r.mode}: ${line.replace(/^.*?\] /, '')}`);
+  for (const line of text.split(/\r?\n/)) if (line.includes('settings search') || line.includes('userSettings.json after') || line.includes('CHECK ')) console.log(`${r.name}-${r.mode}: ${line.replace(/^.*?\] /, '')}`);
 }
 const missing = results.filter((r) => r.size < 20000);
 console.log(`\nsummary: ${results.length} screenshots in ${outDir}`);

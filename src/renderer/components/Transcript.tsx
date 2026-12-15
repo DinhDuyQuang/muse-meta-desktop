@@ -1,14 +1,27 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { Item } from '../../shared/msp/msp';
 import { baseName, relTime, samePath, sessionTitle, untilTime } from '../format';
-import { forkSession, openSession, pickProject, seedComposer, unqueue, updatePrefs, useStore } from '../store';
+import { forkSession, openSession, pickProject, seedComposer, unqueue, updatePrefs, useStore, type AutoTurn } from '../store';
+import { KIND_LABEL } from '../auto-model';
 import { INTERNAL_KINDS, ItemView } from './ItemView';
 import { Markdown } from './Markdown';
 import { ApprovalPanel, UserInputPanel } from './Pending';
 import { Logo } from './Logo';
-import { IconPaperclip } from './Icons';
+import { IconCpu, IconPaperclip } from './Icons';
+import { StatusChip } from './ui';
 
-function UserMessage({ item, prevTurnId, sessionId }: { item: Item; prevTurnId: string | null; sessionId: string }) {
+function AutoChip({ pick }: { pick: AutoTurn }) {
+  const target = pick.applied && pick.modelId ? pick.modelId : `giữ model hiện tại${pick.modelId ? ` (${pick.modelId})` : ''}`;
+  return (
+    <div className="auto-chip">
+      <StatusChip tone="accent" icon={<IconCpu size={13} />} title="Chế độ Tự động chọn model và mức suy luận cho lượt này (Cài đặt ▸ Model)">
+        Tự động · {KIND_LABEL[pick.kind]} → {target} · {pick.effort}
+      </StatusChip>
+    </div>
+  );
+}
+
+function UserMessage({ item, prevTurnId, sessionId, autoPick }: { item: Item; prevTurnId: string | null; sessionId: string; autoPick?: AutoTurn }) {
   return (
     <div className={`msg user ${item.retracted ? 'retracted' : ''}`}>
       <div className="bubble">
@@ -20,6 +33,7 @@ function UserMessage({ item, prevTurnId, sessionId }: { item: Item; prevTurnId: 
           </div>
         )}
       </div>
+      {autoPick && <AutoChip pick={autoPick} />}
       <div className="msg-actions">
         <button
           className="btn tiny ghost"
@@ -138,7 +152,7 @@ export function Transcript() {
         )}
         {rows.map(({ item, prevTurnId }) =>
           item.kind === 'userMessage' ? (
-            <UserMessage key={item.itemId} item={item} prevTurnId={prevTurnId} sessionId={activeId} />
+            <UserMessage key={item.itemId} item={item} prevTurnId={prevTurnId} sessionId={activeId} autoPick={item.turnId ? view?.autoPicks?.[item.turnId] : undefined} />
           ) : (
             <ItemView key={item.itemId} item={item} sessionId={activeId} />
           ),

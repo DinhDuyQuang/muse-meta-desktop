@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ActivityEntry, CliInfo, DesktopPrefs } from '../../shared/ipc';
 import type { ReasoningEffort } from '../../shared/msp/msp';
 import { CLASS_LABEL } from '../../shared/method-policy';
+import { AUTO_KINDS, defaultAutoModel, type AutoKind, type AutoRule } from '../../shared/auto-model';
 import { act, muse, read } from '../api';
 import { EFFORTS } from '../commands';
 import { dateTime } from '../format';
@@ -82,7 +83,7 @@ const TAB_ALIASES: Record<string, Tab> = { desktop: 'runtime' };
 const SETTINGS_INDEX: Array<{ tab: Tab; title: string; keywords: string[] }> = [
   { tab: 'general', title: 'Chung', keywords: ['chung', 'general', 'file cài đặt', 'usersettings', 'json', 'thư mục', 'nội bộ', 'internal', 'hook', 'reminder', 'transcript'] },
   { tab: 'appearance', title: 'Giao diện', keywords: ['giao diện', 'appearance', 'theme', 'chủ đề', 'sáng', 'tối', 'light', 'dark', 'hệ thống', 'system', 'màu', 'màu nhấn', 'accent', 'xanh', 'blue', 'green', 'hồng', 'mật độ', 'density', 'gọn', 'compact', 'cỡ chữ', 'font', 'bo góc', 'radius', 'độ rộng', 'chat width', 'chuyển động', 'motion', 'animation', 'tui'] },
-  { tab: 'model', title: 'Model', keywords: ['model', 'mô hình', 'effort', 'suy luận', 'reasoning', 'mặc định', 'default', 'muse-spark'] },
+  { tab: 'model', title: 'Model', keywords: ['model', 'mô hình', 'effort', 'suy luận', 'reasoning', 'mặc định', 'default', 'muse-spark', 'tự động', 'auto', 'orchestrator', 'muse-wonder'] },
   { tab: 'approval', title: 'Phê duyệt & quyền', keywords: ['phê duyệt', 'approval', 'tự động cho phép', 'allow', 'apply', 'allowall', 'quyền', 'permission', 'tin cậy', 'trust', 'sandbox', 'network', 'mạng'] },
   { tab: 'skills', title: 'Skills', keywords: ['skill', 'skills', 'github', 'cài', 'install', 'blender'] },
   { tab: 'mcp', title: 'MCP', keywords: ['mcp', 'server', 'máy chủ', 'browser', 'json', 'chrome'] },
@@ -526,9 +527,94 @@ function ModelTab() {
           </button>
         </Field>
       </div>
+      <AutoModelSection />
     </>
   );
 }
+
+const KIND_HINT: Record<AutoKind, string> = {
+  text: 'Câu hỏi, trò chuyện ngắn',
+  code: 'Có code, file được tag, lỗi, hoặc yêu cầu dài',
+  image: 'Có ảnh đính kèm',
+  video: 'Có video đính kèm',
+  voice: 'Nội dung nói qua micro',
+};
+
+/** "Tự động" mode: model + effort per input kind (userSettings.json `autoModel`). */
+function AutoModelSection() {
+  const am = useStore((s) => s.prefs?.autoModel);
+  const models = useStore((s) => s.models);
+  if (!am) return null;
+  const setRule = (k: AutoKind, patch: Partial<AutoRule>) => void updatePrefs({ autoModel: { ...am, rules: { ...am.rules, [k]: { ...am.rules[k], ...patch } } } });
+  return (
+    <div className="settings-group">
+      <Field label="Chế độ Tự động" hint="Trước mỗi lượt, Desktop chọn model và mức suy luận theo loại yêu cầu (ưu tiên chất lượng). Model chỉ đổi giữa các lượt; lượt xếp hàng giữ model hiện tại. Bật/tắt nhanh ở nút model trong khung soạn.">
+        <Switch label="Chế độ Tự động" checked={am.enabled} onChange={(v) => void updatePrefs({ autoModel: { ...am, enabled: v } })} />
+      </Field>
+      <div className="ui-field stacked">
+        <table className="table auto-table">
+          <thead>
+            <tr>
+              <th scope="col">Loại yêu cầu</th>
+              <th scope="col">Model</th>
+              <th scope="col">Mức suy luận</th>
+            </tr>
+          </thead>
+          <tbody>
+            {AUTO_KINDS.map((k) => {
+              const rule = am.rules[k];
+              const row = models?.models.find((m) => m.modelId === rule.model);
+              // `variants` is an array, or an "unknown capability" object on some catalogs.
+              const variants: string[] = Array.isArray(row?.variants) ? (row!.variants as string[]) : [...EFFORTS];
+              return (
+                <tr key={k}>
+                  <th scope="row">
+                    <div>{KIND_LABEL_LONG[k]}</div>
+                    <div className="small muted">{KIND_HINT[k]}</div>
+                  </th>
+                  <td>
+                    <select className="input small" aria-label={`Model cho ${KIND_LABEL_LONG[k]}`} value={rule.model} onChange={(e) => setRule(k, { model: e.target.value })}>
+                      {!row && <option value={rule.model}>{rule.model} (không có trong danh sách)</option>}
+                      {models?.models.map((m) => (
+                        <option key={m.modelId} value={m.modelId}>
+                          {m.displayLabel}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td>
+                    <select className="input small" aria-label={`Mức suy luận cho ${KIND_LABEL_LONG[k]}`} value={rule.effort} onChange={(e) => setRule(k, { effort: e.target.value })}>
+                      {!variants.includes(rule.effort) && <option value={rule.effort}>{rule.effort}</option>}
+                      {variants.map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <div className="auto-foot">
+          <button className="btn small" onClick={() => void updatePrefs({ autoModel: { ...defaultAutoModel(), enabled: am.enabled } })}>
+            Khôi phục mặc định
+          </button>
+          <span className="small muted">Mặc định: tin nhắn và giọng nói dùng muse-spark-1.3 · medium; code, ảnh, video dùng muse-wonder-1.0 (code: high).</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const KIND_LABEL_LONG: Record<AutoKind, string> = {
+  text: 'Tin nhắn ngắn',
+  code: 'Code / việc phức tạp',
+  image: 'Ảnh',
+  video: 'Video',
+  voice: 'Giọng nói',
+};
 
 async function saveAndReconnect(patch: Partial<DesktopPrefs>): Promise<void> {
   await updatePrefs(patch);
