@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { CliInfo } from '../shared/ipc';
-import { isMounted, toContainer } from '../shared/path-map';
+import { isCmdSafe, isMounted, toContainer } from '../shared/path-map';
 import { UUID_RE } from '../shared/uuid';
 import { containerName, dockerExe, knownMounts, runDocker } from './docker';
 
@@ -44,8 +44,12 @@ export async function openTerminal(cli: CliInfo, args: string[], cwd?: string): 
     if (args[0] === 'sandbox') return { ok: false, error: 'Sandbox Windows không áp dụng cho CLI trên Docker.' };
     const docker = dockerExe();
     const roots = await knownMounts();
-    const work = cwd && isMounted(cwd, roots) ? toContainer(cwd) : null;
-    if (/["%]/.test(docker) || (work && /["%]/.test(work))) return { ok: false, error: 'Đường dẫn chứa ký tự không hỗ trợ.' };
+    const work = cwd && isDir(cwd) && isMounted(cwd, roots) ? toContainer(cwd) : null;
+    // `docker` and `work` end up outside quotes on the outer cmd.exe line.
+    if (!isCmdSafe(docker)) return { ok: false, error: 'Đường dẫn Docker chứa ký tự không hỗ trợ.' };
+    if (work && !isCmdSafe(work)) {
+      return { ok: false, error: 'Thư mục dự án chứa ký tự không hỗ trợ khi mở terminal Docker (" % ! & | < > ^ ( )).' };
+    }
     inner = `""${docker}" exec -it${work ? ` -w "${work}"` : ''} ${containerName()} muse${args.length ? ' ' + args.join(' ') : ''}"`;
     dir = homedir();
     title = 'Muse Code (Docker)';

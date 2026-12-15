@@ -41,6 +41,14 @@ export function isMounted(winPath: string, roots: string[]): boolean {
   });
 }
 
+/**
+ * True when `s` can sit on a cmd.exe line outside quotes: no quote, `%`,
+ * `!`, shell operators (`& | < > ^ ( )`) or control characters.
+ */
+export function isCmdSafe(s: string): boolean {
+  return !/["%!&|<>^()\u0000-\u001f\u007f]/.test(s);
+}
+
 /** Drive-letter roots without duplicates and without roots nested in another root (their files are already reachable). */
 export function topLevelRoots(roots: string[]): string[] {
   const seen = new Map<string, string>();

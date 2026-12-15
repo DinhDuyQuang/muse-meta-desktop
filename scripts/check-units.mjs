@@ -325,6 +325,10 @@ ok(lone.length === 1 && lone[0].role === 'explorer', 'standalone subagents skip 
   const y = pm.composeOverrideYaml([A, `${A}\\nested`, "E:\\it's", '\\\\srv\\x'], 'muse-cli');
   ok(y.includes(`source: '${A}'`) && y.includes(`target: '/host/e/CaNhan/Projects/A'`) && !y.includes('nested') && y.includes(`source: 'E:\\it''s'`) && !y.includes('srv'), `composeOverrideYaml (got ${y})`);
   ok(y.includes("container_name: 'muse-cli'"), 'composeOverrideYaml: container name');
+  ok(pm.isCmdSafe(pm.toContainer(S)) && pm.isCmdSafe("/host/e/it's [x] {y} a+b,c=d @#~"), 'isCmdSafe: spaces, Vietnamese and harmless punctuation allowed');
+  for (const bad of ['E:\\Projects\\R&D', 'E:\\a|b', 'E:\\a<b', 'E:\\a>b', 'E:\\a^b', 'E:\\a(b)', 'E:\\a!b', 'E:\\a"b', 'E:\\a%PATH%', 'E:\\a\nb']) {
+    ok(!pm.isCmdSafe(pm.toContainer(bad) ?? bad), `isCmdSafe rejects ${JSON.stringify(bad)}`);
+  }
 }
 
 if (failures) {

@@ -29,9 +29,9 @@ Gỡ cài đặt: Start Menu ▸ "Gỡ cài đặt Muse Desktop", hoặc Setting
 - Chế độ model "Tự động": chọn model và mức suy luận theo loại yêu cầu (tin nhắn, code, ảnh, video, giọng nói).
 - Tuỳ chọn giao diện: sáng/tối/theo hệ thống, 7 họ theme Muse (hồng, xanh dương, xanh lá), màu nhấn, mật độ, bo góc, độ rộng khung chat, cỡ chữ, giảm chuyển động.
 - CLI trên Docker: `docker compose up -d` trong `docker/`, chọn "CLI trên Docker" trong Cài đặt ▸ CLI/Runtime; dự án đã ghim được mount và đường dẫn được chuyển tự động ([docs/docker.md](docs/docker.md)).
+- Nhật ký mọi lệnh gửi tới CLI, phân loại chỉ đọc / ghi session / ghi cấu hình / dùng model.
 
 Tài liệu: [docs/](docs/README.md).
-- Nhật ký mọi lệnh gửi tới CLI, phân loại chỉ đọc / ghi session / ghi cấu hình / dùng model.
 
 ## Phát triển
 
