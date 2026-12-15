@@ -7,7 +7,7 @@ import { withProvider } from '../../shared/cli-settings';
 import { AUTO_KINDS, defaultAutoModel, type AutoKind, type AutoRule } from '../../shared/auto-model';
 import { act, muse, read } from '../api';
 import { EFFORTS } from '../commands';
-import { dateTime } from '../format';
+import { dateTime, fold } from '../format';
 import { errorText, refreshCliFiles, setAutoApprove, setState, toast, updatePrefs, useStore } from '../store';
 import { ACCENTS, familyOf, MUSE_FAMILIES, resolveTheme, THEME_PAIRS, THEMES, TUI_THEME_IDS, type Palette } from '../themes';
 import { AccountSection } from './AccountSection';
@@ -100,11 +100,6 @@ const SETTINGS_INDEX: Array<{ tab: Tab; title: string; keywords: string[] }> = [
   { tab: 'runtime', title: 'CLI/Runtime', keywords: ['runtime', 'cli', 'phiên bản', 'version', 'cập nhật', 'update', 'đường dẫn', 'path', 'launcher', 'binary', 'khởi chạy', 'docker', 'container', 'compose', 'mount', 'máy tính', 'wsl'] },
   { tab: 'diagnostics', title: 'Chẩn đoán', keywords: ['chẩn đoán', 'diagnostics', 'nhật ký', 'log', 'activity', 'stderr', 'kết nối lại', 'restart', 'sandbox', 'quyền được cấp'] },
 ];
-
-/** Lower-case, accents removed (đ → d), for diacritic-insensitive search. */
-function fold(s: string): string {
-  return s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
-}
 
 function matchTabs(q: string): Tab[] {
   const f = fold(q.trim());

@@ -56,6 +56,19 @@ export function baseName(p?: string | null): string {
   return parts[parts.length - 1] || p;
 }
 
+/** Lower-case, accents removed (đ → d), for diacritic-insensitive search. */
+export function fold(s: string): string {
+  return s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+}
+
+/** Every whitespace-separated term of `query` occurs in `text` (both folded). */
+export function matchesAll(text: string, query: string): boolean {
+  const terms = fold(query).split(/\s+/).filter(Boolean);
+  if (!terms.length) return true;
+  const t = fold(text);
+  return terms.every((w) => t.includes(w));
+}
+
 export function samePath(a?: string | null, b?: string | null): boolean {
   if (!a || !b) return false;
   const n = (s: string) => s.replace(/[\\/]+$/, '').replace(/\//g, '\\').toLowerCase();

@@ -386,6 +386,20 @@ input[type='checkbox'] {
   outline: none;
 }
 
+/* Help dialog: the search box stays visible while the command tables scroll. */
+.help-search {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  box-shadow: 0 6px 12px -8px rgb(0 0 0 / 0.18);
+}
+
+.help-search input {
+  font-size: 1.02em;
+}
+
 /* ---------- segmented control ---------- */
 .segmented {
   display: inline-flex;

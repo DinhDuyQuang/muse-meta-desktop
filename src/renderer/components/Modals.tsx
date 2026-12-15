@@ -6,7 +6,8 @@ import { Markdown } from './Markdown';
 import { Settings } from './Settings';
 import { Profile } from './Profile';
 import { Segmented } from './ui';
-import { IconX } from './Icons';
+import { IconSearch, IconX } from './Icons';
+import { matchesAll } from '../format';
 
 export function Modal({ title, children, onClose, wide, footer, className = '' }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean; footer?: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -213,6 +214,32 @@ function Feedback() {
 
 const COVERAGE_LABEL: Record<string, string> = { ui: 'Trên Desktop', prompt: 'Gửi như prompt', terminal: 'Qua terminal', na: 'Riêng TUI' };
 
+/** Text a help search matches against for one command row. */
+function commandText(c: CommandInfo): string {
+  const name = c.name.startsWith('muse') ? c.name : '/' + c.name;
+  return [name, c.name, ...(c.aliases || []).map((a) => '/' + a), c.args || '', c.desc, c.where, COVERAGE_LABEL[c.coverage], c.usesModel ? 'dùng model' : ''].join(' ');
+}
+
+interface Shortcut {
+  /** Plain text used for search. */
+  text: string;
+  node: ReactNode;
+}
+
+const SHORTCUTS: Shortcut[] = [
+  { text: 'Enter gửi', node: <><kbd>Enter</kbd> gửi tin nhắn</> },
+  { text: 'Shift Enter xuống dòng', node: <><kbd>Shift</kbd>+<kbd>Enter</kbd> xuống dòng</> },
+  { text: 'Esc dừng lượt đang chạy', node: <><kbd>Esc</kbd> dừng lượt đang chạy</> },
+  { text: 'Ctrl T tab mới session mới', node: <><kbd>Ctrl</kbd>+<kbd>T</kbd> tab mới</> },
+  { text: 'Ctrl W đóng tab', node: <><kbd>Ctrl</kbd>+<kbd>W</kbd> đóng tab · chuột giữa trên tab cũng đóng tab</> },
+  { text: 'Ctrl Tab chuyển tab Ctrl 1 9 tới tab', node: <><kbd>Ctrl</kbd>+<kbd>Tab</kbd> chuyển tab · <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>9</kbd> tới tab</> },
+  { text: 'chuột phải trên tab thêm lựa chọn', node: <>Chuột phải trên tab để có thêm lựa chọn</> },
+  { text: 'Delete xoá session thùng rác chọn nhiều để xoá', node: <>Chọn session trong sidebar rồi bấm <kbd>Delete</kbd> để xoá (vào Thùng rác) · menu <kbd>⋯</kbd> của dự án ▸ "Chọn nhiều để xoá"</> },
+  { text: '/ gợi ý lệnh skills mũi tên Tab', node: <><kbd>/</kbd> gợi ý lệnh và skills (<kbd>↑</kbd>/<kbd>↓</kbd>, <kbd>Tab</kbd>)</> },
+  { text: '!lệnh chạy shell trong workspace', node: <><kbd>!lệnh</kbd> chạy shell trong workspace</> },
+  { text: 'Ctrl V dán ảnh kéo thả ảnh đính kèm', node: <><kbd>Ctrl</kbd>+<kbd>V</kbd> hoặc kéo thả để đính kèm ảnh vào khung chat</> },
+];
+
 function CommandTable({ rows }: { rows: CommandInfo[] }) {
   return (
     <table className="table">
@@ -246,28 +273,62 @@ function CommandTable({ rows }: { rows: CommandInfo[] }) {
 
 function Help() {
   const m = useStore((s) => s.modal);
+  const [q, setQ] = useState('');
   if (!m || m.kind !== 'help') return null;
+  const keys = SHORTCUTS.filter((k) => matchesAll(k.text, q));
+  const slash = SLASH_COMMANDS.filter((c) => matchesAll(commandText(c), q));
+  const cli = CLI_SUBCOMMANDS.filter((c) => matchesAll(commandText(c), q));
+  const total = keys.length + slash.length + cli.length;
   return (
-    <Modal title="Trợ giúp" onClose={close} wide>
-      <h3>Phím tắt</h3>
-      <ul className="plain small">
-        <li>
-          <kbd>Enter</kbd> gửi · <kbd>Shift</kbd>+<kbd>Enter</kbd> xuống dòng · <kbd>Esc</kbd> dừng lượt đang chạy
-        </li>
-        <li>
-          <kbd>Ctrl</kbd>+<kbd>T</kbd> tab mới · <kbd>Ctrl</kbd>+<kbd>W</kbd> đóng tab · <kbd>Ctrl</kbd>+<kbd>Tab</kbd> chuyển tab · <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>9</kbd> tới tab · chuột giữa đóng tab · chuột phải trên tab để có thêm lựa chọn
-        </li>
-        <li>
-          Chọn session trong sidebar rồi bấm <kbd>Delete</kbd> để xoá (vào Thùng rác) · menu <kbd>⋯</kbd> của dự án ▸ "Chọn nhiều để xoá"
-        </li>
-        <li>
-          <kbd>/</kbd> gợi ý lệnh và skills (<kbd>↑</kbd>/<kbd>↓</kbd>, <kbd>Tab</kbd>) · <kbd>!lệnh</kbd> chạy shell trong workspace
-        </li>
-      </ul>
-      <h3>Lệnh trong TUI và vị trí trên Desktop</h3>
-      <CommandTable rows={SLASH_COMMANDS} />
-      <h3>Lệnh CLI</h3>
-      <CommandTable rows={CLI_SUBCOMMANDS} />
+    <Modal title="Trợ giúp" onClose={close} wide className="help-modal">
+      <div className="search help-search" role="search">
+        <IconSearch />
+        <input
+          autoFocus
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && q) {
+              e.stopPropagation();
+              setQ('');
+            }
+          }}
+          placeholder="Tìm lệnh, phím tắt hoặc chức năng (vd. fork, đổi tên, model, xoá)"
+          aria-label="Tìm trong trợ giúp"
+        />
+        {q && (
+          <button className="icon-btn tiny" aria-label="Xoá tìm kiếm" onClick={() => setQ('')}>
+            <IconX size={12} />
+          </button>
+        )}
+      </div>
+      {q.trim() && (
+        <p className="small muted" aria-live="polite">
+          {total ? `${total} kết quả` : 'Không tìm thấy mục nào. Thử từ khác, ví dụ "tab", "skill" hoặc "terminal".'}
+        </p>
+      )}
+      {keys.length > 0 && (
+        <>
+          <h3>Phím tắt</h3>
+          <ul className="plain small help-keys">
+            {keys.map((k) => (
+              <li key={k.text}>{k.node}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {slash.length > 0 && (
+        <>
+          <h3>Lệnh trong TUI và vị trí trên Desktop</h3>
+          <CommandTable rows={slash} />
+        </>
+      )}
+      {cli.length > 0 && (
+        <>
+          <h3>Lệnh CLI</h3>
+          <CommandTable rows={cli} />
+        </>
+      )}
       <p className="small muted">Bạn luôn có thể chạy muse trực tiếp trong CMD/PowerShell. Desktop dùng chung cấu hình và session với CLI.</p>
       <button className="btn" onClick={() => setState({ modal: { kind: 'feedback' } })}>
         Gửi phản hồi…
