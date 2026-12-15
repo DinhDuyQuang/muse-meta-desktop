@@ -40,6 +40,8 @@ Lần đầu chạy bản 0.4, Desktop chuyển dữ liệu từ `%APPDATA%\Muse
 | `workspaces` | `[]` | Các thư mục dự án ghim ở sidebar |
 | `showInternalItems` | `false` | Hiện các item nội bộ (hook, reminder) trong transcript |
 | `skillInstallScope` | `"user"` | Phạm vi chọn lần trước khi cài skill: `user` hoặc `project` |
+| `explorerOpen` | `true` | Hiện File Explorer bên phải khung chat (`Ctrl+Shift+E`) |
+| `explorerWidth` | `300` | Độ rộng File Explorer, 220–560 px |
 | `autoModel.enabled` | `false` | Chế độ model "Tự động": trước mỗi lượt Desktop chọn model và mức suy luận theo loại yêu cầu ([guide.md](guide.md#chế-độ-model-tự-động)) |
 | `autoModel.rules.text` | `{ "model": "muse-spark-1.3", "effort": "medium" }` | Tin nhắn ngắn |
 | `autoModel.rules.code` | `{ "model": "muse-wonder-1.0", "effort": "high" }` | Code / việc phức tạp |

@@ -107,6 +107,10 @@ export interface DesktopPrefs {
   browserMcpPrompted: boolean;
   /** Last install target chosen in the Skills screen. */
   skillInstallScope: 'user' | 'project';
+  /** File Explorer sidebar on the right of the chat (Ctrl+Shift+E). */
+  explorerOpen: boolean;
+  /** Its width in px (220–560). */
+  explorerWidth: number;
   /** "Tự động" model mode: model + effort per input kind (src/shared/auto-model.ts). */
   autoModel: AutoModelPrefs;
 }
@@ -128,6 +132,18 @@ export interface DirListing {
   entries: DirEntry[];
   /** More than the cap (2000 entries); the rest is not shown. */
   truncated?: boolean;
+  error?: string;
+}
+
+/** File/folder search across one pinned project (File Explorer search box). */
+export interface FileSearch {
+  ok: boolean;
+  /** Best matches first, at most 200. */
+  results: DirEntry[];
+  /** Number of matches before the cap. */
+  total: number;
+  /** The project has more files than the index holds (60 000). */
+  capped?: boolean;
   error?: string;
 }
 
@@ -442,6 +458,8 @@ export interface MuseApi {
     gitBranch(path: string): Promise<string | null>;
     /** One level of a pinned project folder (path checked in main). */
     listDir(root: string, rel: string): Promise<DirListing>;
+    /** Finds files and folders whose path matches `query` (`force` rebuilds the index). */
+    searchFiles(root: string, query: string, force?: boolean): Promise<FileSearch>;
     /** Local path of a dropped File (Electron webUtils). */
     pathForFile(file: File): string;
   };

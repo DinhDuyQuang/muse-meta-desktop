@@ -2,7 +2,6 @@ import { IconTaskList } from './Icons';
 import { TasksPanel } from './SidePanel';
 
 export { WorkflowsScreen } from './Workflows';
-export { FilesScreen } from './FileExplorer';
 
 export function TasksScreen() {
   return (

@@ -62,6 +62,8 @@ const DEFAULTS: DesktopPrefs = {
   browserMcpPrompted: false,
   skillInstallScope: 'user',
   autoModel: defaultAutoModel(),
+  explorerOpen: true,
+  explorerWidth: 300,
 };
 
 /** Keys stored in state.json; everything else goes to userSettings.json. */
@@ -149,6 +151,8 @@ function sanitize(raw: Record<string, unknown>): DesktopPrefs {
   if (!['narrow', 'normal', 'wide', 'full'].includes(out.chatWidth)) out.chatWidth = 'normal';
   if (out.skillInstallScope !== 'user' && out.skillInstallScope !== 'project') out.skillInstallScope = 'user';
   if (out.fontScale < 0.8 || out.fontScale > 1.4) out.fontScale = 1;
+  if (!Number.isFinite(out.explorerWidth)) out.explorerWidth = 300;
+  out.explorerWidth = Math.round(Math.min(560, Math.max(220, out.explorerWidth)));
   if (out.recentProjects.length > 12) out.recentProjects = out.recentProjects.slice(0, 12);
   if (out.openTabs.length > 30) out.openTabs = out.openTabs.slice(-30);
   return out;

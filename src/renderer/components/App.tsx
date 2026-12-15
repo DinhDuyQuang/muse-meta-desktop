@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { useStore } from '../store';
+import { getState, openExplorer, setExplorerOpen, useStore } from '../store';
+import { ExplorerPanel } from './FileExplorer';
 import { applyPalette, resolveTheme } from '../themes';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
@@ -12,7 +13,7 @@ import { Toasts } from './Toasts';
 import { StartupScreen } from './StartupScreen';
 import { SandboxNotice } from './SandboxNotice';
 import { Dashboard } from './Dashboard';
-import { FilesScreen, TasksScreen, WorkflowsScreen } from './Screens';
+import { TasksScreen, WorkflowsScreen } from './Screens';
 
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 const subscribeDark = (cb: () => void) => {
@@ -22,6 +23,7 @@ const subscribeDark = (cb: () => void) => {
 
 function Chat() {
   const panel = useStore((s) => s.panel);
+  const explorer = useStore((s) => s.prefs?.explorerOpen ?? true);
   return (
     <>
       <Header />
@@ -32,9 +34,25 @@ function Chat() {
           <Composer />
         </div>
         {panel && <SidePanel />}
+        {explorer && <ExplorerPanel />}
       </div>
     </>
   );
+}
+
+/** Ctrl+Shift+E shows/hides the File Explorer sidebar (like VS Code). */
+function useExplorerShortcut() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'KeyE')) return;
+      e.preventDefault();
+      const s = getState();
+      if (s.screen !== 'chat') openExplorer();
+      else setExplorerOpen(!(s.prefs?.explorerOpen ?? true));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 }
 
 export function App() {
@@ -50,6 +68,7 @@ export function App() {
   const reduceMotion = useStore((s) => s.prefs?.reduceMotion ?? false);
   const tuiTheme = useStore((s) => s.cliFiles?.tuiTheme ?? null);
   const systemDark = useSyncExternalStore(subscribeDark, () => darkQuery.matches);
+  useExplorerShortcut();
 
   useEffect(() => {
     applyPalette(resolveTheme({ theme, colorMode, accent, systemDark, tuiTheme }).palette, { fontScale, density, radius, chatWidth, reduceMotion });
@@ -65,7 +84,6 @@ export function App() {
             {screen === 'dashboard' && <Dashboard />}
             {screen === 'workflows' && <WorkflowsScreen />}
             {screen === 'tasks' && <TasksScreen />}
-            {screen === 'files' && <FilesScreen />}
             {screen === 'chat' && <Chat />}
           </>
         ) : (

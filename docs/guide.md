@@ -27,12 +27,14 @@ Các lệnh chỉ là "đã nhận"; trạng thái mới hiện khi Muse CLI c�
 
 ## File Explorer và tag file vào chat
 
-Sidebar ▸ **File Explorer**:
+File Explorer là một sidebar bên phải khung chat. Nó luôn hiện file của dự án thuộc tab đang mở: chọn một dự án rồi bấm **Session mới**, File Explorer hiện ngay thư mục của dự án đó. Đổi tab sang dự án khác thì File Explorer đổi theo, và giữ nguyên các thư mục đang mở của từng dự án.
 
-1. Chọn dự án (các dự án đã ghim ở sidebar).
-2. Mở thư mục bằng cách bấm vào tên hoặc phím mũi tên phải. Cây đọc từng cấp khi mở.
-3. Đánh dấu nhiều file và thư mục: ô chọn, Ctrl + bấm, Shift + bấm (chọn một dải), hoặc phím cách.
-4. Bấm **Tag vào chat (N)**. Desktop mở khung chat của dự án đó (tab đang mở nếu cùng dự án, nếu không thì một session mới) và thêm các mục thành chip trong khung soạn.
+- **Bật/tắt:** nút thư mục ở góc phải header, mục **File Explorer** ở sidebar trái, hoặc `Ctrl+Shift+E`. Kéo cạnh trái để đổi độ rộng (220–560 px). Trạng thái bật/tắt và độ rộng được lưu (`explorerOpen`, `explorerWidth` trong `userSettings.json`).
+- **Tìm file/đường dẫn:** ô tìm ở đầu File Explorer tìm trong toàn bộ dự án, không chỉ các thư mục đang mở. Gõ một phần tên hoặc đường dẫn (`main/index`, `src\renderer`, `index ts`); mỗi từ phải có trong đường dẫn, tên file khớp được xếp trước. Nếu không có kết quả, Desktop thử khớp các ký tự theo thứ tự (`flexp` tìm được `FileExplorer.tsx`). Kết quả là thư mục thì bấm vào để mở nó trong cây. `↓` đi xuống danh sách, `Esc` xoá ô tìm.
+- **Tag nhanh:** di chuột lên một dòng và bấm **@**, hoặc nhấp đúp vào file, hoặc chọn dòng bằng phím rồi bấm `Enter` (trong ô tìm, `Enter` tag kết quả đầu tiên). Mục được thêm thành chip trong khung soạn của tab hiện tại.
+- **Tag nhiều mục:** đánh dấu bằng ô chọn, Ctrl + bấm, Shift + bấm (chọn một dải) hoặc phím cách, rồi bấm **Tag (N)** ở cuối File Explorer.
+- Mở thư mục bằng cách bấm vào tên hoặc phím mũi tên phải; cây đọc từng cấp khi mở.
+- Session thuộc thư mục chưa ghim: File Explorer đề nghị **Ghim thư mục này** trước khi đọc file.
 
 Khi gửi, mỗi chip thành một mention `@đường/dẫn` ở đầu tin nhắn (thư mục có `/` ở cuối, ví dụ `@src/ @README.md`), đúng cú pháp của TUI. Bấm × trên chip để bỏ. File Explorer luôn ẩn `.git` và `node_modules`; trong một git repo, các mục mà `.gitignore` bỏ qua cũng bị ẩn. Desktop chỉ đọc thư mục bên trong dự án đã ghim (đường dẫn được kiểm tra trong tiến trình chính, kể cả symlink/junction).
 

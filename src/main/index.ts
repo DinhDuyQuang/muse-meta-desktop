@@ -15,7 +15,7 @@ import type { MethodClass } from '../shared/method-policy';
 import { BROWSER_MCP, withProvider, type SettingsEdit } from '../shared/cli-settings';
 import { resolveTheme } from '../shared/themes';
 import type { McpSaveRequest, PluginOp, SkillAction, SkillInstallRequest, SkillRow } from '../shared/ipc';
-import { listDir } from './files';
+import { listDir, searchFiles } from './files';
 import { transcribe } from './voice';
 import { registerVideo, resolveMedia, saveMediaAs, SCHEME, serveMedia, uploadVideo } from './media';
 
@@ -396,6 +396,7 @@ function registerIpc(): void {
   });
   ipcMain.handle('fs:gitBranch', (_e, p: string) => gitBranch(String(p || '')));
   ipcMain.handle('fs:listDir', (_e, root: unknown, rel: unknown) => listDir(String(root ?? ''), String(rel ?? ''), getPrefs().workspaces));
+  ipcMain.handle('fs:searchFiles', (_e, root: unknown, query: unknown, force: unknown) => searchFiles(String(root ?? ''), String(query ?? ''), getPrefs().workspaces, force === true));
 
   ipcMain.handle('dialog:pickAttachment', async () => {
     const r = await dialog.showOpenDialog(win!, {

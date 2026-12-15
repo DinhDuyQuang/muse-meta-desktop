@@ -27,7 +27,8 @@ Renderer (React, sandbox)  --IPC-->  Main (Electron, Node)  --stdio JSON-RPC--> 
 | `src/main/cli-files.ts` | Đọc `settings.json` của CLI (chỉ đọc); với `auth.json` chỉ kiểm tra tồn tại |
 | `src/main/cli-run.ts` | Chạy lệnh một lần của CLI (`muse skills|mcp|plugins …`): gọi thẳng binary, không qua shell |
 | `src/main/cli-admin.ts` | Skills (gồm cài từ GitHub), MCP (đọc file, ghi qua `muse mcp add-json/remove`), plugins, hooks; không cần session |
-| `src/main/files.ts` | File Explorer: `listDir(root, rel, pinned)` (root phải là dự án ghim, `rel` tương đối không `..`, realpath phải nằm trong dự án, ẩn `.git`/`node_modules`, lọc `.gitignore` bằng `git check-ignore --stdin` khi là git repo, tối đa 2000 mục); không import `electron`, có kiểm tra đơn vị |
+| `src/main/files.ts` | File Explorer: `listDir(root, rel, pinned)` (root phải là dự án ghim, `rel` tương đối không `..`, realpath phải nằm trong dự án, ẩn `.git`/`node_modules`, lọc `.gitignore` bằng `git check-ignore --stdin` khi là git repo, tối đa 2000 mục) và `searchFiles(root, query, pinned)` (chỉ mục file của dự án từ `git ls-files -co --exclude-standard` hoặc duyệt thư mục, tối đa 60 000 file, lưu 20 giây; `rankPaths` xếp hạng, tối đa 200 kết quả); không import `electron`, có kiểm tra đơn vị |
+| `src/renderer/components/FileExplorer.tsx` | Sidebar File Explorer bên phải khung chat (`ExplorerPanel`): cây theo dự án của tab, ô tìm, tag nhanh @, chọn nhiều, đổi độ rộng |
 | `src/main/voice.ts` | `muse voice transcribe <file>`: nhận WAV (kiểm tra header `RIFF…WAVE`, ≤ 25 MB), ghi file tạm do main đặt tên, luôn xoá sau khi chạy |
 | `src/main/media.ts` | Video đính kèm (mp4/mov ≤ 50 MB, đăng ký theo token, `media/upload` từng phần 1 MiB khi bấm Gửi); scheme `muse-media:` phục vụ ảnh/video của session (có Range); `media:resolve`, `media:saveAs` |
 | `src/main/docker.ts` | Runtime Docker: tìm `docker.exe`, `dockerStatus()` (`docker version`, `docker inspect`: `docker-missing / engine-down / container-missing / container-stopped / running`), mount hiện có (đích `/host/…` của `docker inspect`), chép thư mục `docker/` đi kèm, ghi `docker-compose.override.yml`, `docker compose up -d`, `copyIntoContainer` (`docker cp` vào `/tmp`, dọn bằng `-u root rm -rf`) |
@@ -49,7 +50,7 @@ Renderer (React, sandbox)  --IPC-->  Main (Electron, Node)  --stdio JSON-RPC--> 
 | `src/renderer/tasks.ts` | Tác vụ nền của mọi session: `task/list` của view live + `toolCall` chạy nền; poll 5 giây khi cửa sổ hiện, chỉ đọc; giữ `State.taskRows` |
 | `src/renderer/workflows.ts` | `collectWorkflows(views, sessions)`: mọi item `workflow` (tiến độ bước, subagent theo `workflowRunId`), memo theo identity; thuần, có kiểm tra đơn vị |
 | `src/renderer/styles/` | CSS theo token: `tokens.css` (màu, bóng, bo góc, mật độ, độ rộng chat, thời lượng chuyển động), rồi base, controls, layout, sidebar, tabs, dashboard, chat, panels, modal, settings, extensions, startup, toasts |
-| `src/renderer/components/Dashboard.tsx`, `Screens.tsx` | Dashboard; màn hình Tác vụ nền (Screens.tsx cũng xuất Workflows và File Explorer) |
+| `src/renderer/components/Dashboard.tsx`, `Screens.tsx` | Dashboard; màn hình Tác vụ nền (Screens.tsx cũng xuất Workflows) |
 | `src/renderer/components/Profile.tsx`, `AccountSection.tsx` | Hộp thoại Hồ sơ; phần đăng nhập dùng chung với Cài đặt ▸ Tài khoản |
 | `src/renderer/components/ui.tsx`, `Logo.tsx` | Control dùng chung (`Segmented`, `Switch`, `StatusChip`, `Card`, `Kpi`, `Field`); logo B |
 | `src/renderer/commands.ts` | Danh sách lệnh slash của TUI |

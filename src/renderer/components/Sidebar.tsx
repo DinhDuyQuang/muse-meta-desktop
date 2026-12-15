@@ -10,11 +10,13 @@ import {
   loadWorkspace,
   newDraft,
   OTHER_WS,
+  openExplorer,
   openInTerminal,
   openSession,
   pickProject,
   refreshSessions,
   removeWorkspace,
+  setExplorerOpen,
   setSelection,
   setState,
   showScreen,
@@ -195,6 +197,23 @@ function NavItem({ screen, label, icon, count }: { screen: Screen; label: string
   );
 }
 
+/** File Explorer lives on the right of the chat; this toggles it. */
+function ExplorerNavItem() {
+  const on = useStore((s) => s.screen === 'chat' && (s.prefs?.explorerOpen ?? true));
+  return (
+    <button
+      className={`nav-item ${on ? 'on' : ''}`}
+      aria-pressed={on}
+      title="File Explorer bên phải khung chat (Ctrl+Shift+E)"
+      onClick={() => (on ? setExplorerOpen(false) : openExplorer())}
+    >
+      <IconFiles size={18} />
+      <span className="nav-label">File Explorer</span>
+      <kbd className="kbd-hint">Ctrl⇧E</kbd>
+    </button>
+  );
+}
+
 /** The account in one place: opens Hồ sơ; gear opens Settings. */
 function ProfileCard() {
   const account = useStore((s) => s.account);
@@ -264,7 +283,7 @@ export function Sidebar() {
         <NavItem screen="dashboard" label="Dashboard" icon={<IconDashboard size={18} />} />
         <NavItem screen="workflows" label="Workflows" icon={<IconWorkflow size={18} />} count={runningWorkflows} />
         <NavItem screen="tasks" label="Tác vụ nền" icon={<IconTaskList size={18} />} count={taskCount} />
-        <NavItem screen="files" label="File Explorer" icon={<IconFiles size={18} />} />
+        <ExplorerNavItem />
       </nav>
 
       <div className="sidebar-tools">

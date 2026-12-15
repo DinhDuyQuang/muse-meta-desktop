@@ -67,6 +67,7 @@ const api: MuseApi = {
     isDirectory: (p) => ipcRenderer.invoke('fs:isDirectory', p),
     gitBranch: (p) => ipcRenderer.invoke('fs:gitBranch', p),
     listDir: (root, rel) => ipcRenderer.invoke('fs:listDir', root, rel),
+    searchFiles: (root, query, force) => ipcRenderer.invoke('fs:searchFiles', root, query, force === true),
     pathForFile: (file) => webUtils.getPathForFile(file),
   },
   voice: {

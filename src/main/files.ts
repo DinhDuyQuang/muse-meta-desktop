@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve, sep } from 'node:path';
-import type { DirEntry, DirListing } from '../shared/ipc';
+import type { DirEntry, DirListing, FileSearch } from '../shared/ipc';
 
 /**
  * File Explorer listing for a pinned project folder. No `electron` import, so
@@ -65,6 +65,132 @@ async function ignored(root: string, rels: string[]): Promise<Set<string>> {
   // Exit 1 = nothing ignored; anything else but 0 = git could not answer.
   if (r.code !== 0) return new Set();
   return new Set(r.stdout.split('\0').filter(Boolean).map((p) => p.replace(/\\/g, '/').replace(/\/$/, '')));
+}
+
+// ---------------------------------------------------------------------------
+// Search (file name / path) across the whole project
+// ---------------------------------------------------------------------------
+
+export const MAX_INDEX = 60_000;
+export const MAX_RESULTS = 200;
+const INDEX_TTL = 20_000;
+const index = new Map<string, { at: number; files: string[]; capped: boolean }>();
+
+/** Every file path (relative, `/`-separated) of the project, honoring .gitignore when it is a git repo. */
+async function projectFiles(root: string, realRoot: string, force: boolean): Promise<{ files: string[]; capped: boolean }> {
+  const key = norm(root);
+  const hit = index.get(key);
+  if (hit && !force && Date.now() - hit.at < INDEX_TTL) return hit;
+  let files: string[] = [];
+  let capped = false;
+  if (await isRepo(root)) {
+    // Tracked + untracked-but-not-ignored, the same set `git status` considers.
+    const r = await run(['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard']);
+    if (r.code === 0) files = [...new Set(r.stdout.split('\0').filter(Boolean))].filter((p) => !p.split('/').some((s) => ALWAYS_SKIP.has(s)));
+  }
+  if (!files.length) {
+    // Not a repo (or git missing): bounded walk, links that leave the project skipped.
+    const walk = (dir: string, rel: string, depth: number) => {
+      if (files.length >= MAX_INDEX || depth > 24) return;
+      let ents;
+      try {
+        ents = readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const d of ents) {
+        if (files.length >= MAX_INDEX) {
+          capped = true;
+          return;
+        }
+        if (ALWAYS_SKIP.has(d.name)) continue;
+        const full = join(dir, d.name);
+        const r2 = rel ? `${rel}/${d.name}` : d.name;
+        if (d.isSymbolicLink()) {
+          try {
+            if (!inside(realRoot, realpathSync(full))) continue;
+          } catch {
+            continue;
+          }
+        }
+        if (d.isDirectory()) walk(full, r2, depth + 1);
+        else files.push(r2);
+      }
+    };
+    walk(realRoot, '', 0);
+  }
+  if (files.length > MAX_INDEX) {
+    files = files.slice(0, MAX_INDEX);
+    capped = true;
+  }
+  const out = { at: Date.now(), files, capped };
+  index.set(key, out);
+  return out;
+}
+
+/**
+ * Ranks project paths against a query. Each whitespace-separated term must
+ * occur in the path (case-insensitive, `\` treated as `/`); a single term
+ * with no substring hit falls back to an in-order character match. Folders
+ * (derived from the file paths) are included, so `src/main` finds the folder.
+ */
+export function rankPaths(files: string[], query: string, limit = MAX_RESULTS): { results: DirEntry[]; total: number } {
+  const terms = query.toLowerCase().replace(/\\/g, '/').split(/\s+/).filter(Boolean);
+  if (!terms.length) return { results: [], total: 0 };
+  const dirs = new Set<string>();
+  for (const f of files) {
+    let i = f.lastIndexOf('/');
+    while (i > 0) {
+      const d = f.slice(0, i);
+      if (dirs.has(d)) break;
+      dirs.add(d);
+      i = d.lastIndexOf('/');
+    }
+  }
+  const all: Array<{ rel: string; dir: boolean }> = [...[...dirs].map((rel) => ({ rel, dir: true })), ...files.map((rel) => ({ rel, dir: false }))];
+  const score = (rel: string): number => {
+    const p = rel.toLowerCase();
+    const base = p.slice(p.lastIndexOf('/') + 1);
+    let s = 0;
+    for (const t of terms) {
+      const at = p.indexOf(t.replace(/\/+$/, ''));
+      if (at < 0) return -1;
+      if (base === t) s += 100;
+      else if (base.startsWith(t)) s += 60;
+      else if (base.includes(t)) s += 35;
+      else s += 10;
+    }
+    return s - p.length / 200;
+  };
+  let hits = all.map((e) => ({ ...e, s: score(e.rel) })).filter((e) => e.s >= 0);
+  if (!hits.length && terms.length === 1) {
+    const t = terms[0];
+    const fuzzy = (p: string) => {
+      let j = 0;
+      for (let i = 0; i < p.length && j < t.length; i++) if (p[i] === t[j]) j++;
+      return j === t.length;
+    };
+    hits = all.filter((e) => fuzzy(e.rel.toLowerCase())).map((e) => ({ ...e, s: 1 - e.rel.length / 200 }));
+  }
+  hits.sort((a, b) => b.s - a.s || a.rel.length - b.rel.length || a.rel.localeCompare(b.rel));
+  const results = hits.slice(0, limit).map((e) => ({ name: e.rel.slice(e.rel.lastIndexOf('/') + 1), rel: e.rel, dir: e.dir }));
+  return { results, total: hits.length };
+}
+
+export async function searchFiles(root: string, query: string, pinned: string[], force = false): Promise<FileSearch> {
+  const bad = (error: string): FileSearch => ({ ok: false, results: [], total: 0, error });
+  if (typeof root !== 'string' || !root || typeof query !== 'string') return bad('Tham số không hợp lệ.');
+  if (!isAbsolute(root) || !pinned.some((p) => typeof p === 'string' && p && norm(p) === norm(root))) return bad('Thư mục này không phải dự án đã ghim.');
+  let realRoot: string;
+  try {
+    realRoot = realpathSync(root);
+  } catch {
+    return bad('Không tìm thấy thư mục.');
+  }
+  const q = query.slice(0, 200);
+  const { files, capped } = await projectFiles(root, realRoot, force);
+  const { results, total } = rankPaths(files, q);
+  return { ok: true, results, total, ...(capped ? { capped } : {}) };
 }
 
 export async function listDir(root: string, rel: string, pinned: string[]): Promise<DirListing> {

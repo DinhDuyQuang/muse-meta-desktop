@@ -79,7 +79,7 @@ export interface Toast {
 
 export type Panel = null | 'usage' | 'status' | 'tasks';
 /** What the main area shows. The app always opens on the Dashboard. */
-export type Screen = 'dashboard' | 'chat' | 'workflows' | 'tasks' | 'files';
+export type Screen = 'dashboard' | 'chat' | 'workflows' | 'tasks';
 export type ModalState =
   | null
   | { kind: 'settings'; tab?: string }
@@ -1013,6 +1013,21 @@ export function tagIntoChat(workspace: string, paths: string[]): void {
   else newDraft(workspace);
   const tabKey = state.activeTab;
   if (tabKey) setState({ composerMentions: { paths, nonce: Date.now(), tabKey } });
+}
+
+/** Shows or hides the File Explorer sidebar on the right of the chat (saved in userSettings.json). */
+export function setExplorerOpen(open: boolean): void {
+  if ((state.prefs?.explorerOpen ?? true) !== open) void updatePrefs({ explorerOpen: open });
+}
+
+/**
+ * Sidebar "File Explorer": shows the chat with the explorer open, for the
+ * active tab's project (a new draft in the current/first project when no tab is open).
+ */
+export function openExplorer(): void {
+  if (!state.activeTab || !state.tabs.some((t) => t.key === state.activeTab)) newDraft();
+  else activateTab(state.activeTab);
+  setExplorerOpen(true);
 }
 
 function openTabFor(sessionId: string, workspace: string): void {

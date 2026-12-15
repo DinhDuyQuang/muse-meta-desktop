@@ -153,46 +153,97 @@
   flex-shrink: 0;
 }
 
-/* File Explorer (components/FileExplorer.tsx) */
-.fx {
+/* File Explorer sidebar on the right of the chat (components/FileExplorer.tsx) */
+.explorer {
+  position: relative;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-bottom: 8px;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--panel);
+  animation: rise var(--dur) var(--ease);
 }
 
-.fx-toolbar {
+.explorer-resize {
+  position: absolute;
+  left: -3px;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 3;
+}
+
+.explorer-resize:hover,
+.explorer-resize:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.explorer-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 8px 6px 14px;
+  color: var(--muted);
 }
 
-.fx-toolbar code {
-  max-width: 360px;
+.explorer-title {
+  font-weight: 600;
+  color: var(--fg);
+  min-width: 0;
 }
 
-.fx-hint {
+.explorer-head .fx-collapse {
+  transform: rotate(-90deg);
+}
+
+.explorer-search {
+  margin: 0 10px 6px;
+  padding: 4px 8px;
+}
+
+.explorer-meta {
+  padding: 0 14px 4px;
+}
+
+.explorer-empty {
+  padding: 4px 14px;
   margin: 0;
 }
 
-.fx-tree {
-  border: 1px solid var(--border);
-  border-radius: var(--r-ctl);
-  padding: 4px;
-  max-height: calc(100vh - 290px);
-  min-height: 160px;
+.explorer-empty .btn {
+  margin-top: 8px;
+}
+
+.explorer-list {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
-  background: var(--bg);
+  padding: 2px 6px 8px;
+}
+
+.explorer-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  min-height: 44px;
+}
+
+.explorer-foot.has-sel {
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
 }
 
 .fx-row {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding-top: 4px;
-  padding-bottom: 4px;
-  padding-right: 10px;
+  gap: 6px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  padding-right: 4px;
   border-radius: var(--r-sm);
   cursor: default;
   user-select: none;
@@ -257,6 +308,50 @@
 .fx-note {
   padding-top: 2px;
   padding-bottom: 2px;
+}
+
+.fx-dir {
+  color: var(--muted);
+  font-size: 0.86em;
+}
+
+.fx-name mark {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: inherit;
+  border-radius: 3px;
+}
+
+/* Quick "@" tag: visible on hover/focus of the row, always for touch-less keyboard use via Enter. */
+.fx-tag {
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: var(--r-sm);
+  font-weight: 700;
+  font-size: 0.85em;
+  width: 24px;
+  height: 22px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.fx-row:hover .fx-tag,
+.fx-row:focus-visible .fx-tag,
+.fx-row.sel .fx-tag {
+  opacity: 1;
+}
+
+.fx-tag:hover {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .explorer {
+    animation: none;
+  }
 }
 
 /* Settings ▸ Model: auto mode table */

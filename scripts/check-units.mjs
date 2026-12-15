@@ -41,6 +41,23 @@ const contrast = (a, b) => {
   ok(withProvider([{ keyPath: 'model', value: 'm' }], null)[0].value === 'meta', 'withProvider falls back to meta');
 }
 
+// ---- File Explorer search ranking ----------------------------------------
+{
+  const { rankPaths } = await load('src/main/files.ts');
+  const files = ['src/main/index.ts', 'src/main/files.ts', 'src/renderer/components/FileExplorer.tsx', 'docs/index.md', 'README.md'];
+  const r1 = rankPaths(files, 'index');
+  ok(r1.total === 2 && r1.results.every((e) => e.name.startsWith('index')), 'rankPaths: name hits only');
+  const r2 = rankPaths(files, 'main index');
+  ok(r2.results[0]?.rel === 'src/main/index.ts' && r2.total === 1, 'rankPaths: every term must match');
+  const r3 = rankPaths(files, 'src/main');
+  ok(r3.results.some((e) => e.dir && e.rel === 'src/main'), 'rankPaths: folders are searchable');
+  const r4 = rankPaths(files, 'src\\renderer');
+  ok(r4.results.some((e) => e.rel === 'src/renderer'), 'rankPaths: backslash works like slash');
+  const r5 = rankPaths(files, 'flexp');
+  ok(r5.results[0]?.rel === 'src/renderer/components/FileExplorer.tsx', 'rankPaths: in-order fallback');
+  ok(rankPaths(files, '   ').total === 0, 'rankPaths: empty query');
+}
+
 const themes = await load('src/shared/themes.ts');
 const PAIRS = [
   ['fg', 'bg'],

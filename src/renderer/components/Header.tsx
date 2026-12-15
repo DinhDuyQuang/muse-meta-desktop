@@ -1,6 +1,6 @@
 import { baseName, compact, dateTime, sessionTitle, untilTime, usageLevel, usageLimits } from '../format';
-import { ensureLive, openInTerminal, setState, useStore, type Panel } from '../store';
-import { IconBranch, IconFolder, IconGauge, IconInfo, IconTasks, IconTerminal } from './Icons';
+import { ensureLive, openInTerminal, setExplorerOpen, setState, useStore, type Panel } from '../store';
+import { IconBranch, IconFiles, IconFolder, IconGauge, IconInfo, IconTasks, IconTerminal } from './Icons';
 import { StatusChip } from './ui';
 
 export function Header() {
@@ -11,6 +11,7 @@ export function Header() {
   const projectBranch = useStore((s) => s.projectBranch);
   const usage = useStore((s) => s.usage);
   const panel = useStore((s) => s.panel);
+  const explorerOpen = useStore((s) => s.prefs?.explorerOpen ?? true);
 
   const firstPrompt = view ? view.order.map((k) => view.items[k]).find((i) => i?.kind === 'userMessage')?.text : undefined;
   const workspace = row?.workspaceRoot || project;
@@ -88,6 +89,15 @@ export function Header() {
         </button>
         <button className="icon-btn" title="Mở session này trong terminal (muse resume)" aria-label="Mở trong terminal" onClick={() => void openInTerminal(activeId)}>
           <IconTerminal />
+        </button>
+        <button
+          className={`icon-btn ${explorerOpen ? 'on' : ''}`}
+          title={`${explorerOpen ? 'Ẩn' : 'Hiện'} File Explorer (Ctrl+Shift+E)`}
+          aria-label="File Explorer"
+          aria-pressed={explorerOpen}
+          onClick={() => setExplorerOpen(!explorerOpen)}
+        >
+          <IconFiles />
         </button>
         {activeId && view?.mode === 'read' && (
           <button className="btn small" onClick={() => void ensureLive(activeId)} title="Nạp session trên host của Desktop (giống muse resume)">
