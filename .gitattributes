@@ -1,0 +1,2 @@
+# Linux build files: keep LF on Windows checkouts (core.autocrlf).
+docker/** text eol=lf
