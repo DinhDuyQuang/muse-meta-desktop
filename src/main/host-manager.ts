@@ -7,6 +7,8 @@ import { BLOCKED_METHODS, classify } from '../shared/method-policy';
 import { locateCli, readReleaseInfo } from './cli-locator';
 import { MspClient, RpcError, type SpawnSpec } from './msp-client';
 import { getPrefs } from './prefs';
+import { mapInboundValue, mapOutboundParams } from '../shared/path-map';
+import { CONTAINER_HOME, containerName, dockerCli, dockerExe, dockerStatus } from './docker';
 
 /**
  * Owns the single `muse serve` host the desktop app talks to.
@@ -52,6 +54,11 @@ function hostArgs(): string[] {
 }
 
 export function buildSpawnSpec(info: CliInfo, args: string[], cwd: string): SpawnSpec | null {
+  if (info.source === 'docker') {
+    // docker exec -i keeps stdin open for MSP's JSON-RPC over stdio; no shell, fixed argv.
+    if (!info.container) return null;
+    return { command: dockerExe(), args: ['exec', '-i', '-w', CONTAINER_HOME, info.container, 'muse', ...args], cwd, env: hostEnv(info, false) };
+  }
   const wantLauncher = getPrefs().launchMode === 'launcher';
   const useLauncher = (wantLauncher && !!info.launcherPath) || (!info.binaryPath && !!info.launcherPath);
   if (useLauncher && info.launcherPath) {
@@ -96,13 +103,31 @@ export class HostManager extends EventEmitter {
     return this.starting;
   }
 
+  /**
+   * Docker runtime: Windows folders mounted into the container. While set,
+   * every MSP call and event is path-mapped (E:\x <-> /host/e/x).
+   */
+  private mounts: string[] | null = null;
+
   private async doStart(): Promise<HostState> {
     this.bootLog = [];
+    this.mounts = null;
     this.setState({ status: 'starting', log: [] });
-    const cli = await locateCli(getPrefs().cliPathOverride);
-    if (!cli.found) {
-      this.setState({ status: 'cli-missing', cli });
-      return this.state;
+    let cli: CliInfo;
+    if (getPrefs().runtime === 'docker') {
+      const st = await dockerStatus();
+      cli = dockerCli();
+      if (st.state !== 'running') {
+        this.setState({ status: 'error', message: st.message, log: [], cli });
+        return this.state;
+      }
+      this.mounts = st.mounts;
+    } else {
+      cli = await locateCli(getPrefs().cliPathOverride);
+      if (!cli.found) {
+        this.setState({ status: 'cli-missing', cli });
+        return this.state;
+      }
     }
     const spec = buildSpawnSpec(cli, hostArgs(), homedir());
     if (!spec) {
@@ -117,12 +142,12 @@ export class HostManager extends EventEmitter {
         this.setState({ status: 'starting', log: [...this.bootLog].slice(-30) });
       }
     });
-    client.on('notification', (method: string, params: unknown) => this.emit('notification', method, params));
+    client.on('notification', (method: string, params: unknown) => this.emit('notification', method, this.inbound(params)));
     client.on('serverRequest', (method: string, params: unknown, id: unknown) => {
       // MSP: the response is a presentation receipt only. Decisions travel as
       // approval/decide or userInput/answer once the user acts.
       client.respond(id, {});
-      this.emit('serverRequest', method, params);
+      this.emit('serverRequest', method, this.inbound(params));
     });
     client.on('exit', (code: number | null) => {
       if (this.client !== client) return;
@@ -145,6 +170,7 @@ export class HostManager extends EventEmitter {
         10 * 60_000,
       );
       client.notify('initialized');
+      if (cli.source === 'docker') cli = { ...cli, version: init.serverInfo.version };
       this.setState({ status: 'ready', init, cli, startedAt: Date.now() });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
@@ -180,6 +206,11 @@ export class HostManager extends EventEmitter {
     if (s && typeof s.sessionId === 'string' && typeof s.workspaceRoot === 'string' && s.workspaceRoot) this.roots.set(s.sessionId, s.workspaceRoot);
   }
 
+  /** Docker runtime: container paths of mounted projects back to Windows paths. */
+  private inbound<T>(value: T): T {
+    return this.mounts ? mapInboundValue(value, this.mounts) : value;
+  }
+
   /** Also used for app actions outside MSP (e.g. CLI update) so the journal stays complete. */
   record(entry: ActivityEntry): void {
     this.activityLog.push(entry);
@@ -207,8 +238,17 @@ export class HostManager extends EventEmitter {
     if (!client || this.state.status !== 'ready') {
       return { ok: false, error: { code: -2, message: 'Muse CLI host chưa sẵn sàng.', data: { kind: 'hostNotReady' } } };
     }
+    if (this.mounts) {
+      const m = mapOutboundParams(method, params, this.mounts);
+      if ('unmounted' in m) {
+        const message = `Dự án ${m.unmounted} chưa được mount vào container ${containerName()}, nên Muse CLI trên Docker không đọc được file của nó. Mở Cài đặt ▸ CLI/Runtime và bấm "Cập nhật mount theo dự án đã ghim".`;
+        this.record({ at: t0, method, cls, ok: false, ms: 0, error: message });
+        return { ok: false, error: { code: -1, message, data: { kind: 'desktopPolicy', reason: 'notMounted' } } };
+      }
+      params = m.params;
+    }
     try {
-      const result = await client.request(method, params, opts.timeoutMs ?? 120_000);
+      const result = this.inbound(await client.request(method, params, opts.timeoutMs ?? 120_000));
       this.record({ at: t0, method, cls, ok: true, ms: Date.now() - t0 });
       this.noteSession(result);
       return { ok: true, result };

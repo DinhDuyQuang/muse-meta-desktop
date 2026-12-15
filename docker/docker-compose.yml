@@ -1,0 +1,28 @@
+# Muse Code CLI for Muse Desktop's "CLI trên Docker" runtime (docs/docker.md).
+#
+#   docker compose up -d                   # first run builds the image
+#   docker exec -it muse-cli muse login    # one time (device code)
+#
+# Project folders are bind-mounted by docker-compose.override.yml, which Muse
+# Desktop generates from the pinned projects (Cài đặt ▸ CLI/Runtime ▸ "Cập nhật
+# mount theo dự án đã ghim"). Compose merges that file automatically.
+# Windows path E:\x\y is mounted at /host/e/x/y inside the container.
+name: muse-desktop
+
+services:
+  muse:
+    build: .
+    image: muse-desktop-cli:local
+    container_name: muse-cli
+    init: true
+    restart: unless-stopped
+    volumes:
+      # CLI settings and auth.json (login survives rebuilds).
+      - muse-config:/home/muse/.config/muse
+      # Sessions, logs, model catalog cache.
+      - muse-data:/home/muse/.local/share/muse
+      # ~/.local/bin is not a volume: a rebuilt image brings its own CLI.
+
+volumes:
+  muse-config:
+  muse-data:

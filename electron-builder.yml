@@ -7,6 +7,11 @@ directories:
 files:
   - dist/**/*
   - package.json
+# Docker runtime: Dockerfile + compose file, copied to ~/.config/muse-desktop/docker on first use.
+extraResources:
+  - from: docker
+    to: docker
+    filter: ['Dockerfile', 'docker-compose.yml', '.dockerignore']
 asar: true
 npmRebuild: false
 win:

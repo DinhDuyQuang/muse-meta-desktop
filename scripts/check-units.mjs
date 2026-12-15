@@ -279,6 +279,54 @@ ok(lone.length === 1 && lone[0].role === 'explorer', 'standalone subagents skip 
   ok(sh.sanitizeAutoModel('nope').enabled === false && Object.keys(sh.sanitizeAutoModel(null).rules).length === 5, 'sanitize: non-object -> defaults');
 }
 
+// ---- Docker path mapping (src/shared/path-map.ts) -------------------------------
+{
+  const pm = await load('src/shared/path-map.ts');
+  const eq = (got, want, msg) => ok(JSON.stringify(got) === JSON.stringify(want), `${msg} (got ${JSON.stringify(got)})`);
+  const A = 'E:\\CaNhan\\Projects\\A';
+  const S = 'D:\\My Projects\\Dự án 1';
+  const roots = [A, S];
+  eq(pm.toContainer(A), '/host/e/CaNhan/Projects/A', 'toContainer');
+  eq(pm.toHost('/host/e/CaNhan/Projects/A'), A, 'toHost');
+  eq(pm.toHost(pm.toContainer(S)), S, 'round trip with spaces and Vietnamese');
+  eq(pm.toContainer('E:\\'), '/host/e', 'drive root');
+  eq(pm.toContainer('E:/x/y/'), '/host/e/x/y', 'forward slashes, trailing slash');
+  eq(pm.toContainer('\\\\server\\share\\x'), null, 'UNC path not mapped');
+  eq(pm.toContainer('relative\\x'), null, 'relative path not mapped');
+  eq(pm.toHost('/home/muse/.config'), null, 'non-/host path not mapped back');
+  ok(pm.isMounted('e:\\canhan\\projects\\a\\src', roots), 'isMounted: case-insensitive child');
+  ok(!pm.isMounted('E:\\CaNhan\\Projects\\AB', roots), 'isMounted: sibling with the same prefix is not mounted');
+  eq(pm.topLevelRoots(['E:\\a', 'E:\\a\\b', 'e:\\A\\', 'C:\\c', '\\\\srv\\x']), ['E:\\a', 'C:\\c'], 'topLevelRoots dedupes and drops nested/UNC');
+  eq(
+    pm.mapOutboundText(`đọc ${A}\\src\\main.ts và "${S}\\docs\\a b.md", bỏ qua C:\\Windows\\x.txt và ${A}B\\x`, roots),
+    `đọc /host/e/CaNhan/Projects/A/src/main.ts và "/host/d/My Projects/Dự án 1/docs/a b.md", bỏ qua C:\\Windows\\x.txt và ${A}B\\x`,
+    'mapOutboundText: mounted roots mapped, others unchanged',
+  );
+  eq(pm.mapOutboundText('e:/canhan/projects/a/x.ts', roots), '/host/e/CaNhan/Projects/A/x.ts', 'mapOutboundText: other case and slash style');
+  eq(pm.mapInboundText('Đã sửa /host/e/CaNhan/Projects/A/src/a.ts, xem /host/e/CaNhan/Projects/AB/x', roots), `Đã sửa ${A}\\src\\a.ts, xem /host/e/CaNhan/Projects/AB/x`, 'mapInboundText');
+  const inbound = { session: { sessionId: 's', workspaceRoot: '/host/e/CaNhan/Projects/A', path: '/home/muse/.local/share/muse/sessions/x' }, items: [{ text: 'ảnh ở /host/d/My Projects/Dự án 1/out/demo.png' }], n: 3, keep: { a: 'x' } };
+  const mappedIn = pm.mapInboundValue(inbound, roots);
+  eq(mappedIn.session.workspaceRoot, A, 'mapInboundValue: workspaceRoot');
+  eq(mappedIn.items[0].text, `ảnh ở ${S}\\out\\demo.png`, 'mapInboundValue: nested text');
+  eq(mappedIn.session.path, inbound.session.path, 'mapInboundValue: container-only path unchanged');
+  ok(mappedIn.keep === inbound.keep && mappedIn.n === 3, 'mapInboundValue: unchanged subtrees keep identity');
+  ok(pm.mapInboundValue(inbound, []) === inbound, 'mapInboundValue: no roots -> same object');
+  const out = pm.mapOutboundParams(
+    'turn/start',
+    { sessionId: 's', workspaceRoots: [A], input: [{ type: 'text', text: `@src/a.ts xem ${A}\\README.md` }, { type: 'image', mediaType: 'image/png', base64Data: 'E:\\notapath' }, { type: 'video', uploadId: 'u', sourcePath: 'C:\\v.mp4' }] },
+    roots,
+  );
+  eq(out.params?.workspaceRoots, ['/host/e/CaNhan/Projects/A'], 'mapOutboundParams: workspaceRoots');
+  eq(out.params?.input[0].text, '@src/a.ts xem /host/e/CaNhan/Projects/A/README.md', 'mapOutboundParams: text part (relative @mention untouched)');
+  eq(out.params?.input[1].base64Data, 'E:\\notapath', 'mapOutboundParams: base64 payload not scanned');
+  ok(out.params && !('sourcePath' in out.params.input[2]) && out.params.input[2].uploadId === 'u', 'mapOutboundParams: video sourcePath dropped');
+  eq(pm.mapOutboundParams('session/start', { commandId: 'c', workspaceRoot: 'F:\\other' }, roots), { unmounted: 'F:\\other' }, 'mapOutboundParams: unmounted workspace reported');
+  eq(pm.mapOutboundParams('session/start', { workspaceRoot: `${A}\\sub` }, roots).params, { workspaceRoot: '/host/e/CaNhan/Projects/A/sub' }, 'mapOutboundParams: workspace inside a mounted root');
+  const y = pm.composeOverrideYaml([A, `${A}\\nested`, "E:\\it's", '\\\\srv\\x'], 'muse-cli');
+  ok(y.includes(`source: '${A}'`) && y.includes(`target: '/host/e/CaNhan/Projects/A'`) && !y.includes('nested') && y.includes(`source: 'E:\\it''s'`) && !y.includes('srv'), `composeOverrideYaml (got ${y})`);
+  ok(y.includes("container_name: 'muse-cli'"), 'composeOverrideYaml: container name');
+}
+
 if (failures) {
   console.log(`\n${failures} check(s) failed`);
   process.exit(1);

@@ -78,6 +78,11 @@ const api: MuseApi = {
     resolve: (sessionId, candidates) => ipcRenderer.invoke('media:resolve', sessionId, candidates),
     saveAs: (sessionId, p) => ipcRenderer.invoke('media:saveAs', sessionId, p),
   },
+  docker: {
+    status: () => ipcRenderer.invoke('docker:status'),
+    applyMounts: () => ipcRenderer.invoke('docker:applyMounts'),
+    openComposeDir: () => ipcRenderer.invoke('docker:openComposeDir'),
+  },
   app: {
     version: () => ipcRenderer.invoke('app:version'),
   },

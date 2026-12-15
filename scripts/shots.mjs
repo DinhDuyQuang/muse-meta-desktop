@@ -112,8 +112,60 @@ const SCENARIOS = {
   },
 };
 
+// ---- Phase C ----
+SCENARIOS['settings-runtime'] = {
+  delay: 10000,
+  js: wrap(`
+    await openSettings('CLI/Runtime');
+    await sleep(500);
+    const seg = [...document.querySelectorAll('.segmented button')].map((b) => b.textContent.trim() + (b.getAttribute('aria-checked') === 'true' ? '*' : ''));
+    console.log('CHECK runtime segmented: ' + JSON.stringify(seg) + ' | tab chip: ' + (document.querySelector('.tabbar-status .status-chip')?.textContent.trim() || 'missing'));`),
+};
+// Docker runtime selected while the engine is not running: startup error, then the Docker section of Settings.
+SCENARIOS['docker-startup'] = {
+  delay: 9000,
+  seed: { runtime: 'docker' },
+  js: wrap(`
+    const msg = await until(() => document.querySelector('.startup-card .error-text'));
+    console.log('CHECK docker startup error: ' + (msg ? msg.textContent.trim() : 'missing'));`),
+};
+SCENARIOS['docker-settings'] = {
+  delay: 12000,
+  seed: { runtime: 'docker' },
+  js: wrap(`
+    (await until(() => byText('.startup-card .btn', 'Cài đặt Docker'))).click();
+    const chip = await until(() => byText('.settings-body .status-chip', 'Docker') || byText('.settings-body .status-chip', 'container'), 12000);
+    console.log('CHECK docker status chip: ' + (chip ? chip.textContent.trim() : 'missing') + ' | mount rows: ' + document.querySelectorAll('.settings-body table.table tbody tr').length);`),
+};
+
 // Light-only checks of the settings search and the light -> dark switch.
 const EXTRA = {
+  // Docker runtime end to end (needs the engine and the muse-desktop-cli image; echo provider, no model call):
+  // mounts the temp project (recreates container muse-cli), then a quick start whose prompt holds a Windows path.
+  'docker-echo': {
+    modes: ['light'],
+    delay: 60000,
+    seed: { runtime: 'docker' },
+    js: (project) =>
+      wrap(`
+      await until(() => document.querySelector('.startup-card .error-text') || document.querySelector('.quick-start textarea'), 20000);
+      const m = await window.muse.docker.applyMounts();
+      console.log('CHECK applyMounts: ' + JSON.stringify(m));
+      const ta = await until(() => document.querySelector('.quick-start textarea'), 40000);
+      console.log('CHECK host ready in Docker: ' + !!ta + ' | tab chip: ' + (document.querySelector('.tabbar-status .status-chip')?.textContent.trim() || 'missing'));
+      const st = await window.muse.docker.status();
+      console.log('CHECK docker status: ' + st.state + ' mounts=' + JSON.stringify(st.mounts));
+      const sk = await window.muse.admin.skillsList(${JSON.stringify(project)});
+      console.log('CHECK skills list via docker exec: ok=' + sk.ok + ' count=' + sk.skills.length + (sk.error ? ' error=' + sk.error : ''));
+      const proj = ${JSON.stringify(project)};
+      await quick('Đã render xong: out/demo.png, đọc ' + proj + '\\\\README.md');
+      const reply = await until(() => [...document.querySelectorAll('.msg.agent')].find((x) => x.textContent.includes('README')), 15000);
+      console.log('CHECK echo reply: ' + (reply ? reply.textContent.trim().slice(0, 300) : 'missing'));
+      const act = (await window.muse.msp.activity()).filter((a) => ['session/start', 'turn/start'].includes(a.method));
+      console.log('CHECK activity: ' + JSON.stringify(act.map((a) => [a.method, a.ok, a.error || ''])));
+      const img = await until(() => { const i = document.querySelector('.msg.agent .media-preview img'); return i && i.complete && i.naturalWidth > 0 && i; }, 8000);
+      console.log('CHECK media preview: ' + (img ? img.naturalWidth + 'x' + img.naturalHeight : 'missing'));`),
+  },
   'settings-search': {
     modes: ['light'],
     delay: 9000,

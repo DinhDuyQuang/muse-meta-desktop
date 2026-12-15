@@ -30,6 +30,9 @@ Renderer (React, sandbox)  --IPC-->  Main (Electron, Node)  --stdio JSON-RPC--> 
 | `src/main/files.ts` | File Explorer: `listDir(root, rel, pinned)` (root phải là dự án ghim, `rel` tương đối không `..`, realpath phải nằm trong dự án, ẩn `.git`/`node_modules`, lọc `.gitignore` bằng `git check-ignore --stdin` khi là git repo, tối đa 2000 mục); không import `electron`, có kiểm tra đơn vị |
 | `src/main/voice.ts` | `muse voice transcribe <file>`: nhận WAV (kiểm tra header `RIFF…WAVE`, ≤ 25 MB), ghi file tạm do main đặt tên, luôn xoá sau khi chạy |
 | `src/main/media.ts` | Video đính kèm (mp4/mov ≤ 50 MB, đăng ký theo token, `media/upload` từng phần 1 MiB khi bấm Gửi); scheme `muse-media:` phục vụ ảnh/video của session (có Range); `media:resolve`, `media:saveAs` |
+| `src/main/docker.ts` | Runtime Docker: tìm `docker.exe`, `dockerStatus()` (`docker version`, `docker inspect`: `docker-missing / engine-down / container-missing / container-stopped / running`), mount hiện có (đích `/host/…` của `docker inspect`), chép thư mục `docker/` đi kèm, ghi `docker-compose.override.yml`, `docker compose up -d`, `copyIntoContainer` (`docker cp` vào `/tmp`, dọn bằng `-u root rm -rf`) |
+| `src/shared/path-map.ts` | Chuyển đường dẫn Windows ↔ container (`E:\x` ↔ `/host/e/x`), `mapOutboundParams` (thư mục dự án phải đã mount, bỏ `sourcePath`, không quét base64), `mapInboundValue`, `composeOverrideYaml`; thuần, có kiểm tra đơn vị |
+| `docker/` | `Dockerfile` (Debian, user `muse`, `install.sh`), `docker-compose.yml` (container `muse-cli`, volume `muse-config`, `muse-data`); đóng gói qua `extraResources` |
 | `src/renderer/components/Extensions.tsx` | Màn hình Skills, MCP, Plugins, Hooks trong Cài đặt; thẻ "Tạo video bằng Blender" bật skill `bundled:blender` |
 | `src/renderer/components/Workflows.tsx`, `src/renderer/workflow-actions.ts` | Màn hình Workflows (lọc, tiến độ, bước, subagent); lệnh pause/resume/cancel/childControl từ thao tác bấm |
 | `src/renderer/components/FileExplorer.tsx` | Cây thư mục đọc từng cấp, chọn nhiều file/thư mục, "Tag vào chat" (`tagIntoChat` → chip `@path` trong khung soạn) |
@@ -52,7 +55,7 @@ Renderer (React, sandbox)  --IPC-->  Main (Electron, Node)  --stdio JSON-RPC--> 
 | `src/renderer/commands.ts` | Danh sách lệnh slash của TUI |
 | `src/renderer/components/` | Giao diện React |
 | `build/` | Script NSIS, `check-muse.ps1` (bộ cài kiểm tra CLI, chỉ đọc) |
-| `scripts/` | Build, sinh icon (`make-icon.mjs` vẽ logo B), e2e bằng provider `echo`; `check-units.mjs` (`npm run check`: độ tương phản theme/màu nhấn, `resolveTheme`, `collectWorkflows`/bộ lọc, `listDir` với junction và `.gitignore`, tách đường dẫn media, `classify`/`pick` của chế độ Tự động); `shots.mjs <thư mục> [kịch bản…]` (chụp Dashboard, chat, Cài đặt, Hồ sơ, Workflows, File Explorer + chip tag, nút micro/đọc to, chip Tự động, ảnh inline, thử `media/upload` ở chế độ sáng và tối, hồ sơ cô lập + provider echo, báo lỗi console của renderer) |
+| `scripts/` | Build, sinh icon (`make-icon.mjs` vẽ logo B), e2e bằng provider `echo`; `check-units.mjs` (`npm run check`: độ tương phản theme/màu nhấn, `resolveTheme`, `collectWorkflows`/bộ lọc, `listDir` với junction và `.gitignore`, tách đường dẫn media, `classify`/`pick` của chế độ Tự động, chuyển đường dẫn Docker và override compose); `shots.mjs <thư mục> [kịch bản…]` (chụp Dashboard, chat, Cài đặt, Hồ sơ, Workflows, File Explorer + chip tag, nút micro/đọc to, chip Tự động, ảnh inline, thử `media/upload` ở chế độ sáng và tối, hồ sơ cô lập + provider echo, báo lỗi console của renderer) |
 
 ## Quy tắc vận hành (bất biến)
 
@@ -63,7 +66,8 @@ Renderer (React, sandbox)  --IPC-->  Main (Electron, Node)  --stdio JSON-RPC--> 
 5. **Môi trường cho CLI:** xoá `ELECTRON_*`; chế độ `direct` export `MUSE_RELEASE_INFO` như launcher.
 6. **File và media chỉ trong dự án.** `fs:listDir` chỉ đọc bên trong dự án đã ghim; `muse-media:` và `media:resolve`/`media:saveAs` chỉ phục vụ file ảnh/video có realpath nằm trong `workspaceRoot` của session (lấy bằng `session/read` trong main). CSP: `img-src`/`media-src` thêm `muse-media:`.
 7. **Quyền của Chromium.** Chỉ cấp `media` dạng audio (micro) cho trang của app; mọi quyền khác bị từ chối.
-8. **Hook kiểm thử** (app không tự bật): `MUSE_DESKTOP_TEST_ECHO`, `MUSE_DESKTOP_USER_DATA`, `MUSE_DESKTOP_TEST_DATA_HOME`, `MUSE_DESKTOP_SCREENSHOT*`.
+8. **Runtime Docker** (`runtime: 'docker'`, [docker.md](docker.md)). Host là `docker exec -i -w /home/muse <container> muse serve …` (không shell, tên container theo regex trong prefs). Trước khi spawn, `dockerStatus()` phải là `running`, nếu không host ở trạng thái `error` với hướng dẫn tiếng Việt. Khi đang chạy trên Docker, `HostManager.call` chuyển đường dẫn tham số đi (`mapOutboundParams`; `session/start`/`turn/start` trong dự án chưa mount bị từ chối với `reason: notMounted`) và kết quả, notification, server request về (`mapInboundValue`). Lệnh một lần (`runMuse`) chạy `docker exec -w <cwd đã chuyển> <container> muse …`; tham số là đường dẫn Windows phải nằm trong dự án đã mount. `settings.json` của CLI đọc bằng `docker exec cat`, `auth.json` chỉ `test -f`. Bị khoá trên Docker: xoá session, cập nhật CLI, sandbox Windows.
+9. **Hook kiểm thử** (app không tự bật): `MUSE_DESKTOP_TEST_ECHO`, `MUSE_DESKTOP_USER_DATA`, `MUSE_DESKTOP_TEST_DATA_HOME`, `MUSE_DESKTOP_SCREENSHOT*`.
 
 ## Luồng nghiệp vụ chính
 
@@ -94,4 +98,6 @@ Renderer (React, sandbox)  --IPC-->  Main (Electron, Node)  --stdio JSON-RPC--> 
 - `ApprovalMode`: `allowAll | promptUnmatched | onRequest | denyUnmatched`.
 - `TurnInputPartType`: `text | image | skill | video` (video cần `media/upload`). Không có kiểu audio.
 - Item kind có `workflow` (kèm danh sách con) và `subagent`.
-- Có bản cài Linux: `https://dev.meta.ai/install.sh` (cài vào `~/.local/bin`).
+- Có bản cài Linux: `https://dev.meta.ai/install.sh` (đọc mã nguồn): cần `bash`, `curl`, `mktemp`; cài launcher vào `${MUSE_INSTALL_DIR:-~/.local/bin}/muse` (tải `https://api.meta.ai/muse-launcher.sh`, kiểm tra sha256 khi máy chủ gửi `x-content-sha256`), rồi chạy launcher với `MUSE_LAUNCHER_INSTALL=1` để tải binary `~/.local/bin/muse-bin-<phiên bản>` (`.muse-version`, `.muse-release-info.json` cùng thư mục; launcher cần thêm `date`, `uname`, `wc`, `sha256sum`). `~/.local/bin` đã có trong `PATH` thì không sửa profile shell. Manifest phát hành (`lookaside.facebook.com/…&file=manifest.json`) công khai, có bản `x86_linux` và `aarch64_linux`; launcher chỉ đăng nhập để tải khi bị từ chối (401/403/404) và có TTY, `MUSE_LOGIN=0` tắt hẳn. `MUSE_NO_AUTO_UPDATE=1` tắt tự cập nhật của launcher.
+- `muse serve` không có cờ chạy từ xa hay container; runtime Docker dùng `docker exec -i` với stdio. Đóng stdin (dừng có trật tự) cũng kết thúc `muse serve` trong container.
+- Docker Desktop backend WSL2 không có cài đặt chia sẻ ổ đĩa; bind mount đường dẫn Windows hoạt động trực tiếp (đã chạy: `docker inspect` cho thấy `Source: /run/desktop/mnt/host/c/…`, nên Desktop đọc mount theo `Destination`). Image Debian bookworm-slim + `install.sh` cho `Muse Code 1.4.28 (1.4.28-R10562.1)`, binary `~/.local/bin/muse-bin-1.4.28-R10562.1` (~470 MB); `muse skills list` và `muse serve --provider echo` chạy được khi chưa đăng nhập.

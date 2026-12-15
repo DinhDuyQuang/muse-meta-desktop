@@ -353,6 +353,7 @@ interface Editing {
 
 export function McpTab() {
   const [project, setProject, options] = useProjectPick();
+  const dockerMode = useStore((s) => s.prefs?.runtime === 'docker');
   const [entries, setEntries] = useState<McpEntry[] | null>(null);
   const [files, setFiles] = useState<{ user: string; project: string | null }>({ user: '', project: null });
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -411,6 +412,11 @@ export function McpTab() {
           Tải lại
         </button>
       </div>
+      {dockerMode && (
+        <p className="small muted" role="note">
+          Đang dùng CLI trên Docker: MCP toàn cục nằm trong container, và server stdio chạy bên trong container (Linux). Browser MCP không dùng được từ Docker vì extension Chrome chỉ lắng nghe ở 127.0.0.1 của máy này.
+        </p>
+      )}
       {!hasBrowser && entries && (
         <div className="card highlight">
           <div className="card-head">

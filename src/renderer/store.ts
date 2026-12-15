@@ -622,7 +622,7 @@ export async function bootstrap(): Promise<void> {
   const [prefs, cliFiles, host] = await Promise.all([muse.prefs.get(), muse.cli.files(), muse.host.state()]);
   setState({ prefs, cliFiles, host });
   restoreTabs(prefs);
-  muse.host.onState((h) => {
+  const onHost = (h: HostState) => {
     const wasReady = state.host.status === 'ready';
     setState({ host: h });
     if (h.status === 'ready' && !wasReady) void onHostReady();
@@ -634,7 +634,12 @@ export async function bootstrap(): Promise<void> {
         return { views };
       });
     }
-  });
+  };
+  muse.host.onState(onHost);
+  // A change between the first read and the subscription would be lost
+  // (the Docker runtime's precheck can fail within milliseconds): read once more.
+  const now = await muse.host.state();
+  if (now.status !== state.host.status) onHost(now);
   muse.msp.onNotification(handleNotification);
   muse.msp.onServerRequest(handleServerRequest);
   // userSettings.json edited by hand: take the new values as they are.
@@ -1093,6 +1098,10 @@ function forgetSession(id: string): void {
 export function confirmDeleteSessions(ids: string[]): void {
   const rows = ids.map((id) => state.sessions.find((s) => s.sessionId === id)).filter((s): s is Session => !!s);
   if (!rows.length) return;
+  if (state.prefs?.runtime === 'docker') {
+    toast('Session nằm trong volume muse-data của container Docker, nên Desktop không xoá được khi chạy CLI trên Docker. Chuyển về "CLI trên máy tính" để xoá session của máy này.', 'error');
+    return;
+  }
   const running = rows.filter((r) => r.status === 'running' || state.views[r.sessionId]?.activeTurnId);
   if (running.length) {
     toast('Không thể xoá session đang chạy. Hãy dừng lượt chat trước.', 'error');

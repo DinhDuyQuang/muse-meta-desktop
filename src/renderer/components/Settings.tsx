@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { ActivityEntry, CliInfo, DesktopPrefs } from '../../shared/ipc';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import type { ActivityEntry, CliInfo, DesktopPrefs, DockerState, DockerStatus, OpResult, Runtime } from '../../shared/ipc';
+import { isMounted, toContainer } from '../../shared/path-map';
 import type { ReasoningEffort } from '../../shared/msp/msp';
 import { CLASS_LABEL } from '../../shared/method-policy';
 import { AUTO_KINDS, defaultAutoModel, type AutoKind, type AutoRule } from '../../shared/auto-model';
@@ -15,8 +16,12 @@ import { Modal } from './Modals';
 import { Field, Segmented, StatusChip, Switch } from './ui';
 import {
   IconCheck,
+  IconContainer,
+  IconCopy,
   IconCpu,
   IconCube,
+  IconFolder,
+  IconTerminal,
   IconHook,
   IconMonitor,
   IconMoon,
@@ -66,7 +71,7 @@ const GROUPS: Array<{ label: string; tabs: TabDef[] }> = [
     tabs: [
       { id: 'cli', label: 'Cấu hình Muse CLI', desc: 'Cấu hình thật của Muse CLI, đọc và ghi qua chính CLI.', icon: <IconSliders size={16} /> },
       { id: 'account', label: 'Tài khoản', desc: 'Đăng nhập, API key và đăng xuất (do Muse CLI thực hiện).', icon: <IconUser size={16} /> },
-      { id: 'runtime', label: 'CLI/Runtime', desc: 'Vị trí và phiên bản Muse CLI, cập nhật, cách khởi chạy.', icon: <IconMonitor size={16} /> },
+      { id: 'runtime', label: 'CLI/Runtime', desc: 'CLI trên máy tính hoặc trên Docker, vị trí và phiên bản, cập nhật, cách khởi chạy.', icon: <IconMonitor size={16} /> },
     ],
   },
   {
@@ -91,7 +96,7 @@ const SETTINGS_INDEX: Array<{ tab: Tab; title: string; keywords: string[] }> = [
   { tab: 'hooks', title: 'Hooks', keywords: ['hook', 'hooks', 'sự kiện', 'event'] },
   { tab: 'cli', title: 'Cấu hình Muse CLI', keywords: ['cấu hình', 'config', 'settings.json', 'cli', 'web search', 'web fetch', 'workflow', 'artifact', 'provider'] },
   { tab: 'account', title: 'Tài khoản', keywords: ['tài khoản', 'account', 'đăng nhập', 'login', 'đăng xuất', 'logout', 'api key', 'khoá', 'meta'] },
-  { tab: 'runtime', title: 'CLI/Runtime', keywords: ['runtime', 'cli', 'phiên bản', 'version', 'cập nhật', 'update', 'đường dẫn', 'path', 'launcher', 'binary', 'khởi chạy', 'docker'] },
+  { tab: 'runtime', title: 'CLI/Runtime', keywords: ['runtime', 'cli', 'phiên bản', 'version', 'cập nhật', 'update', 'đường dẫn', 'path', 'launcher', 'binary', 'khởi chạy', 'docker', 'container', 'compose', 'mount', 'máy tính', 'wsl'] },
   { tab: 'diagnostics', title: 'Chẩn đoán', keywords: ['chẩn đoán', 'diagnostics', 'nhật ký', 'log', 'activity', 'stderr', 'kết nối lại', 'restart', 'sandbox', 'quyền được cấp'] },
 ];
 
@@ -668,6 +673,228 @@ function ApprovalTab() {
   );
 }
 
+const CONTAINER_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+
+const DOCKER_CHIP: Record<DockerState, { tone: 'ok' | 'warn' | 'error'; label: string }> = {
+  running: { tone: 'ok', label: 'Container đang chạy' },
+  'container-stopped': { tone: 'warn', label: 'Container đang dừng' },
+  'container-missing': { tone: 'warn', label: 'Chưa có container' },
+  'engine-down': { tone: 'error', label: 'Docker Desktop chưa chạy' },
+  'docker-missing': { tone: 'error', label: 'Chưa cài Docker' },
+};
+
+function confirmRuntime(next: Runtime): void {
+  setState({
+    modal: {
+      kind: 'confirm',
+      title: next === 'docker' ? 'Chuyển sang CLI trên Docker' : 'Chuyển về CLI trên máy tính',
+      body:
+        'Desktop sẽ khởi động lại kết nối tới Muse CLI; các session đang mở được đóng có trật tự, dữ liệu không mất. ' +
+        'CLI trên Docker có session, đăng nhập và cấu hình riêng (trong volume của container), tách khỏi CLI trên máy này.',
+      detail:
+        next === 'docker'
+          ? ['Cần Docker Desktop đang chạy và container đã tạo (docker compose up -d).', 'Dự án phải được mount vào container thì Muse mới đọc được file của dự án.']
+          : undefined,
+      confirmLabel: 'Chuyển',
+      onConfirm: () => saveAndReconnect({ runtime: next }),
+    },
+  });
+}
+
+/**
+ * "Cập nhật mount" outlives the Settings modal (the confirm dialog replaces
+ * it), so its progress and result live at module level.
+ */
+let applyRun: { busy: boolean; result: OpResult | null } = { busy: false, result: null };
+const applyListeners = new Set<() => void>();
+function setApplyRun(v: typeof applyRun): void {
+  applyRun = v;
+  applyListeners.forEach((f) => f());
+}
+function useApplyRun(): typeof applyRun {
+  return useSyncExternalStore(
+    (cb) => {
+      applyListeners.add(cb);
+      return () => applyListeners.delete(cb);
+    },
+    () => applyRun,
+  );
+}
+
+/** Docker runtime: status, container, compose folder, mounts of the pinned projects, login and limits. */
+function DockerSection() {
+  const prefs = useStore((s) => s.prefs);
+  const [status, setStatus] = useState<DockerStatus | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [container, setContainer] = useState(prefs?.docker.container || 'muse-cli');
+  const [dir, setDir] = useState(prefs?.docker.composeDir || '');
+  const { busy, result } = useApplyRun();
+  const load = async () => {
+    setChecking(true);
+    try {
+      setStatus(await muse.docker.status());
+    } finally {
+      setChecking(false);
+    }
+  };
+  useEffect(() => {
+    void load();
+  }, [prefs?.docker.container, prefs?.docker.composeDir, busy]);
+  if (!prefs) return null;
+  const docker = prefs.runtime === 'docker';
+  const save = (patch: Partial<DesktopPrefs['docker']>) => {
+    const next = { ...prefs.docker, ...patch };
+    void (docker ? saveAndReconnect({ docker: next }) : updatePrefs({ docker: next }));
+  };
+  const containerOk = CONTAINER_RE.test(container);
+  const dirOk = dir === '' || (/^[A-Za-z]:[\\/]/.test(dir) && !/["%<>|*?]/.test(dir));
+  const mounts = status?.mounts ?? [];
+  const chip = status ? DOCKER_CHIP[status.state] : null;
+  const loginCmd = `docker exec -it ${prefs.docker.container} muse login`;
+  const apply = () =>
+    setState({
+      modal: {
+        kind: 'confirm',
+        title: 'Cập nhật mount theo dự án đã ghim',
+        body: `Desktop ghi docker-compose.override.yml (mỗi dự án đã ghim là một bind mount) rồi chạy docker compose up -d trong thư mục compose. Container ${prefs.docker.container} được tạo lại${docker ? ' và các session đang mở trên Docker được đóng có trật tự' : ''}. Lần đầu, Docker build image và tải Muse CLI (khoảng 470 MB).`,
+        confirmLabel: 'Cập nhật mount',
+        onConfirm: async () => {
+          setState({ modal: { kind: 'settings', tab: 'runtime' } });
+          setApplyRun({ busy: true, result: null });
+          let r: OpResult = { ok: false, error: 'Không chạy được docker compose.' };
+          try {
+            r = await muse.docker.applyMounts();
+            if (r.ok) toast('Đã cập nhật mount và khởi động container.', 'ok');
+            else toast('Cập nhật mount thất bại. Xem chi tiết trong Cài đặt ▸ CLI/Runtime.', 'error');
+          } finally {
+            setApplyRun({ busy: false, result: r });
+          }
+        },
+      },
+    });
+  return (
+    <>
+      <div className="settings-group">
+        <Field label="Trạng thái Docker" hint={status && status.state !== 'running' ? status.message : status?.serverVersion ? `Docker Engine ${status.serverVersion}` : undefined}>
+          <div className="row gap-sm">
+            {chip ? (
+              <StatusChip tone={chip.tone} icon={chip.tone === 'ok' ? <IconContainer size={13} /> : undefined}>
+                {chip.label}
+              </StatusChip>
+            ) : (
+              <span className="muted small">Đang kiểm tra…</span>
+            )}
+            <button className="btn small ghost" onClick={() => void load()} disabled={checking}>
+              {checking ? 'Đang kiểm tra…' : 'Kiểm tra lại'}
+            </button>
+          </div>
+        </Field>
+        <Field label="Tên container" htmlFor="docker-container" hint={containerOk ? 'docker exec -i <tên> muse serve. Mặc định muse-cli (docker-compose.yml).' : 'Chỉ gồm chữ, số, dấu chấm, gạch dưới, gạch ngang; bắt đầu bằng chữ hoặc số.'} stacked>
+          <div className="row gap-sm">
+            <input id="docker-container" className="input grow" value={container} aria-invalid={!containerOk} onChange={(e) => setContainer(e.target.value.trim())} />
+            <button className="btn" disabled={!containerOk || container === prefs.docker.container} onClick={() => save({ container })}>
+              Lưu
+            </button>
+          </div>
+        </Field>
+        <Field label="Thư mục compose" htmlFor="docker-dir" hint={dirOk ? `Chứa docker-compose.yml. Để trống: bản sao của Desktop (${status?.composeDir || '…'}).` : 'Cần đường dẫn tuyệt đối, không chứa " % < > | * ?.'} stacked>
+          <div className="row gap-sm">
+            <input id="docker-dir" className="input grow" value={dir} placeholder={status?.composeDir || ''} aria-invalid={!dirOk} onChange={(e) => setDir(e.target.value)} />
+            <button className="btn" disabled={!dirOk || dir === prefs.docker.composeDir} onClick={() => save({ composeDir: dir.trim() })}>
+              Lưu
+            </button>
+            <button
+              className="btn"
+              onClick={() =>
+                void muse.docker.openComposeDir().then((r) => {
+                  if (!r.ok) toast(r.error || 'Không mở được thư mục.', 'error');
+                })
+              }
+            >
+              <IconFolder size={14} /> Mở thư mục
+            </button>
+          </div>
+        </Field>
+      </div>
+
+      <h3 className="settings-sub">Mount dự án vào container</h3>
+      <p className="small muted">
+        Muse CLI trong container chỉ đọc được các thư mục được bind-mount. Docker Desktop (WSL2) không cần chia sẻ từng ổ đĩa, nhưng mỗi dự án phải được mount. Desktop mount mỗi dự án đã ghim theo quy tắc <code>E:\x\y</code> → <code>/host/e/x/y</code> và tự chuyển đường dẫn qua lại (thư mục dự án, đường dẫn trong tin nhắn, @file). Ảnh đính kèm đi kèm tin nhắn (base64), video gửi qua media/upload, nên không cần mount.
+      </p>
+      <div className="activity">
+        <table className="table mount-table">
+          <thead>
+            <tr>
+              <th>Dự án đã ghim</th>
+              <th>Trong container</th>
+              <th>Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody>
+            {prefs.workspaces.length === 0 && (
+              <tr>
+                <td colSpan={3} className="small muted">
+                  Chưa ghim dự án nào. Thêm dự án ở thanh bên trái rồi bấm Cập nhật mount.
+                </td>
+              </tr>
+            )}
+            {prefs.workspaces.map((w) => {
+              const target = toContainer(w);
+              const on = isMounted(w, mounts);
+              return (
+                <tr key={w}>
+                  <td>
+                    <code className="small path-code" title={w}>
+                      {w}
+                    </code>
+                  </td>
+                  {/* U+200E keeps the leading "/" in place inside the right-to-left ellipsis box. */}
+                  <td>{target ? <code className="small path-code" title={target}>{'\u200E' + target}</code> : <span className="small muted">Không hỗ trợ (chỉ đường dẫn dạng E:\…)</span>}</td>
+                  <td>{target && (status?.state === 'running' ? <StatusChip tone={on ? 'ok' : 'warn'}>{on ? 'Đã mount' : 'Chưa mount'}</StatusChip> : <StatusChip tone="neutral">Không rõ</StatusChip>)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="row gap wrap">
+        <button className="btn primary" onClick={apply} disabled={busy || status?.state === 'docker-missing' || status?.state === 'engine-down'}>
+          {busy ? 'Đang chạy docker compose up -d…' : 'Cập nhật mount theo dự án đã ghim'}
+        </button>
+        {(status?.state === 'docker-missing' || status?.state === 'engine-down') && <span className="small muted">Cần Docker Desktop đang chạy.</span>}
+      </div>
+      {result && !result.ok && (
+        <div className="error-text small" role="alert">
+          {result.error}
+        </div>
+      )}
+
+      <h3 className="settings-sub">Đăng nhập (một lần)</h3>
+      <p className="small muted">Đăng nhập của CLI trên Docker nằm trong volume muse-config, tách khỏi máy này. Chạy lệnh sau một lần (đăng nhập bằng mã thiết bị):</p>
+      <div className="code-row">
+        <code>{loginCmd}</code>
+        <button className="btn small" onClick={() => void muse.shell.copy(loginCmd)}>
+          <IconCopy size={14} /> Copy
+        </button>
+        {docker && (
+          <button className="btn small" onClick={() => void muse.cli.openTerminal({ args: ['login'] }).then((r) => !r.ok && toast(r.error || 'Không mở được terminal.', 'error'))}>
+            <IconTerminal size={14} /> Mở terminal
+          </button>
+        )}
+      </div>
+
+      <h3 className="settings-sub">Giới hạn khi chạy trên Docker</h3>
+      <ul className="detail-list small">
+        <li>Browser MCP không dùng được: extension Chrome lắng nghe ở 127.0.0.1 của máy này, container không kết nối tới được.</li>
+        <li>Nhập bằng giọng nói: Desktop chép file ghi âm vào /tmp của container, chạy muse voice transcribe rồi xoá file.</li>
+        <li>Session, đăng nhập, skills và MCP toàn cục của CLI trên Docker tách khỏi CLI trên máy này. Desktop không xoá được session trên Docker.</li>
+        <li>Tạo video bằng skill blender cần Blender và ffmpeg cài bên trong container.</li>
+        <li>Cập nhật CLI: build lại image (docker compose build --pull, rồi docker compose up -d).</li>
+      </ul>
+    </>
+  );
+}
+
 function RuntimeTab() {
   const prefs = useStore((s) => s.prefs);
   const [path, setPath] = useState(prefs?.cliPathOverride || '');
@@ -677,8 +904,32 @@ function RuntimeTab() {
     void muse.cli.locate().then(setCli);
   }, [updated]);
   if (!prefs) return null;
+  const docker = prefs.runtime === 'docker';
   return (
     <>
+      <div className="settings-group">
+        <Field
+          label="Muse CLI chạy ở đâu"
+          hint={docker ? 'Desktop chạy docker exec -i <container> muse serve; lệnh một lần (skills, MCP, plugins, giọng nói) cũng chạy trong container.' : 'Desktop chạy muse serve của bản cài trên máy này.'}
+        >
+          <Segmented
+            label="Muse CLI chạy ở đâu"
+            value={prefs.runtime}
+            onChange={(v) => v !== prefs.runtime && confirmRuntime(v)}
+            options={[
+              { value: 'local', label: 'CLI trên máy tính' },
+              { value: 'docker', label: 'CLI trên Docker' },
+            ]}
+          />
+        </Field>
+      </div>
+      {docker && (
+        <>
+          <h3 className="settings-sub">CLI trên Docker</h3>
+          <DockerSection />
+        </>
+      )}
+      <h3 className="settings-sub">CLI trên máy tính{docker ? ' (không dùng khi chạy trên Docker)' : ''}</h3>
       <div className="settings-group">
         <Field label="Muse Code CLI" hint={cli?.notes.join(' ') || undefined}>
           {cli ? <StatusChip tone={cli.found ? 'ok' : 'error'}>{cli.found ? `Tìm thấy (${cli.source})` : 'Không tìm thấy'}</StatusChip> : <span className="muted small">Đang tìm…</span>}
@@ -701,7 +952,7 @@ function RuntimeTab() {
           </Field>
         )}
       </div>
-      {cli?.found && (
+      {cli?.found && !docker && (
         <>
           <h3 className="settings-sub">Cập nhật</h3>
           <CliUpdateBox />

@@ -4,7 +4,8 @@ import { extname, join } from 'node:path';
 import type { DesktopPrefs, ExportRequest, TerminalRequest, TrashRequest } from '../shared/ipc';
 import { trashSession } from './session-trash';
 import { locateCli, OFFICIAL_INSTALL_COMMAND } from './cli-locator';
-import { readCliFiles } from './cli-files';
+import { readCliFiles, readCliFilesNow } from './cli-files';
+import { applyMounts, dockerCli, dockerStatus, ensureComposeDir, isDocker } from './docker';
 import { exportSession, gitBranch, openTerminal } from './cli-commands';
 import { checkCliUpdate, runCliUpdate } from './cli-update';
 import { HostManager } from './host-manager';
@@ -98,7 +99,9 @@ async function journal<T extends { ok: boolean; error?: string }>(method: string
   }
 }
 
-const cliNow = () => locateCli(getPrefs().cliPathOverride);
+/** The CLI one-shot commands run against: this machine's install, or the Docker container. */
+const cliNow = async () => (isDocker() ? dockerCli() : locateCli(getPrefs().cliPathOverride));
+const DOCKER_UPDATE_NOTE = 'CLI trên Docker: cập nhật bằng cách build lại image (docker compose build --pull, rồi docker compose up -d trong thư mục compose).';
 const wsOf = (w: unknown) => (typeof w === 'string' && w ? w : undefined);
 
 /**
@@ -238,29 +241,31 @@ function registerIpc(): void {
   ipcMain.handle('msp:activity', () => host.activity);
 
   ipcMain.handle('cli:locate', () => locateCli(getPrefs().cliPathOverride));
-  ipcMain.handle('cli:files', () => readCliFiles());
+  ipcMain.handle('cli:files', () => readCliFilesNow());
   ipcMain.handle('cli:installCommand', () => OFFICIAL_INSTALL_COMMAND);
   ipcMain.handle('cli:checkUpdate', async () => {
     const t0 = Date.now();
-    const r = await checkCliUpdate(await locateCli(getPrefs().cliPathOverride), app.getVersion());
+    const r = isDocker()
+      ? { ok: false, channel: 'muse-stable', canUpdate: false, checkedAt: t0, error: DOCKER_UPDATE_NOTE }
+      : await checkCliUpdate(await locateCli(getPrefs().cliPathOverride), app.getVersion());
     host.record({ at: t0, method: 'cli:checkUpdate', cls: 'read', ok: r.ok, ms: Date.now() - t0, error: r.error });
     return r;
   });
   ipcMain.handle('cli:update', async () => {
     const t0 = Date.now();
     const override = getPrefs().cliPathOverride;
-    const r = await runCliUpdate(await locateCli(override), override);
+    const r = isDocker() ? { ok: false, error: DOCKER_UPDATE_NOTE } : await runCliUpdate(await locateCli(override), override);
     host.record({ at: t0, method: 'cli:update', cls: 'config-write', ok: r.ok, ms: Date.now() - t0, error: r.error });
     return r;
   });
   ipcMain.handle('cli:openTerminal', async (_e, req: TerminalRequest) => {
-    const cli = await locateCli(getPrefs().cliPathOverride);
+    const cli = await cliNow();
     if (!cli.found) return { ok: false, error: 'Không tìm thấy Muse Code CLI.' };
     const args = Array.isArray(req?.args) ? req.args.filter((a) => typeof a === 'string') : [];
     return openTerminal(cli, args, typeof req?.cwd === 'string' ? req.cwd : undefined);
   });
   ipcMain.handle('cli:export', async (_e, req: ExportRequest) => {
-    const cli = await locateCli(getPrefs().cliPathOverride);
+    const cli = await cliNow();
     if (!cli.found) return { ok: false, error: 'Không tìm thấy Muse Code CLI.' };
     const pick = await dialog.showSaveDialog(win!, {
       title: 'Xuất session (muse export)',
@@ -272,6 +277,7 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('sessions:trash', (_e, req: TrashRequest) => {
+    if (isDocker()) return { ok: false, reason: 'failed', error: 'Session nằm trong volume của container Docker; Desktop không xoá được session khi chạy CLI trên Docker.' };
     const s = host.getState();
     return trashSession(req, s.status === 'ready' ? s.init.museHome : undefined);
   });
@@ -302,7 +308,33 @@ function registerIpc(): void {
     const before = getPrefs();
     const next = setPrefs(patch || {});
     if (before.theme !== next.theme || before.colorMode !== next.colorMode || before.accent !== next.accent) applyWindowTheme();
-    return { next, hostChanged: JSON.stringify(before.hostFlags) !== JSON.stringify(next.hostFlags) || before.launchMode !== next.launchMode || before.cliPathOverride !== next.cliPathOverride };
+    return {
+      next,
+      hostChanged:
+        JSON.stringify(before.hostFlags) !== JSON.stringify(next.hostFlags) ||
+        before.launchMode !== next.launchMode ||
+        before.cliPathOverride !== next.cliPathOverride ||
+        before.runtime !== next.runtime ||
+        JSON.stringify(before.docker) !== JSON.stringify(next.docker),
+    };
+  });
+
+  ipcMain.handle('docker:status', () => dockerStatus());
+  ipcMain.handle('docker:applyMounts', () =>
+    journal('docker compose up -d', 'config-write', async () => {
+      // Recreating the container ends the `docker exec … muse serve` host: stop it first, start it again after.
+      const docker = isDocker();
+      if (docker) await host.stop();
+      const r = await applyMounts();
+      if (docker) void host.start();
+      return r;
+    }),
+  );
+  ipcMain.handle('docker:openComposeDir', async () => {
+    const d = ensureComposeDir();
+    if (!d.ok) return d;
+    const err = await shell.openPath(d.dir);
+    return err ? { ok: false, error: err } : { ok: true };
   });
 
   ipcMain.handle('dialog:pickFolder', async () => {

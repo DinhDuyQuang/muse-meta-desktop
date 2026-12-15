@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import type { CliInfo } from '../shared/ipc';
+import { isMounted, toContainer } from '../shared/path-map';
+import { CONTAINER_HOME, containerName, knownMounts, runDocker } from './docker';
 
 /**
  * Runs one-shot Muse CLI subcommands (`muse skills …`, `muse mcp …`, …).
@@ -27,7 +29,44 @@ function cleanEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+const WIN_ABS = /^[A-Za-z]:[\\/]/;
+
+/**
+ * Docker runtime: `docker exec -w <dir> <container> muse <args…>` (no shell).
+ * The working folder and every argument that is a Windows path are mapped to
+ * the container (`E:\x` -> `/host/e/x`); a path outside the mounted projects
+ * is refused instead of silently pointing at a folder that does not exist.
+ */
+async function runInDocker(cli: CliInfo, args: string[], opts: { cwd?: string; timeoutMs?: number }): Promise<RunResult> {
+  const roots = await knownMounts();
+  const unmounted = (p: string) => ({
+    code: null,
+    stdout: '',
+    stderr: '',
+    error: `Thư mục ${p} chưa được mount vào container ${cli.container}. Mở Cài đặt ▸ CLI/Runtime và bấm "Cập nhật mount theo dự án đã ghim".`,
+  });
+  let workdir = CONTAINER_HOME;
+  if (opts.cwd) {
+    if (!isMounted(opts.cwd, roots)) return unmounted(opts.cwd);
+    workdir = toContainer(opts.cwd)!;
+  }
+  const mapped: string[] = [];
+  for (const a of args) {
+    if (!WIN_ABS.test(a)) {
+      mapped.push(a);
+      continue;
+    }
+    if (!isMounted(a, roots)) return unmounted(a);
+    mapped.push(toContainer(a)!);
+  }
+  const r = await runDocker(['exec', '-w', workdir, containerName(), 'muse', ...mapped], { timeoutMs: opts.timeoutMs ?? 120_000 });
+  if (r.missing) return { code: null, stdout: '', stderr: '', error: 'Không tìm thấy Docker trên máy này.' };
+  // stdout is often JSON: callers map container paths after parsing (docker.ts fromContainer).
+  return { code: r.code, stdout: r.stdout, stderr: r.stderr, error: r.error };
+}
+
 export function runMuse(cli: CliInfo, args: string[], opts: { cwd?: string; timeoutMs?: number } = {}): Promise<RunResult> {
+  if (cli.source === 'docker') return runInDocker(cli, args, opts);
   const cwd = opts.cwd || homedir();
   const timeout = opts.timeoutMs ?? 120_000;
   return new Promise((resolve) => {

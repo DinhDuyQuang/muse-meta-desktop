@@ -21,6 +21,16 @@ Gỡ cài đặt: Start Menu ▸ "Gỡ cài đặt Muse Desktop", hoặc Setting
 - Kiểm tra và cập nhật Muse Code CLI (Cài đặt ▸ Desktop, hoặc bảng Trạng thái): đọc manifest kênh phát hành, cập nhật bằng chính launcher chính thức (`.muse-launcher.ps1`).
 - Cài đặt Muse CLI (ghi qua chính CLI, có xác nhận), tài khoản, quyền, MCP/plugins/hooks, 24 theme giống TUI.
 - Xoá session: chuyển thư mục session vào Thùng rác của Windows (CLI không có lệnh xoá).
+- Dashboard khi mở app: lời chào, bắt đầu nhanh, hạn mức 5 giờ/tuần của cả tài khoản, workflow và tác vụ nền đang chạy, session gần đây.
+- Workflows: theo dõi nhiều workflow cùng lúc, tạm dừng/tiếp tục/huỷ, bỏ qua hoặc chạy lại từng bước.
+- File Explorer của dự án, chọn nhiều file/thư mục và tag vào chat (`@đường/dẫn`).
+- Giọng nói: nút micro (chuyển thành chữ bằng `muse voice transcribe`) và nút đọc to câu trả lời.
+- Ảnh và video: dán/kéo ảnh, đính kèm video mp4/mov, xem ảnh/video Muse tạo ngay trong chat và tải về; tạo video bằng skill `blender`.
+- Chế độ model "Tự động": chọn model và mức suy luận theo loại yêu cầu (tin nhắn, code, ảnh, video, giọng nói).
+- Tuỳ chọn giao diện: sáng/tối/theo hệ thống, 7 họ theme Muse (hồng, xanh dương, xanh lá), màu nhấn, mật độ, bo góc, độ rộng khung chat, cỡ chữ, giảm chuyển động.
+- CLI trên Docker: `docker compose up -d` trong `docker/`, chọn "CLI trên Docker" trong Cài đặt ▸ CLI/Runtime; dự án đã ghim được mount và đường dẫn được chuyển tự động ([docs/docker.md](docs/docker.md)).
+
+Tài liệu: [docs/](docs/README.md).
 - Nhật ký mọi lệnh gửi tới CLI, phân loại chỉ đọc / ghi session / ghi cấu hình / dùng model.
 
 ## Phát triển

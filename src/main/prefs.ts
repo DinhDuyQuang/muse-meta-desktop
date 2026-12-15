@@ -2,7 +2,7 @@ import { app } from 'electron';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import type { DesktopPrefs } from '../shared/ipc';
 import { ACCENT_IDS, THEMES } from '../shared/themes';
 import { defaultAutoModel, sanitizeAutoModel } from '../shared/auto-model';
@@ -26,6 +26,9 @@ export const SCHEMA_VERSION = 1;
 export const DEFAULT_MODEL = 'muse-spark-1.3';
 export const DEFAULT_EFFORT = 'medium';
 
+/** Docker container names: `[a-zA-Z0-9][a-zA-Z0-9_.-]*` (Docker's own rule), max 64. */
+export const CONTAINER_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+
 const DEFAULTS: DesktopPrefs = {
   theme: 'muse-light',
   colorMode: 'light',
@@ -39,6 +42,8 @@ const DEFAULTS: DesktopPrefs = {
   // Muse Desktop treats every project as trusted and runs without the shell
   // sandbox by default (the stdio host cannot enforce it on Windows anyway).
   hostFlags: { trustWorkspace: true, disableSandbox: true, sandboxNetwork: '' },
+  runtime: 'local',
+  docker: { container: 'muse-cli', composeDir: '' },
   recentProjects: [],
   lastProject: '',
   sidebarScope: 'project',
@@ -70,6 +75,11 @@ let watcher: FSWatcher | null = null;
 
 function testDir(): string | undefined {
   return process.env.MUSE_DESKTOP_USER_DATA || undefined;
+}
+
+/** Desktop's own copy of the docker/ folder (default `docker.composeDir`). */
+export function defaultComposeDir(): string {
+  return join(dirname(userSettingsPath()), 'docker');
 }
 
 export function userSettingsPath(): string {
@@ -105,7 +115,7 @@ function writeAtomic(p: string, text: string): void {
 
 /** Coerces a loaded object into a valid DesktopPrefs (unknown/invalid values fall back to defaults). */
 function sanitize(raw: Record<string, unknown>): DesktopPrefs {
-  const out: DesktopPrefs = { ...DEFAULTS, hostFlags: { ...DEFAULTS.hostFlags }, autoModel: defaultAutoModel() };
+  const out: DesktopPrefs = { ...DEFAULTS, hostFlags: { ...DEFAULTS.hostFlags }, docker: { ...DEFAULTS.docker }, autoModel: defaultAutoModel() };
   for (const k of Object.keys(DEFAULTS) as Array<keyof DesktopPrefs>) {
     const v = raw[k];
     if (v === undefined) continue;
@@ -113,6 +123,12 @@ function sanitize(raw: Record<string, unknown>): DesktopPrefs {
     if (k === 'lastUsage') (out as any)[k] = v;
     // Nested object: validated field by field (the generic branch would copy it unchecked).
     else if (k === 'autoModel') out.autoModel = sanitizeAutoModel(v);
+    else if (k === 'docker') {
+      // Both values reach a command line (docker exec <container>, compose cwd): strict checks.
+      const dk = v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+      if (typeof dk.container === 'string' && CONTAINER_RE.test(dk.container)) out.docker.container = dk.container;
+      if (typeof dk.composeDir === 'string' && (dk.composeDir === '' || (isAbsolute(dk.composeDir) && !/["%<>|*?]/.test(dk.composeDir)))) out.docker.composeDir = dk.composeDir;
+    }
     else if (k === 'hostFlags' && v && typeof v === 'object') {
       const h = v as Record<string, unknown>;
       if (typeof h.trustWorkspace === 'boolean') out.hostFlags.trustWorkspace = h.trustWorkspace;
@@ -123,6 +139,7 @@ function sanitize(raw: Record<string, unknown>): DesktopPrefs {
     } else if (typeof v === typeof d) (out as any)[k] = v;
   }
   if (out.launchMode !== 'launcher' && out.launchMode !== 'direct') out.launchMode = 'launcher';
+  if (out.runtime !== 'local' && out.runtime !== 'docker') out.runtime = 'local';
   // Files written before colorMode existed: keep the look the stored theme had.
   if (raw.colorMode === undefined) out.colorMode = THEMES[out.theme]?.light === false ? 'dark' : 'light';
   if (out.colorMode !== 'light' && out.colorMode !== 'dark' && out.colorMode !== 'system') out.colorMode = 'light';
@@ -193,7 +210,7 @@ export function getPrefs(): DesktopPrefs {
 
 export function setPrefs(patch: Partial<DesktopPrefs>): DesktopPrefs {
   const cur = getPrefs();
-  const next = sanitize({ ...cur, ...patch, hostFlags: { ...cur.hostFlags, ...(patch.hostFlags || {}) } } as unknown as Record<string, unknown>);
+  const next = sanitize({ ...cur, ...patch, hostFlags: { ...cur.hostFlags, ...(patch.hostFlags || {}) }, docker: { ...cur.docker, ...(patch.docker || {}) } } as unknown as Record<string, unknown>);
   cache = next;
   persist(next);
   return next;

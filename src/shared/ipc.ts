@@ -5,8 +5,10 @@ import type { AutoModelPrefs } from './auto-model';
 /** How the desktop app found the Muse Code CLI on this machine. */
 export interface CliInfo {
   found: boolean;
-  /** Where the CLI was found. */
-  source: 'override' | 'path' | 'default' | 'none';
+  /** Where the CLI was found. `docker`: runs inside `container` through `docker exec`. */
+  source: 'override' | 'path' | 'default' | 'none' | 'docker';
+  /** Docker runtime: container name (validated in prefs). */
+  container?: string;
   /** `muse.cmd` launcher (official install layout), when present. */
   launcherPath?: string;
   /** Install directory holding the launcher state files. */
@@ -20,6 +22,32 @@ export interface CliInfo {
 }
 
 export type LaunchMode = 'launcher' | 'direct';
+
+/** Where `muse serve` and the one-shot commands run. */
+export type Runtime = 'local' | 'docker';
+
+export interface DockerPrefs {
+  /** Container that runs the CLI (`docker exec -i <container> muse serve`). */
+  container: string;
+  /** Folder with docker-compose.yml; '' = Desktop's own copy (~/.config/muse-desktop/docker). */
+  composeDir: string;
+}
+
+export type DockerState = 'docker-missing' | 'engine-down' | 'container-missing' | 'container-stopped' | 'running';
+
+export interface DockerStatus {
+  state: DockerState;
+  container: string;
+  /** Resolved compose folder. */
+  composeDir: string;
+  overrideFile: string;
+  /** Docker Engine version when the engine answers. */
+  serverVersion?: string;
+  /** Windows folders bind-mounted into the container (from `docker inspect`). */
+  mounts: string[];
+  /** Vietnamese explanation with the fix. */
+  message: string;
+}
 
 /** Per-run flags passed to `muse serve`. Never persisted into CLI config. */
 export interface HostFlags {
@@ -49,6 +77,9 @@ export interface DesktopPrefs {
   cliPathOverride: string;
   launchMode: LaunchMode;
   hostFlags: HostFlags;
+  /** CLI on this machine or inside a Docker container (docs/docker.md). */
+  runtime: Runtime;
+  docker: DockerPrefs;
   recentProjects: string[];
   lastProject: string;
   sidebarScope: 'project' | 'all';
@@ -413,6 +444,14 @@ export interface MuseApi {
     listDir(root: string, rel: string): Promise<DirListing>;
     /** Local path of a dropped File (Electron webUtils). */
     pathForFile(file: File): string;
+  };
+  docker: {
+    /** Engine, container and mounts (read-only `docker version` / `docker inspect`). */
+    status(): Promise<DockerStatus>;
+    /** Writes docker-compose.override.yml from the pinned projects and runs `docker compose up -d` (click + confirm only). */
+    applyMounts(): Promise<OpResult>;
+    /** Opens the compose folder in Explorer (creates Desktop's copy when missing). */
+    openComposeDir(): Promise<OpResult>;
   };
   app: {
     version(): Promise<string>;

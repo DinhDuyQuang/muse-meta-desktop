@@ -149,6 +149,21 @@
   background: var(--surface);
 }
 
+/* ---------- CLI/Runtime: mounts of the Docker runtime ---------- */
+.mount-table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.mount-table th:last-child,
+.mount-table td:last-child {
+  width: 130px;
+}
+
+.mount-table .path-code {
+  max-width: 100%;
+}
+
 /* ---------- Giao diện ---------- */
 .theme-gallery {
   display: grid;

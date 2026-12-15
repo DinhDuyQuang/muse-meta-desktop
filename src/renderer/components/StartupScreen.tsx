@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { muse } from '../api';
-import { setState, useStore } from '../store';
+import { setState, updatePrefs, useStore } from '../store';
 import { Logo } from './Logo';
 
 export function StartupScreen() {
   const host = useStore((s) => s.host);
+  const dockerMode = useStore((s) => s.prefs?.runtime === 'docker');
   const [installCmd, setInstallCmd] = useState('');
 
   useEffect(() => {
@@ -12,6 +13,23 @@ export function StartupScreen() {
   }, []);
 
   if (host.status === 'starting' || host.status === 'idle') {
+    if (dockerMode) {
+      return (
+        <div className="startup">
+          <div className="startup-card">
+            <div className="startup-brand">
+              <Logo size={56} />
+              <div className="spinner" aria-hidden="true" />
+            </div>
+            <h2>Đang kết nối Muse CLI trên Docker…</h2>
+            <p className="muted">
+              Desktop kiểm tra Docker Desktop và container rồi chạy <code>docker exec -i … muse serve</code>, chỉ thực hiện bắt tay giao thức. Chưa có yêu cầu nào tới model.
+            </p>
+            {host.status === 'starting' && host.log.length > 0 && <pre className="log">{host.log.join('\n')}</pre>}
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="startup">
         <div className="startup-card">
@@ -66,22 +84,31 @@ export function StartupScreen() {
   }
 
   if (host.status === 'error') {
+    const docker = host.cli?.source === 'docker';
     return (
       <div className="startup">
         <div className="startup-card">
           <Logo size={56} />
-          <h2>Không kết nối được Muse Code CLI</h2>
-          <p className="error-text">{host.message}</p>
+          <h2>{docker ? 'Không kết nối được Muse CLI trên Docker' : 'Không kết nối được Muse Code CLI'}</h2>
+          <p className="error-text" role="alert">
+            {host.message}
+          </p>
           {host.log.length > 0 && <pre className="log">{host.log.join('\n')}</pre>}
-          <div className="row gap">
+          <div className="row gap wrap">
             <button className="btn primary" onClick={() => void muse.host.restart()}>
               Thử lại
             </button>
-            <button className="btn" onClick={() => void muse.cli.openTerminal({ args: [] })}>
-              Mở muse trong terminal
-            </button>
+            {docker ? (
+              <button className="btn" onClick={() => void updatePrefs({ runtime: 'local' }).then(() => muse.host.restart())}>
+                Chuyển về CLI trên máy tính
+              </button>
+            ) : (
+              <button className="btn" onClick={() => void muse.cli.openTerminal({ args: [] })}>
+                Mở muse trong terminal
+              </button>
+            )}
             <button className="btn" onClick={() => setState({ modal: { kind: 'settings', tab: 'runtime' } })}>
-              Cài đặt Desktop
+              {docker ? 'Cài đặt Docker' : 'Cài đặt Desktop'}
             </button>
           </div>
         </div>

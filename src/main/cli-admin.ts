@@ -21,8 +21,9 @@ import type {
   SkillRow,
   SkillsSnapshot,
 } from '../shared/ipc';
-import { cliConfigDir } from './cli-files';
-import { failText, parseJsonOut, runMuse } from './cli-run';
+import { readCliFilesNow } from './cli-files';
+import { failText, parseJsonOut, runMuse, type RunResult } from './cli-run';
+import { copyIntoContainer, fromContainer } from './docker';
 
 /**
  * Skills, MCP servers, plugins and hooks through the CLI's own one-shot
@@ -87,7 +88,23 @@ export async function skillsList(cli: CliInfo, ws?: string): Promise<SkillsSnaps
   const r = await runMuse(cli, ['skills', 'list', '--source', 'all', ...wsArgs(ws), '--json'], { cwd: ws && isDir(ws) ? ws : undefined });
   const j = parseJsonOut<{ skills?: unknown[] }>(r);
   if (!j || !Array.isArray(j.skills)) return { ok: false, skills: [], workspace: ws, error: failText(r) };
-  return { ok: true, skills: j.skills.map(toRow), workspace: ws };
+  return { ok: true, skills: (await fromContainer(j.skills)).map(toRow), workspace: ws };
+}
+
+/**
+ * Runs a one-shot command on a folder that lives on this machine (a
+ * downloaded skill). Docker runtime: the folder is copied into the
+ * container's /tmp first and removed afterwards.
+ */
+async function onLocalDir(cli: CliInfo, dir: string, run: (path: string) => Promise<RunResult>): Promise<RunResult> {
+  if (cli.source !== 'docker') return run(dir);
+  const c = await copyIntoContainer(dir, basename(dir));
+  if (!c.ok) return { code: null, stdout: '', stderr: '', error: c.error };
+  try {
+    return await run(c.path);
+  } finally {
+    await c.cleanup();
+  }
 }
 
 const SKILL_ID = /^[A-Za-z0-9][A-Za-z0-9_.:@/-]{0,200}$/;
@@ -282,7 +299,7 @@ export async function skillsInstall(cli: CliInfo, req: SkillInstallRequest): Pro
     const dir = resolve(s.root, ...c.relPath.split('/').filter(Boolean));
     if (relative(s.root, dir).startsWith('..')) continue;
     if (req.scope === 'user') {
-      const r = await runMuse(cli, ['skills', 'install', dir, '--scope', 'user', ...(req.force ? ['--force'] : []), '--json'], { timeoutMs: 180_000 });
+      const r = await onLocalDir(cli, dir, (p) => runMuse(cli, ['skills', 'install', p, '--scope', 'user', ...(req.force ? ['--force'] : []), '--json'], { timeoutMs: 180_000 }));
       if (r.code === 0) details.push(`✓ ${c.name}: đã cài (toàn cục).`);
       else {
         failed++;
@@ -290,7 +307,7 @@ export async function skillsInstall(cli: CliInfo, req: SkillInstallRequest): Pro
       }
       continue;
     }
-    const v = await runMuse(cli, ['skills', 'validate', dir, '--json']);
+    const v = await onLocalDir(cli, dir, (p) => runMuse(cli, ['skills', 'validate', p, '--json']));
     if (v.code !== 0) {
       failed++;
       details.push(`✗ ${c.name}: SKILL.md không hợp lệ: ${failText(v)}`);
@@ -340,12 +357,14 @@ function servers(doc: Record<string, any> | null): Record<string, any> {
   return m && typeof m === 'object' && !Array.isArray(m) ? m : {};
 }
 
-export function mcpList(ws?: string): McpSnapshot {
-  const userFile = join(cliConfigDir(), 'settings.json');
+export async function mcpList(ws?: string): Promise<McpSnapshot> {
+  // User scope: the CLI's settings.json (inside the container in Docker mode).
+  const files = await readCliFilesNow();
+  const userFile = files.settingsPath;
   const root = repoRoot(ws);
   const projectFile = root ? join(root, '.mcp.json') : null;
   const entries: McpEntry[] = [];
-  for (const [name, config] of Object.entries(servers(readJson(userFile)))) entries.push({ name, scope: 'user', config, file: userFile });
+  for (const [name, config] of Object.entries(servers(files.settings))) entries.push({ name, scope: 'user', config, file: userFile });
   if (projectFile) for (const [name, config] of Object.entries(servers(readJson(projectFile)))) entries.push({ name, scope: 'project', config, file: projectFile });
   return { ok: true, entries, userFile, projectFile };
 }
@@ -370,7 +389,7 @@ export async function mcpSave(cli: CliInfo, req: McpSaveRequest): Promise<OpResu
   const cwd = scope === 'project' ? repoRoot(req.workspace) : undefined;
   if (scope === 'project' && !cwd) return fail('Dự án hiện tại không phải git repository, nên không có .mcp.json cấp dự án.');
   const json = JSON.stringify(obj);
-  const cur = mcpList(req.workspace).entries.filter((e) => e.scope === scope);
+  const cur = (await mcpList(req.workspace)).entries.filter((e) => e.scope === scope);
   const old = req.oldName ? cur.find((e) => e.name === req.oldName) : cur.find((e) => e.name === req.name);
   if (!req.oldName && old) return fail(`Đã có server tên "${req.name}" trong phạm vi này.`);
   if (old) {
@@ -451,8 +470,7 @@ export async function pluginOp(cli: CliInfo, op: PluginOp): Promise<OpResult> {
   return r.code === 0 ? ok() : fail(failText(r));
 }
 
-export function hooksList(): HooksSnapshot {
-  const userFile = join(cliConfigDir(), 'settings.json');
-  const doc = readJson(userFile);
-  return { user: doc?.hooks ?? null, userFile };
+export async function hooksList(): Promise<HooksSnapshot> {
+  const files = await readCliFilesNow();
+  return { user: (files.settings as Record<string, unknown> | null)?.hooks ?? null, userFile: files.settingsPath };
 }

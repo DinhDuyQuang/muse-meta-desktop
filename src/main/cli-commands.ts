@@ -1,8 +1,11 @@
 import { execFile, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { CliInfo } from '../shared/ipc';
+import { isMounted, toContainer } from '../shared/path-map';
 import { UUID_RE } from '../shared/uuid';
+import { containerName, dockerExe, knownMounts, runDocker } from './docker';
 
 /**
  * One-shot CLI subcommands and the "open in terminal" escape hatch.
@@ -26,16 +29,34 @@ function isDir(p: string): boolean {
   }
 }
 
-/** Opens a new console window running the real CLI (launcher preferred). */
-export function openTerminal(cli: CliInfo, args: string[], cwd?: string): { ok: boolean; error?: string } {
+/**
+ * Opens a new console window running the real CLI (launcher preferred).
+ * Docker runtime: `docker exec -it [-w <mapped cwd>] <container> muse <args>`
+ * (same allow-list; the container name is validated in prefs).
+ */
+export async function openTerminal(cli: CliInfo, args: string[], cwd?: string): Promise<{ ok: boolean; error?: string }> {
   if (!ALLOWED_TERMINAL_ARGS.some((ok) => ok(args))) return { ok: false, error: 'Tham số không được phép.' };
-  const exe = cli.launcherPath || cli.binaryPath;
-  if (!exe) return { ok: false, error: 'Không tìm thấy Muse Code CLI.' };
-  const dir = cwd && isDir(cwd) ? cwd : homedir();
-  if (/["%]/.test(dir) || /["%]/.test(exe)) return { ok: false, error: 'Đường dẫn chứa ký tự không hỗ trợ.' };
   const comspec = process.env.ComSpec || 'cmd.exe';
-  const inner = `""${exe}"${args.length ? ' ' + args.join(' ') : ''}"`;
-  const line = `/d /s /c "start "Muse Code" /D "${dir}" "${comspec}" /k ${inner}"`;
+  let inner: string;
+  let dir = cwd && isDir(cwd) ? cwd : homedir();
+  let title = 'Muse Code';
+  if (cli.source === 'docker') {
+    if (args[0] === 'sandbox') return { ok: false, error: 'Sandbox Windows không áp dụng cho CLI trên Docker.' };
+    const docker = dockerExe();
+    const roots = await knownMounts();
+    const work = cwd && isMounted(cwd, roots) ? toContainer(cwd) : null;
+    if (/["%]/.test(docker) || (work && /["%]/.test(work))) return { ok: false, error: 'Đường dẫn chứa ký tự không hỗ trợ.' };
+    inner = `""${docker}" exec -it${work ? ` -w "${work}"` : ''} ${containerName()} muse${args.length ? ' ' + args.join(' ') : ''}"`;
+    dir = homedir();
+    title = 'Muse Code (Docker)';
+  } else {
+    const exe = cli.launcherPath || cli.binaryPath;
+    if (!exe) return { ok: false, error: 'Không tìm thấy Muse Code CLI.' };
+    if (/["%]/.test(exe)) return { ok: false, error: 'Đường dẫn chứa ký tự không hỗ trợ.' };
+    inner = `""${exe}"${args.length ? ' ' + args.join(' ') : ''}"`;
+  }
+  if (/["%]/.test(dir)) return { ok: false, error: 'Đường dẫn chứa ký tự không hỗ trợ.' };
+  const line = `/d /s /c "start "${title}" /D "${dir}" "${comspec}" /k ${inner}"`;
   try {
     const child = spawn(comspec, [line], { windowsVerbatimArguments: true, detached: true, stdio: 'ignore', windowsHide: true });
     child.unref();
@@ -49,6 +70,7 @@ export function openTerminal(cli: CliInfo, args: string[], cwd?: string): { ok: 
 export function exportSession(cli: CliInfo, sessionId: string, outFile: string, redacted: boolean): Promise<{ ok: boolean; path?: string; error?: string }> {
   if (!UUID_RE.test(sessionId)) return Promise.resolve({ ok: false, error: 'Session id không hợp lệ.' });
   if (/["%]/.test(outFile)) return Promise.resolve({ ok: false, error: 'Đường dẫn chứa ký tự không hỗ trợ.' });
+  if (cli.source === 'docker') return exportFromDocker(sessionId, outFile, redacted);
   const args = ['export', '--session', sessionId, '--out', outFile];
   if (redacted) args.push('--redacted');
   return new Promise((resolve) => {
@@ -69,6 +91,22 @@ export function exportSession(cli: CliInfo, sessionId: string, outFile: string, 
       resolve({ ok: false, error: 'Không tìm thấy Muse Code CLI.' });
     }
   });
+}
+
+/** Docker runtime: export inside the container's /tmp, `docker cp` the file out, remove it there. */
+async function exportFromDocker(sessionId: string, outFile: string, redacted: boolean): Promise<{ ok: boolean; path?: string; error?: string }> {
+  const c = containerName();
+  const tmp = `/tmp/muse-desktop-export-${randomUUID()}.json`;
+  const args = ['exec', c, 'muse', 'export', '--session', sessionId, '--out', tmp, ...(redacted ? ['--redacted'] : [])];
+  try {
+    const r = await runDocker(args, { timeoutMs: 120_000 });
+    if (r.code !== 0) return { ok: false, error: (r.error || r.stderr || r.stdout).trim().slice(0, 800) || 'muse export thất bại.' };
+    const cp = await runDocker(['cp', `${c}:${tmp}`, outFile], { timeoutMs: 120_000 });
+    if (cp.code !== 0) return { ok: false, error: (cp.error || cp.stderr).trim().slice(0, 800) || 'docker cp thất bại.' };
+    return { ok: true, path: outFile };
+  } finally {
+    await runDocker(['exec', c, 'rm', '-f', tmp]);
+  }
 }
 
 /** Branch name for the header, read with `git` (read-only). */

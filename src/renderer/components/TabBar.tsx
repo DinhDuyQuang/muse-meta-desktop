@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { baseName, sessionTitle } from '../format';
 import { activateTab, closeOtherTabs, closeTab, cycleTab, getState, moveTab, newDraft, setState, showScreen, useStore, type Tab } from '../store';
-import { IconDashboard, IconPlus, IconX } from './Icons';
+import { IconContainer, IconDashboard, IconPlus, IconX } from './Icons';
 import { StatusChip } from './ui';
 
 /** The fixed first tab: not draggable, not closable. */
@@ -127,11 +127,18 @@ function TabMenu({ menu, onClose }: { menu: { key: string; x: number; y: number 
 /** Top-right status chips: CLI connection and auto-approve. */
 function StatusChips() {
   const version = useStore((s) => (s.host.status === 'ready' ? s.host.init.serverInfo.version : ''));
+  const container = useStore((s) => (s.host.status === 'ready' && s.host.cli.source === 'docker' ? s.host.cli.container || 'docker' : ''));
   const auto = useStore((s) => !!s.prefs?.autoApprove);
   return (
     <div className="tabbar-status">
-      <button className="chip-btn" onClick={() => setState({ modal: { kind: 'settings', tab: 'runtime' } })} title="Muse Code CLI đang chạy trên máy này (muse serve)">
-        <StatusChip tone="ok">Muse CLI {version} · máy này</StatusChip>
+      <button
+        className="chip-btn"
+        onClick={() => setState({ modal: { kind: 'settings', tab: 'runtime' } })}
+        title={container ? `Muse Code CLI chạy trong container ${container} (docker exec … muse serve)` : 'Muse Code CLI đang chạy trên máy này (muse serve)'}
+      >
+        <StatusChip tone="ok" icon={container ? <IconContainer size={13} /> : undefined}>
+          Muse CLI {version} · {container ? 'Docker' : 'máy này'}
+        </StatusChip>
       </button>
       <button className="chip-btn" onClick={() => setState({ modal: { kind: 'settings', tab: 'approval' } })} title="Tự động cho phép công cụ (allowAll). Bấm để đổi trong Cài đặt.">
         <StatusChip tone={auto ? 'warn' : 'neutral'}>Tự động cho phép: {auto ? 'bật' : 'tắt'}</StatusChip>

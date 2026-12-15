@@ -3,6 +3,7 @@ import { copyFileSync, createReadStream, existsSync, readFileSync, realpathSync,
 import { basename, extname, isAbsolute, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import type { MediaFile, RpcOutcome, VideoRef, VideoUpload } from '../shared/ipc';
+import { toHost } from '../shared/path-map';
 import { uuidv7, UUID_RE } from '../shared/uuid';
 
 /**
@@ -125,9 +126,12 @@ async function check(host: HostLike, sessionId: unknown, candidate: unknown): Pr
   if (typeof sessionId !== 'string' || !UUID_RE.test(sessionId) || typeof candidate !== 'string' || !candidate || candidate.length > 4096 || candidate.includes('\0')) return null;
   const type = SERVE_TYPES[extname(candidate).toLowerCase()];
   if (!type) return null;
+  // Docker runtime: a container path of a mounted project (/host/e/x/…) is the Windows file E:\x\….
+  const file = candidate.startsWith('/host/') ? toHost(candidate) : candidate;
+  if (!file) return null;
   const root = await workspaceOf(host, sessionId);
   if (!root) return null;
-  const abs = isAbsolute(candidate) ? candidate : resolve(root, candidate);
+  const abs = isAbsolute(file) ? file : resolve(root, file);
   if (!existsSync(abs)) return null;
   try {
     const real = realpathSync(abs);

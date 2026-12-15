@@ -32,6 +32,9 @@ Lần đầu chạy bản 0.4, Desktop chuyển dữ liệu từ `%APPDATA%\Muse
 | `hostFlags.trustWorkspace` | `true` | Truyền `--trust-workspace` cho `muse serve`: mọi dự án đều tin cậy (nạp skills và rules của dự án). Không ghi `trust.json` của CLI |
 | `hostFlags.disableSandbox` | `true` | Truyền `--disable-sandbox`: lệnh shell chạy không có sandbox |
 | `hostFlags.sandboxNetwork` | `""` | `restricted`, `enabled`, `proxy-only` hoặc rỗng (mặc định của CLI) |
+| `runtime` | `"local"` | `local`: CLI trên máy tính. `docker`: CLI trong container, Desktop chạy `docker exec -i <container> muse serve` ([docker.md](docker.md)) |
+| `docker.container` | `"muse-cli"` | Tên container (chữ, số, `_ . -`, bắt đầu bằng chữ hoặc số, tối đa 64 ký tự) |
+| `docker.composeDir` | `""` | Thư mục có `docker-compose.yml` (đường dẫn tuyệt đối). Rỗng: bản sao của Desktop ở `%USERPROFILE%\.config\muse-desktop\docker` |
 | `launchMode` | `"launcher"` | `launcher`: chạy qua `muse.cmd`; `direct`: chạy thẳng binary |
 | `cliPathOverride` | `""` | Đường dẫn tới `muse.cmd`/`muse.exe` hoặc thư mục cài đặt |
 | `workspaces` | `[]` | Các thư mục dự án ghim ở sidebar |
@@ -44,7 +47,7 @@ Lần đầu chạy bản 0.4, Desktop chuyển dữ liệu từ `%APPDATA%\Muse
 | `autoModel.rules.video` | `{ "model": "muse-wonder-1.0", "effort": "medium" }` | Có video đính kèm |
 | `autoModel.rules.voice` | `{ "model": "muse-spark-1.3", "effort": "medium" }` | Nội dung nói qua micro |
 
-Thay đổi `hostFlags`, `launchMode` hoặc `cliPathOverride` có hiệu lực khi kết nối lại Muse CLI (Cài đặt ▸ Chẩn đoán ▸ Khởi động lại kết nối).
+Thay đổi `runtime` hoặc `docker.*` từ Cài đặt ▸ CLI/Runtime tự kết nối lại. Thay đổi `hostFlags`, `launchMode` hoặc `cliPathOverride` có hiệu lực khi kết nối lại Muse CLI (Cài đặt ▸ Chẩn đoán ▸ Khởi động lại kết nối).
 
 ## Chế độ màu, theme và màu nhấn
 
