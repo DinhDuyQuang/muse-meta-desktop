@@ -17,8 +17,14 @@ Lần đầu chạy bản 0.4, Desktop chuyển dữ liệu từ `%APPDATA%\Muse
 | Khoá | Mặc định | Ý nghĩa |
 |---|---|---|
 | `schema_version` | `1` | Phiên bản định dạng file |
-| `theme` | `"muse-light"` | Theme của Desktop: `muse-light`, `muse-dark`, `cli` (theo `tui.theme` của CLI) hoặc một trong 24 theme của TUI |
-| `fontScale` | `1` | Tỉ lệ cỡ chữ, 0.8–1.4 |
+| `theme` | `"muse-light"` | Theme của Desktop: một theme Muse (`muse-light`/`muse-dark` hồng, `muse-sea-*`, `muse-sky-*`, `muse-indigo-*` xanh dương, `muse-mint-*`, `muse-emerald-*`, `muse-moss-*` xanh lá; mỗi họ có `-light` và `-dark`), `cli` (theo `tui.theme` của CLI) hoặc một trong 24 theme của TUI |
+| `colorMode` | `"light"` | `light`, `dark` hoặc `system` (theo cài đặt sáng/tối của Windows). Xem phần dưới |
+| `accent` | `""` | Màu nhấn thay cho màu của theme: `rose`, `sea`, `sky`, `indigo`, `mint`, `emerald`, `moss`, `amber`, `violet`; rỗng = màu của theme |
+| `density` | `"comfortable"` | `comfortable` (Thoải mái) hoặc `compact` (Gọn: khoảng cách nhỏ hơn) |
+| `radius` | `"md"` | Bo góc thẻ: `sm` 8 px, `md` 14 px (như bản mẫu), `lg` 18 px |
+| `chatWidth` | `"normal"` | Độ rộng tối đa của khung chat: `narrow` 680 px, `normal` 820 px, `wide` 1040 px, `full` (toàn màn hình) |
+| `reduceMotion` | `false` | `true`: luôn tắt hiệu ứng chuyển động. `false`: theo cài đặt giảm chuyển động của Windows (Desktop luôn tôn trọng cài đặt này) |
+| `fontScale` | `1` | Tỉ lệ cỡ chữ, 0.8–1.4 (thanh trượt trong Cài đặt: 0.85–1.3) |
 | `displayName` | `""` | Tên hiển thị trong hồ sơ (chỉ trên Desktop) |
 | `defaultModel` | `"muse-spark-1.3"` | Model cho session mới |
 | `defaultEffort` | `"medium"` | Mức suy luận cho session mới |
@@ -34,6 +40,20 @@ Lần đầu chạy bản 0.4, Desktop chuyển dữ liệu từ `%APPDATA%\Muse
 
 Thay đổi `hostFlags`, `launchMode` hoặc `cliPathOverride` có hiệu lực khi kết nối lại Muse CLI (Cài đặt ▸ Chẩn đoán ▸ Khởi động lại kết nối).
 
+## Chế độ màu, theme và màu nhấn
+
+- Theme có cặp sáng/tối (mọi theme Muse và các cặp TUI `catppuccin-latte`/`catppuccin-mocha`, `everforest-light`/`everforest-dark`, `github-light-default`/`github-dark-default`, `gruvbox-light-medium`/`gruvbox-dark-medium`, `kanagawa-lotus`/`kanagawa-wave`, `one-light`/`one-dark-pro`, `rose-pine-dawn`/`rose-pine-moon`, `ayu-light`/`ayu-dark`): Desktop hiện biến thể đúng với `colorMode`, dù `theme` ghi biến thể nào. Ví dụ `"theme": "muse-sea-light", "colorMode": "dark"` hiện `muse-sea-dark`. Với `system`, Desktop đổi theo Windows ngay khi Windows đổi.
+- Theme chỉ có một biến thể (ví dụ `dracula`, `nord`, `tokyo-night`): `colorMode` không áp dụng.
+- `cli`: theo `tui.theme` của Muse CLI, bỏ qua `colorMode`.
+- `accent` chỉ thay màu nhấn (nút chính, mục đang chọn, vòng hạn mức); bản sáng hay tối của màu nhấn đi theo theme đang hiện.
+- Nền cửa sổ và giao diện gốc của Windows (thanh cuộn, hộp thoại) theo cùng lựa chọn.
+- File cũ chưa có `colorMode`: Desktop suy ra từ `theme` (theme tối → `dark`), nên giao diện không đổi khi nâng cấp. Khoá này chỉ được ghi vào file ở lần lưu cài đặt kế tiếp.
+- Mọi theme Muse và mọi màu nhấn đạt độ tương phản ≥ 4.5:1 cho chữ (kiểm tra bằng `npm run check`).
+
 ## Model và effort mặc định
 
-Desktop luôn tạo session mới với `defaultModel` và `defaultEffort`. Lần đầu kết nối, nếu `settings.json` của CLI chưa có `model` hoặc `reasoning_effort`, Desktop ghi hai giá trị này vào CLI (qua `settings/writeMany` của chính CLI) để terminal và Desktop khởi động giống nhau. Nút "Lưu làm mặc định cho Muse CLI" ở Cài đặt ▸ Chung ghi lại bất cứ lúc nào.
+Desktop luôn tạo session mới với `defaultModel` và `defaultEffort`. Lần đầu kết nối, nếu `settings.json` của CLI chưa có `model` hoặc `reasoning_effort`, Desktop ghi hai giá trị này vào CLI (qua `settings/writeMany` của chính CLI) để terminal và Desktop khởi động giống nhau. Nút "Lưu làm mặc định cho Muse CLI" ở Cài đặt ▸ Model ghi lại bất cứ lúc nào.
+
+## Hồ sơ
+
+`displayName` sửa được ở thẻ hồ sơ cuối sidebar (Hồ sơ ▸ Tên hiển thị). Tên này dùng cho lời chào trên Dashboard và thẻ hồ sơ, chỉ trên Desktop; tài khoản Meta không đổi. Để trống thì Desktop dùng nhãn tài khoản của Muse CLI.

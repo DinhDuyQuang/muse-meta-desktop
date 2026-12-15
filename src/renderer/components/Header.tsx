@@ -1,6 +1,7 @@
 import { baseName, compact, dateTime, sessionTitle, untilTime, usageLevel, usageLimits } from '../format';
 import { ensureLive, openInTerminal, setState, useStore, type Panel } from '../store';
-import { IconBranch, IconGauge, IconInfo, IconTasks, IconTerminal } from './Icons';
+import { IconBranch, IconFolder, IconGauge, IconInfo, IconTasks, IconTerminal } from './Icons';
+import { StatusChip } from './ui';
 
 export function Header() {
   const activeId = useStore((s) => s.activeId);
@@ -26,15 +27,15 @@ export function Header() {
         <div className="header-title">
           <h1 className="ellipsis">{activeId ? sessionTitle(row?.name || row?.title || row?.firstUserPrompt ? row : { firstUserPrompt: firstPrompt }) : 'Session mới'}</h1>
           {activeId && view && (
-            <span className={`badge ${view.mode === 'live' ? 'live' : ''}`} title={view.mode === 'live' ? 'Session đang được nạp trên host của Desktop' : 'Đang xem chỉ đọc (session/read). Gửi tin nhắn để tiếp tục session.'}>
+            <StatusChip tone={view.mode === 'live' ? (view.activeTurnId ? 'accent' : 'ok') : 'neutral'} title={view.mode === 'live' ? 'Session đang được nạp trên host của Desktop' : 'Đang xem chỉ đọc (session/read). Gửi tin nhắn để tiếp tục session.'}>
               {view.mode === 'live' ? (view.activeTurnId ? 'đang chạy' : 'đang mở') : 'chỉ đọc'}
-            </span>
+            </StatusChip>
           )}
         </div>
         <div className="header-sub">
           {workspace ? (
-            <span className="ellipsis" title={workspace}>
-              {baseName(workspace)}
+            <span className="ellipsis header-ws" title={workspace}>
+              <IconFolder size={13} /> {baseName(workspace)}
             </span>
           ) : (
             <span className="muted">Chưa chọn thư mục</span>
@@ -76,16 +77,16 @@ export function Header() {
             ))}
           </button>
         )}
-        <button className={`icon-btn ${panel === 'usage' ? 'on' : ''}`} title="Usage (/usage)" onClick={() => toggle('usage')}>
+        <button className={`icon-btn ${panel === 'usage' ? 'on' : ''}`} title="Mức sử dụng (/usage)" aria-label="Mức sử dụng" onClick={() => toggle('usage')}>
           <IconGauge />
         </button>
-        <button className={`icon-btn ${panel === 'status' ? 'on' : ''}`} title="Trạng thái (/status)" onClick={() => toggle('status')}>
+        <button className={`icon-btn ${panel === 'status' ? 'on' : ''}`} title="Trạng thái (/status)" aria-label="Trạng thái" onClick={() => toggle('status')}>
           <IconInfo />
         </button>
-        <button className={`icon-btn ${panel === 'tasks' ? 'on' : ''}`} title="Tác vụ nền (/tasks)" onClick={() => toggle('tasks')}>
+        <button className={`icon-btn ${panel === 'tasks' ? 'on' : ''}`} title="Tác vụ nền (/tasks)" aria-label="Tác vụ nền" onClick={() => toggle('tasks')}>
           <IconTasks />
         </button>
-        <button className="icon-btn" title="Mở session này trong terminal (muse resume)" onClick={() => void openInTerminal(activeId)}>
+        <button className="icon-btn" title="Mở session này trong terminal (muse resume)" aria-label="Mở trong terminal" onClick={() => void openInTerminal(activeId)}>
           <IconTerminal />
         </button>
         {activeId && view?.mode === 'read' && (

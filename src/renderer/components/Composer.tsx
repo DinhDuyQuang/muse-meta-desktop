@@ -425,7 +425,7 @@ export function Composer() {
           disabled={!project && !activeId}
         />
         <div className="composer-bar">
-          <button className="icon-btn" title="Đính kèm ảnh" onClick={() => void attach()}>
+          <button className="icon-btn" title="Đính kèm ảnh (hoặc dán Ctrl+V, kéo thả)" aria-label="Đính kèm ảnh" onClick={() => void attach()}>
             <IconImage />
           </button>
           <Dropdown

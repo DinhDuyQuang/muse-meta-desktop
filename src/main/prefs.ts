@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync, 
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { DesktopPrefs } from '../shared/ipc';
+import { ACCENT_IDS, THEMES } from '../shared/themes';
 
 /**
  * Desktop-only preferences. Nothing here is read by the Muse CLI and nothing
@@ -26,6 +27,12 @@ export const DEFAULT_EFFORT = 'medium';
 
 const DEFAULTS: DesktopPrefs = {
   theme: 'muse-light',
+  colorMode: 'light',
+  accent: '',
+  density: 'comfortable',
+  radius: 'md',
+  chatWidth: 'normal',
+  reduceMotion: false,
   cliPathOverride: '',
   launchMode: 'launcher',
   // Muse Desktop treats every project as trusted and runs without the shell
@@ -112,6 +119,13 @@ function sanitize(raw: Record<string, unknown>): DesktopPrefs {
     } else if (typeof v === typeof d) (out as any)[k] = v;
   }
   if (out.launchMode !== 'launcher' && out.launchMode !== 'direct') out.launchMode = 'launcher';
+  // Files written before colorMode existed: keep the look the stored theme had.
+  if (raw.colorMode === undefined) out.colorMode = THEMES[out.theme]?.light === false ? 'dark' : 'light';
+  if (out.colorMode !== 'light' && out.colorMode !== 'dark' && out.colorMode !== 'system') out.colorMode = 'light';
+  if (out.accent && !ACCENT_IDS.includes(out.accent)) out.accent = '';
+  if (out.density !== 'comfortable' && out.density !== 'compact') out.density = 'comfortable';
+  if (out.radius !== 'sm' && out.radius !== 'md' && out.radius !== 'lg') out.radius = 'md';
+  if (!['narrow', 'normal', 'wide', 'full'].includes(out.chatWidth)) out.chatWidth = 'normal';
   if (out.skillInstallScope !== 'user' && out.skillInstallScope !== 'project') out.skillInstallScope = 'user';
   if (out.fontScale < 0.8 || out.fontScale > 1.4) out.fontScale = 1;
   if (out.recentProjects.length > 12) out.recentProjects = out.recentProjects.slice(0, 12);

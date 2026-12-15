@@ -1,0 +1,147 @@
+/* ---------- side panel (Mức sử dụng / Trạng thái / Tác vụ nền) ---------- */
+.sidepanel {
+  width: 340px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--border);
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  animation: rise var(--dur) var(--ease);
+}
+
+.sidepanel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 12px 6px 18px;
+}
+
+.sidepanel-head h2 {
+  font-size: 1.05em;
+  margin: 0;
+}
+
+.sidepanel-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 16px 16px;
+}
+
+.sidepanel section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  padding: 10px 14px 12px;
+  margin-bottom: 10px;
+}
+
+.sidepanel h3,
+.tasks-panel h3 {
+  font-size: 0.8em;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin: 4px 0 8px;
+  font-family: var(--sans);
+}
+
+.usage-block {
+  margin: 10px 0;
+}
+
+.usage-block.limit {
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  background: var(--bg);
+}
+
+.usage-block.limit.stale {
+  opacity: 0.8;
+}
+
+.todo {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.todo li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 0.92em;
+}
+
+.todo li.completed {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.todo li.completed .todo-mark {
+  color: var(--green);
+}
+
+.todo li.inProgress {
+  color: var(--accent-ink);
+}
+
+.todo-mark {
+  width: 16px;
+  height: 1.5em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* ---------- background tasks ---------- */
+.task-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.task-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  margin-bottom: 8px;
+  background: var(--bg);
+}
+
+.sidepanel section .task-card {
+  background: var(--bg);
+}
+
+/* ---------- CLI update ---------- */
+.cli-update {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.cli-update .row.gap {
+  margin: 0;
+}
+
+.cli-update.compact {
+  margin-top: 8px;
+}
+
+.cli-update pre.output {
+  margin: 0;
+  max-height: 140px;
+  white-space: pre-wrap;
+}
+
+.limit-row {
+  margin: 8px 0 12px;
+}

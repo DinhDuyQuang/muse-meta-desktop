@@ -1,0 +1,40 @@
+.startup {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow-y: auto;
+}
+
+.startup-card {
+  max-width: 640px;
+  width: 100%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: var(--r-xl);
+  padding: 28px 32px;
+  box-shadow: var(--shadow);
+  animation: rise var(--dur-slow) var(--ease);
+}
+
+.startup-card h2 {
+  margin: 16px 0 8px;
+  font-size: 1.4em;
+}
+
+.startup-brand {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+pre.log {
+  max-height: 220px;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: 8px 10px;
+  font-size: 0.8em;
+  white-space: pre-wrap;
+}

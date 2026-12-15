@@ -1,0 +1,39 @@
+.toasts {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 200;
+  max-width: 420px;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  padding: 10px 14px;
+  box-shadow: var(--shadow-lg);
+  cursor: pointer;
+  font-size: 0.94em;
+  animation: rise var(--dur) var(--ease);
+}
+
+.toast-icon {
+  display: inline-flex;
+  margin-top: 2px;
+  color: var(--blue);
+  flex-shrink: 0;
+}
+
+.toast.error .toast-icon {
+  color: var(--red);
+}
+
+.toast.ok .toast-icon {
+  color: var(--green);
+}

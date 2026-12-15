@@ -1,4 +1,4 @@
-# Kiến trúc Muse Desktop (v0.3.2)
+# Kiến trúc Muse Desktop (v0.4, đang phát triển)
 
 Tài liệu mô tả mã nguồn hiện tại. Mọi chi tiết giao thức ở đây đã được đối chiếu với `src/shared/msp/msp.d.ts` (sinh từ Muse Code CLI 1.4.x).
 
@@ -32,11 +32,19 @@ Renderer (React, sandbox)  --IPC-->  Main (Electron, Node)  --stdio JSON-RPC--> 
 | `src/shared/ipc.ts` | Hợp đồng IPC (`MuseApi`, `DesktopPrefs`, `HostState`…) |
 | `src/shared/method-policy.ts` | Bảng phân loại method MSP |
 | `src/shared/msp/msp.d.ts` | Kiểu MSP sinh từ CLI (`npm run gen:msp`) |
-| `src/renderer/store.ts` | Store tự viết trên `useSyncExternalStore`; chứa gần như toàn bộ logic nghiệp vụ |
+| `src/renderer/store.ts` | Store tự viết trên `useSyncExternalStore`; chứa gần như toàn bộ logic nghiệp vụ. `screen` chọn màn hình chính (`dashboard` khi mở app, `chat`, `workflows`, `tasks`, `files`); `recentIds` (session gần đây, một `session/list`); `quickStart` cho ô bắt đầu nhanh |
+| `src/shared/themes.ts` | Bảng màu (7 họ Muse sáng/tối, 24 theme TUI), `ACCENTS`, `THEME_PAIRS`, `resolveTheme({ theme, colorMode, accent, systemDark, tuiTheme })`; dùng chung cho renderer và main (nền cửa sổ, `nativeTheme`) |
+| `src/renderer/themes.ts` | `applyPalette`: biến CSS màu + `data-light/density/radius/chat-width/motion` trên `<html>` |
+| `src/renderer/tasks.ts` | Tác vụ nền của mọi session: `task/list` của view live + `toolCall` chạy nền; poll 5 giây khi cửa sổ hiện, chỉ đọc; giữ `State.taskRows` |
+| `src/renderer/workflows.ts` | `collectWorkflows(views, sessions)`: mọi item `workflow` (tiến độ bước, subagent theo `workflowRunId`), memo theo identity; thuần, có kiểm tra đơn vị |
+| `src/renderer/styles/` | CSS theo token: `tokens.css` (màu, bóng, bo góc, mật độ, độ rộng chat, thời lượng chuyển động), rồi base, controls, layout, sidebar, tabs, dashboard, chat, panels, modal, settings, extensions, startup, toasts |
+| `src/renderer/components/Dashboard.tsx`, `Screens.tsx` | Dashboard; màn hình Tác vụ nền và trang chờ Workflows/File Explorer |
+| `src/renderer/components/Profile.tsx`, `AccountSection.tsx` | Hộp thoại Hồ sơ; phần đăng nhập dùng chung với Cài đặt ▸ Tài khoản |
+| `src/renderer/components/ui.tsx`, `Logo.tsx` | Control dùng chung (`Segmented`, `Switch`, `StatusChip`, `Card`, `Kpi`, `Field`); logo B |
 | `src/renderer/commands.ts` | Danh sách lệnh slash của TUI |
 | `src/renderer/components/` | Giao diện React |
 | `build/` | Script NSIS, `check-muse.ps1` (bộ cài kiểm tra CLI, chỉ đọc) |
-| `scripts/` | Build, sinh icon, e2e bằng provider `echo` |
+| `scripts/` | Build, sinh icon (`make-icon.mjs` vẽ logo B), e2e bằng provider `echo`; `check-units.mjs` (`npm run check`: độ tương phản theme/màu nhấn, `resolveTheme`, `collectWorkflows`); `shots.mjs <thư mục>` (chụp Dashboard, chat, Cài đặt, Hồ sơ ở chế độ sáng và tối, hồ sơ cô lập + provider echo, báo lỗi console của renderer) |
 
 ## Quy tắc vận hành (bất biến)
 
@@ -53,6 +61,7 @@ Renderer (React, sandbox)  --IPC-->  Main (Electron, Node)  --stdio JSON-RPC--> 
 - **Session view:** `read` (`session/read`) hoặc `live` (`session/resume`, chỉ khi người dùng thao tác qua `ensureLive`). Lịch sử: `inline`, `snapshot`, `anchoredSnapshot`; `none` thì phân trang `view/page` (tối đa 30×1000 event).
 - **Gộp event:** item cập nhật theo `revision`; `item/delta` nối vào trường theo đường dẫn có dấu chấm; `view/gap` lấp bằng `fillGap`; `settledPrompts` chặn thẻ approval/input đã xử lý hiện lại.
 - **Turn:** đang có turn thì gửi với `ifBusy: 'queue'`; có `turn/steer`, `turn/interrupt`, `turn/unqueue`. Tab nháp thành session thật (`session/start`) khi gửi tin đầu tiên.
+- **Màn hình:** app luôn mở ở Dashboard (tab cố định, không đóng được); tab cũ được khôi phục nhưng không được chọn. Bấm tab session hoặc mở session thì `screen = 'chat'`. Ctrl+W chỉ đóng tab session đang hiện.
 - **Sidebar:** workspace ghim → `session/list` lọc `workspaceRoot`, 40 dòng/trang; nhóm "Khác" phân trang danh sách không lọc. Tối đa 30 tab, lưu trong prefs.
 - **Xoá session:** CLI không có lệnh xoá. App chuyển `<museHome>\sessions\YYYY\MM\DD\<id>\` và `.msp-view-*\<id>` vào Thùng rác, sau khi kiểm tra đường dẫn và thử rename (20×400 ms) để phát hiện session đang mở ở nơi khác.
 - **Mở trong terminal:** nếu Desktop đang giữ session `live`, app restart host để nhả lease rồi chạy `muse resume <id>`.

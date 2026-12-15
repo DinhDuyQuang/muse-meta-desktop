@@ -28,7 +28,7 @@ export function SandboxNotice() {
         <button className="btn small primary" onClick={confirmDisableSandbox}>
           Tắt sandbox (--disable-sandbox)…
         </button>
-        <button className="btn small" onClick={() => setState({ modal: { kind: 'settings', tab: 'desktop' } })}>
+        <button className="btn small" onClick={() => setState({ modal: { kind: 'settings', tab: 'approval' } })}>
           Mở Cài đặt
         </button>
         <button className="btn small" onClick={() => setHidden(true)}>

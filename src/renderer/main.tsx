@@ -1,7 +1,22 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './components/App';
 import { bootstrap } from './store';
-import './styles.css';
+import { startTaskPolling } from './tasks';
+import './styles/tokens.css';
+import './styles/base.css';
+import './styles/controls.css';
+import './styles/layout.css';
+import './styles/sidebar.css';
+import './styles/tabs.css';
+import './styles/dashboard.css';
+import './styles/chat.css';
+import './styles/panels.css';
+import './styles/modal.css';
+import './styles/settings.css';
+import './styles/extensions.css';
+import './styles/startup.css';
+import './styles/toasts.css';
 
 void bootstrap();
+startTaskPolling();
 createRoot(document.getElementById('root')!).render(<App />);

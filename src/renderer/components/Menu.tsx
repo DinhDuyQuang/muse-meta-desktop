@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { IconCheck } from './Icons';
 
 export interface MenuItem {
   label: string;
@@ -17,7 +18,10 @@ export function Dropdown({
   up = false,
   title,
   className,
+  iconOnly,
 }: {
+  /** The trigger shows only an icon: `title` becomes its accessible name. */
+  iconOnly?: boolean;
   trigger: ReactNode;
   items: Array<MenuItem | 'sep' | { header: string }>;
   align?: 'left' | 'right';
@@ -42,7 +46,7 @@ export function Dropdown({
   }, [open]);
   return (
     <div className={`dropdown ${className || ''}`} ref={ref}>
-      <button type="button" className="dropdown-trigger" aria-haspopup="menu" aria-expanded={open} title={title} onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}>
+      <button type="button" className="dropdown-trigger" aria-haspopup="menu" aria-expanded={open} title={title} aria-label={iconOnly ? title : undefined} onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}>
         {trigger}
       </button>
       {open && (
@@ -67,7 +71,7 @@ export function Dropdown({
                   it.onClick();
                 }}
               >
-                <span className="check">{it.checked ? '✓' : ''}</span>
+                <span className="check">{it.checked ? <IconCheck size={14} /> : null}</span>
                 <span className="label">{it.label}</span>
                 {it.hint && <span className="hint">{it.hint}</span>}
               </button>

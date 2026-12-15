@@ -4,19 +4,24 @@ import { CLI_SUBCOMMANDS, SLASH_COMMANDS, type CommandInfo } from '../commands';
 import { renameSession, setState, toast, useStore, errorText } from '../store';
 import { Markdown } from './Markdown';
 import { Settings } from './Settings';
+import { Profile } from './Profile';
+import { Segmented } from './ui';
 import { IconX } from './Icons';
 
-export function Modal({ title, children, onClose, wide, footer }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean; footer?: ReactNode }) {
+export function Modal({ title, children, onClose, wide, footer, className = '' }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean; footer?: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && closeRef.current();
     document.addEventListener('keydown', onKey);
-    ref.current?.focus();
+    // Focus the dialog once on open (not on every render, which would steal focus from inputs).
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
+      <div className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
         <div className="modal-head">
           <h2>{title}</h2>
           <button className="icon-btn" aria-label="Đóng" onClick={onClose}>
@@ -178,15 +183,20 @@ function Feedback() {
     >
       {!caps.includes('feedback') && <p className="error-text small">Muse CLI không cấp quyền feedback cho kết nối này.</p>}
       <p className="small muted">Gửi qua Muse CLI (feedback/submit), dùng cùng cơ chế đồng ý và ẩn dữ liệu như /feedback trong TUI. Không dùng model.</p>
-      <label className="field">
+      <div className="field">
         <span>Loại</span>
-        <select className="input" value={cls} onChange={(e) => setCls(e.target.value as typeof cls)}>
-          <option value="bug">Lỗi</option>
-          <option value="badResult">Kết quả chưa tốt</option>
-          <option value="goodResult">Kết quả tốt</option>
-          <option value="other">Khác</option>
-        </select>
-      </label>
+        <Segmented
+          label="Loại phản hồi"
+          value={cls}
+          onChange={setCls}
+          options={[
+            { value: 'bug', label: 'Lỗi' },
+            { value: 'badResult', label: 'Kết quả chưa tốt' },
+            { value: 'goodResult', label: 'Kết quả tốt' },
+            { value: 'other', label: 'Khác' },
+          ]}
+        />
+      </div>
       <label className="field">
         <span>Nội dung</span>
         <textarea className="input" rows={5} value={note} onChange={(e) => setNote(e.target.value)} />
@@ -273,6 +283,8 @@ export function Modals() {
   switch (kind) {
     case 'settings':
       return <Settings />;
+    case 'profile':
+      return <Profile />;
     case 'confirm':
       return <Confirm />;
     case 'rename':

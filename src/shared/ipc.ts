@@ -34,6 +34,17 @@ export interface HostFlags {
 export interface DesktopPrefs {
   /** `cli` follows `tui.theme` from the CLI settings file (read-only). */
   theme: string;
+  /** Light/dark choice for paired themes (`system` follows Windows). */
+  colorMode: 'light' | 'dark' | 'system';
+  /** Accent id from ACCENTS (src/shared/themes.ts); '' = the theme's own. */
+  accent: string;
+  density: 'comfortable' | 'compact';
+  /** Corner radius of cards and controls. */
+  radius: 'sm' | 'md' | 'lg';
+  /** Max width of the chat column. */
+  chatWidth: 'narrow' | 'normal' | 'wide' | 'full';
+  /** `true`: always reduce motion. `false`: follow the Windows setting. */
+  reduceMotion: boolean;
   cliPathOverride: string;
   launchMode: LaunchMode;
   hostFlags: HostFlags;

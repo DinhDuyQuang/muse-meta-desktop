@@ -24,6 +24,7 @@ import type { CliFilesSnapshot, CliUpdateCheck, CliUpdateResult, DesktopPrefs, H
 import { uuidv7 } from '../shared/uuid';
 import { act, muse, read } from './api';
 import { samePath } from './format';
+import type { TaskRow } from './tasks';
 
 // ---------------------------------------------------------------------------
 // State
@@ -64,9 +65,12 @@ export interface Toast {
 }
 
 export type Panel = null | 'usage' | 'status' | 'tasks';
+/** What the main area shows. The app always opens on the Dashboard. */
+export type Screen = 'dashboard' | 'chat' | 'workflows' | 'tasks' | 'files';
 export type ModalState =
   | null
   | { kind: 'settings'; tab?: string }
+  | { kind: 'profile' }
   | { kind: 'help' }
   | { kind: 'feedback'; classification?: 'bug' | 'badResult' | 'goodResult' | 'other' }
   | { kind: 'recap'; sessionId: string; commandId: string }
@@ -113,8 +117,18 @@ export interface WsList {
 
 export const OTHER_WS = '__other__';
 
+/** Stable empty values: a store selector must not return a fresh [] on every call. */
+export const NO_TASKS: TaskRow[] = [];
+const NO_IDS: string[] = [];
+
 export interface State {
   host: HostState;
+  screen: Screen;
+  /** Latest root sessions across every project (Dashboard), ids into `sessions`. */
+  recentIds: string[];
+  /** Background tasks of every open session (see tasks.ts). */
+  taskRows: TaskRow[];
+  taskError: string;
   prefs: DesktopPrefs | null;
   cliFiles: CliFilesSnapshot | null;
   /** Workspace of the active tab (kept in sync by activateTab). */
@@ -159,6 +173,10 @@ export interface State {
 
 const initial: State = {
   host: { status: 'idle' },
+  screen: 'dashboard',
+  recentIds: NO_IDS,
+  taskRows: NO_TASKS,
+  taskError: '',
   prefs: null,
   cliFiles: null,
   project: '',
@@ -633,6 +651,7 @@ async function onHostReady(): Promise<void> {
   // `deleted` is kept for the whole run: a host started before the deletion
   // still lists the session until the next host start rebuilds its index.
   await refreshSessions();
+  void loadRecentSessions();
   // Restored tabs open read-only (session/read): no lease, no durable record.
   for (const t of state.tabs) if (t.sessionId && !state.views[t.sessionId]) void loadView(t.sessionId);
 }
@@ -879,8 +898,8 @@ function persistTabs(): void {
   void muse.prefs.set({ openTabs, activeTabIndex }).then((prefs) => setState({ prefs }));
 }
 
-/** Makes `key` the active tab and mirrors its facts into activeId/project/draft. */
-export function activateTab(key: string | null): void {
+/** Mirrors the facts of tab `key` into activeId/project/draft without changing the screen. */
+function selectTab(key: string | null): void {
   const tab = key ? state.tabs.find((t) => t.key === key) : undefined;
   const project = tab?.workspace || '';
   const changedWs = project !== state.project;
@@ -889,20 +908,64 @@ export function activateTab(key: string | null): void {
   persistTabs();
 }
 
+/** Makes `key` the active tab and shows the chat. */
+export function activateTab(key: string | null): void {
+  selectTab(key);
+  setState({ screen: 'chat' });
+}
+
+/** Switches the main area (Dashboard, chat, Workflows, Tác vụ nền, File Explorer). */
+export function showScreen(screen: Screen): void {
+  setState({ screen });
+  if (screen === 'dashboard') void loadRecentSessions();
+}
+
 function updateActiveTab(patch: Partial<Tab>): void {
   const key = state.activeTab;
   if (!key) return;
   setState((s) => ({ tabs: s.tabs.map((t) => (t.key === key ? { ...t, ...patch } : t)) }));
-  activateTab(key);
+  selectTab(key);
 }
 
+/** Restores the saved tabs (read-only until the user acts); the app still opens on the Dashboard. */
 function restoreTabs(prefs: DesktopPrefs): void {
   const tabs: Tab[] = (prefs.openTabs || [])
     .filter((t) => t && typeof t.workspace === 'string')
     .map((t) => ({ key: newKey(), sessionId: t.kind === 'session' && t.sessionId ? t.sessionId : null, workspace: t.workspace, draft: {} }));
   if (!tabs.length && prefs.lastProject) tabs.push({ key: newKey(), sessionId: null, workspace: prefs.lastProject, draft: {} });
   setState({ tabs });
-  activateTab(tabs[Math.min(prefs.activeTabIndex || 0, tabs.length - 1)]?.key ?? null);
+  selectTab(tabs[Math.min(prefs.activeTabIndex || 0, tabs.length - 1)]?.key ?? null);
+  setState({ screen: 'dashboard' });
+}
+
+/** Latest root sessions of every project for the Dashboard (one read-only `session/list`). */
+export async function loadRecentSessions(): Promise<void> {
+  if (state.host.status !== 'ready') return;
+  const r = await read<{ sessions: Session[] }>('session/list', { limit: 12 });
+  if (!r.ok) return;
+  const rows = r.result.sessions.filter((x) => (!x.kind || x.kind === 'root') && !state.deleted.includes(x.sessionId));
+  mergeRows(rows);
+  const ids = rows.map((x) => x.sessionId);
+  if (ids.join() !== state.recentIds.join()) setState({ recentIds: ids.length ? ids : NO_IDS });
+}
+
+/**
+ * Dashboard "Bắt đầu": a draft tab in `workspace` with the chosen model and
+ * effort, then the prompt is sent (runs from the Start click).
+ */
+export async function quickStart(text: string, workspace: string, modelId?: string, effort?: ReasoningEffort): Promise<boolean> {
+  if (!workspace) {
+    toast('Hãy thêm một thư mục dự án trước.', 'error');
+    return false;
+  }
+  newDraft(workspace);
+  const draft: Draft = { ...state.draft };
+  if (modelId) draft.modelId = modelId;
+  if (effort) draft.effort = effort;
+  updateActiveTab({ draft });
+  setState({ screen: 'chat' });
+  if (!text.trim()) return true;
+  return sendPrompt(text.trim(), []);
 }
 
 /** Opens a new draft tab ("Session mới") in a workspace (defaults to the active one). */
@@ -939,13 +1002,15 @@ export function closeTab(key: string): void {
   if (i < 0) return;
   const tabs = state.tabs.filter((t) => t.key !== key);
   setState({ tabs });
-  if (state.activeTab === key) activateTab((tabs[i] || tabs[i - 1])?.key ?? null);
+  if (state.activeTab === key) selectTab((tabs[i] || tabs[i - 1])?.key ?? null);
   else persistTabs();
+  // Last tab closed while chatting: back to the Dashboard.
+  if (!tabs.length && state.screen === 'chat') showScreen('dashboard');
 }
 
 export function closeOtherTabs(key: string): void {
   setState((s) => ({ tabs: s.tabs.filter((t) => t.key === key) }));
-  activateTab(key);
+  selectTab(key);
 }
 
 export function moveTab(from: string, to: string): void {
@@ -981,6 +1046,7 @@ function forgetSession(id: string): void {
       views,
       wsLists,
       sessions: s.sessions.filter((x) => x.sessionId !== id),
+      recentIds: s.recentIds.includes(id) ? s.recentIds.filter((x) => x !== id) : s.recentIds,
       deleted: [...s.deleted, id],
       selection: s.selection ? s.selection.filter((x) => x !== id) : null,
     };
@@ -1499,7 +1565,7 @@ export function confirmDisableSandbox(): void {
       body:
         'Muse CLI ở chế độ serve báo sandbox không khả dụng trên Windows, nên mọi lệnh shell của model đều bị chặn. ' +
         'Bật --disable-sandbox sẽ cho lệnh shell chạy trực tiếp với quyền của tài khoản Windows của bạn (không giới hạn file/mạng). ' +
-        'Các lệnh vẫn đi qua cơ chế phê duyệt như cũ. Desktop sẽ khởi động lại kết nối tới Muse CLI; có thể tắt lại trong Cài đặt ▸ Desktop.',
+        'Các lệnh vẫn đi qua cơ chế phê duyệt như cũ. Desktop sẽ khởi động lại kết nối tới Muse CLI; có thể bật lại trong Cài đặt ▸ Phê duyệt & quyền.',
       confirmLabel: 'Tắt sandbox và kết nối lại',
       onConfirm: async () => {
         const anyRunning = Object.values(state.views).some((x) => x.mode === 'live' && x.activeTurnId);

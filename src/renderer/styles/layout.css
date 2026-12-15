@@ -1,0 +1,98 @@
+.app {
+  display: flex;
+  height: 100%;
+}
+
+.main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.main-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.conversation {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Full-width screens (Dashboard, Workflows, Tác vụ nền, File Explorer) */
+.screen {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+  animation: rise var(--dur) var(--ease);
+}
+
+.screen-inner {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: var(--pad-page-y) var(--pad-page-x) 40px;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--gap) + 6px);
+}
+
+.screen-inner.narrow {
+  max-width: 920px;
+}
+
+.screen-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.screen-head h1 {
+  margin: 0;
+  font-size: 1.6em;
+}
+
+.screen-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-ctl);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.ui-card.placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 48px 24px;
+  gap: 6px;
+}
+
+.ui-card.placeholder h2 {
+  margin: 8px 0 0;
+  font-size: 1.2em;
+}
+
+.ui-card.placeholder p {
+  margin: 2px 0;
+  max-width: 520px;
+}
+
+.placeholder-icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--r-xl);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}

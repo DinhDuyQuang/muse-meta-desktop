@@ -15,15 +15,20 @@ const out = resolve(process.argv[2] || 'e2e.png');
 const userData = mkdtempSync(join(tmpdir(), 'muse-desktop-e2e-'));
 const project = join(userData, 'project');
 mkdirSync(project);
-writeFileSync(join(userData, 'desktop-prefs.json'), JSON.stringify({ lastProject: project, recentProjects: [project] }));
+writeFileSync(join(userData, 'desktop-prefs.json'), JSON.stringify({ lastProject: project, recentProjects: [project], cliDefaultsApplied: true, browserMcpPrompted: true }));
 
 const js = `
   (function () {
-    const ta = document.querySelector('textarea');
-    const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-    set.call(ta, 'Xin chào từ bài kiểm tra Desktop **markdown**');
-    ta.dispatchEvent(new Event('input', { bubbles: true }));
-    setTimeout(() => document.querySelector('.composer-bar .btn.primary').click(), 400);
+    // The app opens on the Dashboard; the restored draft tab holds the chat.
+    const tab = document.querySelector('.tabbar .tab:not(.dash)');
+    if (tab) tab.click();
+    setTimeout(() => {
+      const ta = document.querySelector('.composer textarea');
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      set.call(ta, 'Xin chào từ bài kiểm tra Desktop **markdown**');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      setTimeout(() => document.querySelector('.composer-bar .btn.primary').click(), 400);
+    }, 400);
   })();`;
 
 const env = {

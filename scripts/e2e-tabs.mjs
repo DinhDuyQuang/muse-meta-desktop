@@ -23,7 +23,7 @@ const wsB = join(root, 'project-beta');
 for (const d of [userData, dataHome, wsA, wsB]) mkdirSync(d, { recursive: true });
 writeFileSync(
   join(userData, 'desktop-prefs.json'),
-  JSON.stringify({ workspaces: [wsA, wsB], expandedProjects: [wsA, wsB], lastProject: wsA, openTabs: [{ kind: 'draft', workspace: wsA }], activeTabIndex: 0 }),
+  JSON.stringify({ workspaces: [wsA, wsB], expandedProjects: [wsA, wsB], lastProject: wsA, openTabs: [{ kind: 'draft', workspace: wsA }], activeTabIndex: 0, cliDefaultsApplied: true, browserMcpPrompted: true }),
 );
 
 // Runs inside the renderer. Drives the real UI like a user would.
@@ -38,6 +38,8 @@ const js = `
   };
   const send = async (text) => { type(text); await sleep(300); document.querySelector('.composer-bar .btn.primary').click(); };
 
+  // The app opens on the Dashboard; open the restored draft tab first.
+  (await until(() => document.querySelector('.tabbar .tab:not(.dash)'))).click();
   await until(() => document.querySelector('.composer textarea'));
   await send('Xin chào từ dự án **alpha**');
   await until(() => [...document.querySelectorAll('.msg.agent')].some((m) => m.textContent.includes('alpha')));

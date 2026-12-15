@@ -3,8 +3,9 @@ import type { Item } from '../../shared/msp/msp';
 import { muse, read } from '../api';
 import { duration, prettyJson } from '../format';
 import { errorText, toast } from '../store';
+import { stepState } from '../workflows';
 import { Markdown } from './Markdown';
-import { IconChevron, IconCopy } from './Icons';
+import { IconCheck, IconChevron, IconCopy, IconGlobe, IconWorkflow, IconX } from './Icons';
 
 const STATUS_LABEL: Record<string, string> = {
   inProgress: 'đang chạy',
@@ -13,10 +14,21 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: 'đã huỷ',
   rejected: 'bị từ chối',
   timedOut: 'hết giờ',
+  succeeded: 'xong',
+  running: 'đang chạy',
+  skipped: 'bỏ qua',
+  pending: 'chờ',
 };
 
 function StatusPill({ status }: { status: string }) {
-  return <span className={`pill ${status}`}>{STATUS_LABEL[status] || status}</span>;
+  const icon =
+    status === 'completed' || status === 'succeeded' ? <IconCheck size={11} /> : status === 'inProgress' || status === 'running' ? <span className="pill-spin" aria-hidden="true" /> : status === 'failed' || status === 'rejected' || status === 'timedOut' ? <IconX size={11} /> : null;
+  return (
+    <span className={`pill ${status}`}>
+      {icon}
+      {STATUS_LABEL[status] || status}
+    </span>
+  );
 }
 
 function Collapsible({ head, children, defaultOpen = false, className = '' }: { head: React.ReactNode; children: React.ReactNode; defaultOpen?: boolean; className?: string }) {
@@ -169,27 +181,41 @@ export function ItemView({ item, sessionId }: { item: Item; sessionId: string })
           {item.failureReason && <div className="error-text small">{item.failureReason}</div>}
         </div>
       );
-    case 'workflow':
+    case 'workflow': {
+      const children = Array.isArray(item.children) ? item.children : [];
+      const states = children.map(stepState);
+      const done = states.filter((s) => s === 'done' || s === 'failed').length;
       return (
         <div className={`card workflow ${item.status}`}>
           <div className="card-head">
+            <IconWorkflow size={15} />
             <strong>Workflow{item.entryId ? ` · ${item.entryId}` : ''}</strong>
             {item.paused && <span className="pill">tạm dừng</span>}
             <StatusPill status={item.status} />
+            {children.length > 0 && <span className="muted small">{done}/{children.length} bước</span>}
           </div>
-          {item.children && item.children.length > 0 && (
-            <ul className="small plain">
-              {item.children.map((c: any) => (
-                <li key={`${c.childId}-${c.attempt}`}>
-                  <StatusPill status={c.status} /> {c.label || c.childId}
-                </li>
-              ))}
-            </ul>
+          {children.length > 0 && (
+            <>
+              <div className="steps" role="img" aria-label={`${done}/${children.length} bước xong`}>
+                {children.map((c, i) => (
+                  <i key={`${c.childId}-${c.attempt}`} className={states[i]} title={`${c.label || c.childId}: ${c.status}`} />
+                ))}
+              </div>
+              <ul className="small plain step-list">
+                {children.map((c, i) => (
+                  <li key={`${c.childId}-${c.attempt}`} className={states[i]}>
+                    <StatusPill status={states[i] === 'failed' ? 'failed' : c.status} /> {c.label || c.childId}
+                    {c.durationMs ? <span className="muted"> · {duration(c.durationMs)}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
           {item.finalSummary && <Markdown text={item.finalSummary} />}
           {item.message && <div className="small muted">{item.message}</div>}
         </div>
       );
+    }
     case 'compaction':
       return (
         <div className="divider">
@@ -202,7 +228,11 @@ export function ItemView({ item, sessionId }: { item: Item; sessionId: string })
     case 'sideChat':
       return <div className="internal small">Side chat đã mở{item.sideSessionId ? ` (${item.sideSessionId.slice(0, 8)})` : ''}</div>;
     case 'webSearch':
-      return <div className="internal small">🔎 {item.fallbackText || 'Tìm kiếm web'} · {STATUS_LABEL[item.status] || item.status}</div>;
+      return (
+        <div className="internal small">
+          <IconGlobe size={13} /> {item.fallbackText || 'Tìm kiếm web'} · {STATUS_LABEL[item.status] || item.status}
+        </div>
+      );
     case 'reminderChild':
     case 'hookRun':
     case 'monitorFeed':

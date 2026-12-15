@@ -1,28 +1,109 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ActivityEntry, CliInfo, DesktopPrefs } from '../../shared/ipc';
 import type { ReasoningEffort } from '../../shared/msp/msp';
 import { CLASS_LABEL } from '../../shared/method-policy';
 import { act, muse, read } from '../api';
 import { EFFORTS } from '../commands';
 import { dateTime } from '../format';
-import { errorText, refreshAccount, refreshCliFiles, setAutoApprove, setState, toast, updatePrefs, useStore } from '../store';
-import { THEME_IDS } from '../themes';
+import { errorText, refreshCliFiles, setAutoApprove, setState, toast, updatePrefs, useStore } from '../store';
+import { ACCENTS, familyOf, MUSE_FAMILIES, resolveTheme, THEME_PAIRS, THEMES, TUI_THEME_IDS, type Palette } from '../themes';
+import { AccountSection } from './AccountSection';
 import { CliUpdateBox } from './CliUpdate';
 import { HooksTab, McpTab, PluginsTab, SkillsTab } from './Extensions';
 import { Modal } from './Modals';
+import { Field, Segmented, StatusChip, Switch } from './ui';
+import {
+  IconCheck,
+  IconCpu,
+  IconCube,
+  IconHook,
+  IconMonitor,
+  IconMoon,
+  IconPalette,
+  IconPlug,
+  IconSearch,
+  IconSettings,
+  IconShield,
+  IconSliders,
+  IconSpark,
+  IconStethoscope,
+  IconSun,
+  IconUser,
+  IconX,
+} from './Icons';
 
-type Tab = 'cli' | 'account' | 'skills' | 'mcp' | 'plugins' | 'hooks' | 'appearance' | 'desktop' | 'diagnostics';
-const TABS: Array<{ id: Tab; label: string }> = [
-  { id: 'desktop', label: 'Chung' },
-  { id: 'appearance', label: 'Giao diện' },
-  { id: 'skills', label: 'Skills' },
-  { id: 'mcp', label: 'MCP' },
-  { id: 'plugins', label: 'Plugins' },
-  { id: 'hooks', label: 'Hooks' },
-  { id: 'cli', label: 'Cấu hình Muse CLI' },
-  { id: 'account', label: 'Tài khoản' },
-  { id: 'diagnostics', label: 'Chẩn đoán' },
+type Tab = 'general' | 'appearance' | 'model' | 'approval' | 'skills' | 'mcp' | 'plugins' | 'hooks' | 'cli' | 'account' | 'runtime' | 'diagnostics';
+
+interface TabDef {
+  id: Tab;
+  label: string;
+  desc: string;
+  icon: ReactNode;
+}
+
+const GROUPS: Array<{ label: string; tabs: TabDef[] }> = [
+  {
+    label: 'Ứng dụng',
+    tabs: [
+      { id: 'general', label: 'Chung', desc: 'File cài đặt của Desktop và hiển thị transcript.', icon: <IconSettings size={16} /> },
+      { id: 'appearance', label: 'Giao diện', desc: 'Chế độ sáng/tối, theme, màu nhấn, mật độ, cỡ chữ, bo góc, độ rộng khung chat và chuyển động.', icon: <IconPalette size={16} /> },
+      { id: 'model', label: 'Model', desc: 'Model và mức suy luận cho session mới.', icon: <IconCpu size={16} /> },
+      { id: 'approval', label: 'Phê duyệt & quyền', desc: 'Tự động cho phép công cụ, tin cậy dự án và sandbox của muse serve.', icon: <IconShield size={16} /> },
+    ],
+  },
+  {
+    label: 'Mở rộng',
+    tabs: [
+      { id: 'skills', label: 'Skills', desc: 'Skills của Muse CLI (toàn cục và dự án), cài từ GitHub.', icon: <IconSpark size={16} /> },
+      { id: 'mcp', label: 'MCP', desc: 'Máy chủ MCP: xem, sửa JSON, thêm mới và áp dụng ngay.', icon: <IconPlug size={16} /> },
+      { id: 'plugins', label: 'Plugins', desc: 'Plugin và marketplace của Muse CLI.', icon: <IconCube size={16} /> },
+      { id: 'hooks', label: 'Hooks', desc: 'Hook đang cấu hình trong settings.json của Muse CLI.', icon: <IconHook size={16} /> },
+    ],
+  },
+  {
+    label: 'Muse CLI',
+    tabs: [
+      { id: 'cli', label: 'Cấu hình Muse CLI', desc: 'Cấu hình thật của Muse CLI, đọc và ghi qua chính CLI.', icon: <IconSliders size={16} /> },
+      { id: 'account', label: 'Tài khoản', desc: 'Đăng nhập, API key và đăng xuất (do Muse CLI thực hiện).', icon: <IconUser size={16} /> },
+      { id: 'runtime', label: 'CLI/Runtime', desc: 'Vị trí và phiên bản Muse CLI, cập nhật, cách khởi chạy.', icon: <IconMonitor size={16} /> },
+    ],
+  },
+  {
+    label: 'Hỗ trợ',
+    tabs: [{ id: 'diagnostics', label: 'Chẩn đoán', desc: 'Kết nối, quyền được cấp, nhật ký thao tác với Muse CLI.', icon: <IconStethoscope size={16} /> }],
+  },
 ];
+const ALL_TABS = GROUPS.flatMap((g) => g.tabs);
+
+/** Old tab ids still accepted by `{ kind: 'settings', tab }`. */
+const TAB_ALIASES: Record<string, Tab> = { desktop: 'runtime' };
+
+/** Search index: Vietnamese and English words per section. */
+const SETTINGS_INDEX: Array<{ tab: Tab; title: string; keywords: string[] }> = [
+  { tab: 'general', title: 'Chung', keywords: ['chung', 'general', 'file cài đặt', 'usersettings', 'json', 'thư mục', 'nội bộ', 'internal', 'hook', 'reminder', 'transcript'] },
+  { tab: 'appearance', title: 'Giao diện', keywords: ['giao diện', 'appearance', 'theme', 'chủ đề', 'sáng', 'tối', 'light', 'dark', 'hệ thống', 'system', 'màu', 'màu nhấn', 'accent', 'xanh', 'blue', 'green', 'hồng', 'mật độ', 'density', 'gọn', 'compact', 'cỡ chữ', 'font', 'bo góc', 'radius', 'độ rộng', 'chat width', 'chuyển động', 'motion', 'animation', 'tui'] },
+  { tab: 'model', title: 'Model', keywords: ['model', 'mô hình', 'effort', 'suy luận', 'reasoning', 'mặc định', 'default', 'muse-spark'] },
+  { tab: 'approval', title: 'Phê duyệt & quyền', keywords: ['phê duyệt', 'approval', 'tự động cho phép', 'allow', 'apply', 'allowall', 'quyền', 'permission', 'tin cậy', 'trust', 'sandbox', 'network', 'mạng'] },
+  { tab: 'skills', title: 'Skills', keywords: ['skill', 'skills', 'github', 'cài', 'install', 'blender'] },
+  { tab: 'mcp', title: 'MCP', keywords: ['mcp', 'server', 'máy chủ', 'browser', 'json', 'chrome'] },
+  { tab: 'plugins', title: 'Plugins', keywords: ['plugin', 'plugins', 'marketplace', 'tiện ích'] },
+  { tab: 'hooks', title: 'Hooks', keywords: ['hook', 'hooks', 'sự kiện', 'event'] },
+  { tab: 'cli', title: 'Cấu hình Muse CLI', keywords: ['cấu hình', 'config', 'settings.json', 'cli', 'web search', 'web fetch', 'workflow', 'artifact', 'provider'] },
+  { tab: 'account', title: 'Tài khoản', keywords: ['tài khoản', 'account', 'đăng nhập', 'login', 'đăng xuất', 'logout', 'api key', 'khoá', 'meta'] },
+  { tab: 'runtime', title: 'CLI/Runtime', keywords: ['runtime', 'cli', 'phiên bản', 'version', 'cập nhật', 'update', 'đường dẫn', 'path', 'launcher', 'binary', 'khởi chạy', 'docker'] },
+  { tab: 'diagnostics', title: 'Chẩn đoán', keywords: ['chẩn đoán', 'diagnostics', 'nhật ký', 'log', 'activity', 'stderr', 'kết nối lại', 'restart', 'sandbox', 'quyền được cấp'] },
+];
+
+/** Lower-case, accents removed (đ → d), for diacritic-insensitive search. */
+function fold(s: string): string {
+  return s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+}
+
+function matchTabs(q: string): Tab[] {
+  const f = fold(q.trim());
+  if (!f) return ALL_TABS.map((t) => t.id);
+  return SETTINGS_INDEX.filter((e) => fold(e.title).includes(f) || e.keywords.some((k) => fold(k).includes(f))).map((e) => e.tab);
+}
 
 type Val = string | boolean | null;
 
@@ -81,18 +162,24 @@ function CliTab() {
     const cur = (k in edits ? edits[k] : values[k]) as Val | undefined;
     const managed = sch.constraint ? <span className="pill">được quản lý</span> : null;
     const set = (v: Val) => setEdits((e) => ({ ...e, [k]: v }));
-    let input: React.ReactNode;
+    let input: ReactNode;
     if (sch.type === 'boolean') {
       input = (
-        <select className="input" value={cur === undefined || cur === null ? '' : String(cur)} onChange={(e) => set(e.target.value === '' ? null : e.target.value === 'true')}>
-          <option value="">(mặc định)</option>
-          <option value="true">Bật</option>
-          <option value="false">Tắt</option>
-        </select>
+        <Segmented
+          small
+          label={KEY_LABEL[k] || k}
+          value={cur === undefined || cur === null ? '' : String(cur)}
+          onChange={(v) => set(v === '' ? null : v === 'true')}
+          options={[
+            { value: '', label: 'Mặc định' },
+            { value: 'true', label: 'Bật' },
+            { value: 'false', label: 'Tắt' },
+          ]}
+        />
       );
     } else if (k === 'model' && models) {
       input = (
-        <select className="input" value={(cur as string) ?? ''} onChange={(e) => set(e.target.value || null)}>
+        <select className="input" aria-label={KEY_LABEL[k]} value={(cur as string) ?? ''} onChange={(e) => set(e.target.value || null)}>
           <option value="">(mặc định của provider)</option>
           {models.models.map((m) => (
             <option key={m.modelId} value={m.modelId}>
@@ -104,7 +191,7 @@ function CliTab() {
       );
     } else if (k === 'permissions.default_profile' && profiles.length) {
       input = (
-        <select className="input" value={(cur as string) ?? ''} onChange={(e) => set(e.target.value || null)}>
+        <select className="input" aria-label={KEY_LABEL[k]} value={(cur as string) ?? ''} onChange={(e) => set(e.target.value || null)}>
           <option value="">(mặc định)</option>
           {profiles.map((p) => (
             <option key={p.profileId} value={p.profileId}>
@@ -115,7 +202,7 @@ function CliTab() {
       );
     } else if (Array.isArray(sch.enum)) {
       input = (
-        <select className="input" value={(cur as string) ?? ''} onChange={(e) => set(e.target.value || null)}>
+        <select className="input" aria-label={KEY_LABEL[k] || k} value={(cur as string) ?? ''} onChange={(e) => set(e.target.value || null)}>
           <option value="">(mặc định)</option>
           {sch.enum.map((o: string) => (
             <option key={o} value={o}>
@@ -125,7 +212,7 @@ function CliTab() {
         </select>
       );
     } else {
-      input = <input className="input" value={(cur as string) ?? ''} placeholder="(mặc định)" onChange={(e) => set(e.target.value === '' ? null : e.target.value)} />;
+      input = <input className="input" aria-label={KEY_LABEL[k] || k} value={(cur as string) ?? ''} placeholder="(mặc định)" onChange={(e) => set(e.target.value === '' ? null : e.target.value)} />;
     }
     return (
       <div key={k} className={`setting ${k in edits ? 'dirty' : ''}`}>
@@ -151,7 +238,7 @@ function CliTab() {
         </p>
       )}
       {err && <p className="error-text small">{err}</p>}
-      {schema && keys.map(control)}
+      <div className="settings-group">{schema && keys.map(control)}</div>
       {confirming ? (
         <div className="confirm-inline">
           <strong>Ghi {changes.length} thay đổi vào cấu hình Muse CLI?</strong>
@@ -194,103 +281,38 @@ function CliTab() {
   );
 }
 
-function AccountTab() {
-  const account = useStore((s) => s.account);
-  const login = useStore((s) => s.login);
-  const files = useStore((s) => s.cliFiles);
-  const [apiKey, setApiKey] = useState('');
-  const [confirmLogout, setConfirmLogout] = useState(false);
+// ---------------------------------------------------------------------------
+// Giao diện
+// ---------------------------------------------------------------------------
 
-  const start = async (type: 'deviceCode' | 'apiKey') => {
-    const r = await act<{ verificationUrl?: string; userCode?: string }>('account/loginStart', type === 'apiKey' ? { type, apiKey } : { type });
-    if (!r.ok) return toast(errorText(r.error), 'error');
-    setApiKey('');
-    if (type === 'deviceCode') {
-      setState({ login: { verificationUrl: r.result.verificationUrl, userCode: r.result.userCode } });
-      if (r.result.verificationUrl) void muse.shell.openExternal(r.result.verificationUrl);
-    } else {
-      toast('Đã lưu API key qua Muse CLI.', 'ok');
-      void refreshAccount();
-    }
-  };
-
+function Swatch({ p }: { p: Palette }) {
   return (
-    <div>
-      <div className="kv">
-        <span>Trạng thái</span>
-        <strong>{account ? account.state : '—'}</strong>
-      </div>
-      {account?.label && (
-        <div className="kv">
-          <span>Tài khoản</span>
-          <span>{account.label}</span>
-        </div>
-      )}
-      {files && (
-        <div className="kv">
-          <span>File thông tin đăng nhập</span>
-          <code className="small">{files.authPath}</code>
-        </div>
-      )}
-      <p className="small muted">Desktop không đọc nội dung file thông tin đăng nhập. Mọi thao tác đăng nhập/đăng xuất đều do Muse CLI thực hiện.</p>
-      {login?.verificationUrl && !login.outcome && (
-        <div className="confirm-inline">
-          <div>Mở trang sau để đăng nhập và xác nhận mã:</div>
-          <div className="code-row">
-            <code>{login.verificationUrl}</code>
-            <button className="btn small" onClick={() => void muse.shell.openExternal(login.verificationUrl!)}>
-              Mở
-            </button>
-          </div>
-          <div>
-            Mã: <strong className="usercode">{login.userCode}</strong>
-          </div>
-          <button className="btn small" onClick={() => void act('account/loginCancel').then(() => setState({ login: null }))}>
-            Huỷ đăng nhập
-          </button>
-        </div>
-      )}
-      <div className="row gap wrap">
-        <button className="btn primary" onClick={() => void start('deviceCode')}>
-          Đăng nhập tài khoản Meta
-        </button>
-        <button className="btn" onClick={() => void muse.cli.openTerminal({ args: ['login'] })}>
-          muse login trong terminal
-        </button>
-      </div>
-      <div className="row gap">
-        <input className="input grow" type="password" placeholder="Hoặc nhập API key" value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" />
-        <button className="btn" disabled={!apiKey.trim()} onClick={() => void start('apiKey')}>
-          Lưu API key
-        </button>
-      </div>
-      {account && account.state !== 'loggedOut' && (
-        <div className="row gap">
-          {confirmLogout ? (
-            <>
-              <span className="small">Muse CLI sẽ xoá thông tin đăng nhập đã lưu. Tiếp tục?</span>
-              <button className="btn" onClick={() => setConfirmLogout(false)}>
-                Huỷ
-              </button>
-              <button
-                className="btn danger"
-                onClick={async () => {
-                  const r = await act('account/logout');
-                  setConfirmLogout(false);
-                  if (!r.ok) toast(errorText(r.error), 'error');
-                  else void refreshAccount();
-                }}
-              >
-                Đăng xuất
-              </button>
-            </>
-          ) : (
-            <button className="btn danger" onClick={() => setConfirmLogout(true)}>
-              Đăng xuất…
-            </button>
-          )}
-        </div>
-      )}
+    <span className="swatch" style={{ background: p.bg, borderColor: p.border }} aria-hidden="true">
+      <i style={{ background: p.panel }} />
+      <b style={{ background: p.surface, borderColor: p.border }}>
+        <em style={{ background: p.accent }} />
+      </b>
+    </span>
+  );
+}
+
+/** Radio group of cards with arrow-key navigation. */
+function CardGroup({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const onKey = (e: React.KeyboardEvent) => {
+    const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'];
+    if (!keys.includes(e.key)) return;
+    const items = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)') || []);
+    const i = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (i < 0) return;
+    e.preventDefault();
+    const next = items[(i + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length];
+    next.focus();
+    next.click();
+  };
+  return (
+    <div ref={ref} role="radiogroup" aria-label={label} className={className} onKeyDown={onKey}>
+      {children}
     </div>
   );
 }
@@ -298,139 +320,171 @@ function AccountTab() {
 function AppearanceTab() {
   const prefs = useStore((s) => s.prefs);
   const tui = useStore((s) => s.cliFiles?.tuiTheme);
+  const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
   if (!prefs) return null;
+  const wantDark = prefs.colorMode === 'dark' || (prefs.colorMode === 'system' && systemDark);
+  const family = familyOf(prefs.theme);
+  const paired = prefs.theme !== 'cli' && !!THEME_PAIRS[prefs.theme];
+  const set = (patch: Partial<DesktopPrefs>) => void updatePrefs(patch);
+  const activeFamilyId = family?.id;
+  const shownLight = resolveTheme({ theme: prefs.theme, colorMode: prefs.colorMode, systemDark, tuiTheme: tui }).palette.light;
+  const accentRadio = (id: string, label: string, color: string | null) => {
+    const on = prefs.accent === id;
+    return (
+      <button key={id || 'theme'} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} className={`accent-dot ${on ? 'on' : ''}`} title={label} onClick={() => set({ accent: id })}>
+        <span className="accent-fill" style={color ? { background: color } : undefined} aria-hidden="true">
+          {on && <IconCheck size={14} />}
+        </span>
+        <span className="accent-label">{label}</span>
+      </button>
+    );
+  };
+
   return (
-    <div>
-      <label className="field">
-        <span>Theme</span>
-        <select className="input" value={prefs.theme} onChange={(e) => void updatePrefs({ theme: e.target.value })}>
-          <option value="cli">Theo Muse CLI (tui.theme = {tui || 'mặc định'})</option>
-          {THEME_IDS.map((t) => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p className="small muted">Danh sách theme giống /theme trong TUI. Lựa chọn ở đây chỉ áp dụng cho Desktop; Desktop không ghi tui.theme của CLI.</p>
-      <label className="field">
-        <span>Cỡ chữ</span>
-        <input type="range" min={0.85} max={1.3} step={0.05} value={prefs.fontScale} onChange={(e) => void updatePrefs({ fontScale: Number(e.target.value) })} />
-      </label>
-      <div className="theme-grid">
-        {THEME_IDS.map((t) => (
-          <button key={t} className={`theme-swatch ${prefs.theme === t ? 'on' : ''}`} onClick={() => void updatePrefs({ theme: t })} title={t}>
-            {t}
-          </button>
-        ))}
+    <div className="appearance">
+      <div className="settings-group">
+        <Field
+          label="Chế độ màu"
+          hint={
+            prefs.theme === 'cli'
+              ? 'Đang theo theme của Muse CLI nên chế độ màu không áp dụng.'
+              : !paired
+                ? `Theme ${prefs.theme} chỉ có một biến thể nên chế độ màu không áp dụng.`
+                : 'Theo hệ thống: đổi theo cài đặt sáng/tối của Windows.'
+          }
+        >
+          <Segmented
+            label="Chế độ màu"
+            value={prefs.colorMode}
+            onChange={(v) => {
+              // Keep the stored id on the variant that matches the new mode.
+              const dark = v === 'dark' || (v === 'system' && systemDark);
+              const pair = THEME_PAIRS[prefs.theme];
+              const themeFix = pair && prefs.theme !== 'cli' && THEMES[prefs.theme].light === dark ? { theme: pair } : {};
+              set({ colorMode: v, ...themeFix });
+            }}
+            options={[
+              { value: 'light', label: <><IconSun size={14} /> Sáng</> },
+              { value: 'dark', label: <><IconMoon size={14} /> Tối</> },
+              { value: 'system', label: <><IconMonitor size={14} /> Theo hệ thống</> },
+            ]}
+          />
+        </Field>
+      </div>
+
+      <h3 className="settings-sub">Theme Muse</h3>
+      <p className="small muted">Nền kem ấm của Muse với màu nhấn hồng, các sắc xanh dương và xanh lá. Mỗi theme có bản sáng và tối.</p>
+      <CardGroup label="Theme Muse" className="theme-gallery">
+        {MUSE_FAMILIES.map((f) => {
+          const on = activeFamilyId === f.id && prefs.theme !== 'cli';
+          return (
+            <button key={f.id} type="button" role="radio" aria-checked={on} tabIndex={on || (!activeFamilyId && f.id === 'rose') ? 0 : -1} className={`theme-card ${on ? 'on' : ''}`} onClick={() => set({ theme: wantDark ? f.darkId : f.lightId })}>
+              <span className="theme-card-swatches">
+                <Swatch p={THEMES[f.lightId]} />
+                <Swatch p={THEMES[f.darkId]} />
+              </span>
+              <span className="theme-card-label">
+                {on && <IconCheck size={14} />} {f.label}
+              </span>
+            </button>
+          );
+        })}
+      </CardGroup>
+
+      <h3 className="settings-sub">Theme của TUI</h3>
+      <p className="small muted">Giống /theme trong TUI. Lựa chọn ở đây chỉ áp dụng cho Desktop; Desktop không ghi tui.theme của CLI.</p>
+      <CardGroup label="Theme của TUI" className="theme-grid">
+        <button type="button" role="radio" aria-checked={prefs.theme === 'cli'} tabIndex={prefs.theme === 'cli' ? 0 : -1} className={`theme-chip ${prefs.theme === 'cli' ? 'on' : ''}`} onClick={() => set({ theme: 'cli' })}>
+          <IconMonitor size={14} /> Theo Muse CLI (tui.theme = {tui || 'mặc định'})
+        </button>
+        {TUI_THEME_IDS.map((t) => {
+          const p = THEMES[t];
+          const on = prefs.theme === t;
+          return (
+            <button key={t} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} className={`theme-chip ${on ? 'on' : ''}`} onClick={() => set({ theme: t })} title={t}>
+              <span className="mini-swatch" style={{ background: p.bg, borderColor: p.border }} aria-hidden="true">
+                <em style={{ background: p.accent }} />
+              </span>
+              <span className="ellipsis">{t}</span>
+            </button>
+          );
+        })}
+      </CardGroup>
+
+      <h3 className="settings-sub">Màu nhấn</h3>
+      <CardGroup label="Màu nhấn" className="accent-grid">
+        {accentRadio('', 'Theo theme', null)}
+        {ACCENTS.map((a) => accentRadio(a.id, a.label, shownLight ? a.light.accent : a.dark.accent))}
+      </CardGroup>
+
+      <div className="settings-group">
+        <Field label="Mật độ" hint="Gọn: khoảng cách nhỏ hơn, hiện được nhiều nội dung hơn.">
+          <Segmented label="Mật độ" value={prefs.density} onChange={(v) => set({ density: v })} options={[{ value: 'comfortable', label: 'Thoải mái' }, { value: 'compact', label: 'Gọn' }]} />
+        </Field>
+        <Field label="Bo góc" hint="Độ bo của thẻ và nút.">
+          <Segmented label="Bo góc" value={prefs.radius} onChange={(v) => set({ radius: v })} options={[{ value: 'sm', label: 'Nhỏ' }, { value: 'md', label: 'Vừa' }, { value: 'lg', label: 'Lớn' }]} />
+        </Field>
+        <Field label="Độ rộng khung chat" hint="Chiều rộng tối đa của cột hội thoại.">
+          <Segmented
+            label="Độ rộng khung chat"
+            value={prefs.chatWidth}
+            onChange={(v) => set({ chatWidth: v })}
+            options={[{ value: 'narrow', label: 'Hẹp' }, { value: 'normal', label: 'Vừa' }, { value: 'wide', label: 'Rộng' }, { value: 'full', label: 'Toàn màn hình' }]}
+          />
+        </Field>
+        <Field label="Cỡ chữ" hint={`${Math.round(prefs.fontScale * 100)}% so với mặc định.`} htmlFor="font-scale">
+          <div className="range-row">
+            <span className="small muted" aria-hidden="true">A</span>
+            <input id="font-scale" type="range" min={0.85} max={1.3} step={0.05} value={prefs.fontScale} onChange={(e) => set({ fontScale: Number(e.target.value) })} />
+            <span aria-hidden="true">A</span>
+          </div>
+        </Field>
+        <Field label="Giảm chuyển động" hint="Desktop luôn tôn trọng cài đặt giảm chuyển động của Windows; bật để luôn tắt hiệu ứng.">
+          <Switch label="Giảm chuyển động" checked={prefs.reduceMotion} onChange={(v) => set({ reduceMotion: v })} />
+        </Field>
       </div>
     </div>
   );
 }
 
-function DesktopTab() {
-  const prefs = useStore((s) => s.prefs);
-  const [path, setPath] = useState(prefs?.cliPathOverride || '');
-  const [cli, setCli] = useState<CliInfo | null>(null);
-  const updated = useStore((s) => s.cliUpdate.result);
-  useEffect(() => {
-    void muse.cli.locate().then(setCli);
-  }, [updated]);
-  if (!prefs) return null;
-  const save = async (patch: Partial<DesktopPrefs>, restart: boolean) => {
-    await updatePrefs(patch);
-    if (restart) {
-      setState({ modal: null });
-      await muse.host.restart();
-    }
-  };
-  return (
-    <div>
-      <DefaultsSection />
-      <p className="small muted">Cờ chạy được truyền cho muse serve theo từng lần chạy, giống tham số dòng lệnh, và không thay đổi cấu hình Muse CLI.</p>
-      <h4>Muse Code CLI</h4>
-      {cli && (
-        <div className="small">
-          <div className="kv">
-            <span>Tìm thấy</span>
-            <span>{cli.found ? `có (${cli.source})` : 'không'}</span>
-          </div>
-          {cli.launcherPath && (
-            <div className="kv">
-              <span>Launcher</span>
-              <code>{cli.launcherPath}</code>
-            </div>
-          )}
-          {cli.binaryPath && (
-            <div className="kv">
-              <span>Binary</span>
-              <code>{cli.binaryPath}</code>
-            </div>
-          )}
-          {cli.version && (
-            <div className="kv">
-              <span>Phiên bản / kênh</span>
-              <span>
-                {cli.version} · {cli.channel || '—'}
-              </span>
-            </div>
-          )}
-          {cli.notes.map((n) => (
-            <div key={n} className="muted">
-              {n}
-            </div>
-          ))}
-        </div>
-      )}
-      {cli?.found && <CliUpdateBox />}
-      <label className="field">
-        <span>Đường dẫn CLI (tuỳ chọn)</span>
-        <div className="row gap">
-          <input className="input grow" value={path} placeholder="Tự tìm trong PATH / thư mục cài đặt mặc định" onChange={(e) => setPath(e.target.value)} />
-          <button className="btn" onClick={() => void save({ cliPathOverride: path.trim() }, true)}>
-            Lưu & kết nối lại
-          </button>
-        </div>
-      </label>
-      <label className="field">
-        <span>Cách khởi chạy</span>
-        <select className="input" value={prefs.launchMode} onChange={(e) => void save({ launchMode: e.target.value as DesktopPrefs['launchMode'] }, true)}>
-          <option value="launcher">Qua muse.cmd (giống gõ muse trong terminal, gồm cả cơ chế tự cập nhật)</option>
-          <option value="direct">Chạy thẳng binary đang hoạt động (bỏ qua bước kiểm tra cập nhật của launcher)</option>
-        </select>
-      </label>
-      <h4>Cờ chạy cho muse serve</h4>
-      <label className="check">
-        <input type="checkbox" checked={prefs.hostFlags.trustWorkspace} onChange={(e) => void save({ hostFlags: { ...prefs.hostFlags, trustWorkspace: e.target.checked } }, true)} /> --trust-workspace (nạp skills/rules của workspace, không lưu trust)
-      </label>
-      <label className="check">
-        <input type="checkbox" checked={prefs.hostFlags.disableSandbox} onChange={(e) => void save({ hostFlags: { ...prefs.hostFlags, disableSandbox: e.target.checked } }, true)} /> --disable-sandbox (tắt sandbox cho shell)
-      </label>
-      <label className="field">
-        <span>--sandbox-network</span>
-        <select className="input" value={prefs.hostFlags.sandboxNetwork} onChange={(e) => void save({ hostFlags: { ...prefs.hostFlags, sandboxNetwork: e.target.value as DesktopPrefs['hostFlags']['sandboxNetwork'] } }, true)}>
-          <option value="">(mặc định của CLI)</option>
-          <option value="restricted">restricted</option>
-          <option value="proxy-only">proxy-only</option>
-          <option value="enabled">enabled</option>
-        </select>
-      </label>
-      <p className="small muted">Thay đổi cờ sẽ khởi động lại kết nối tới Muse CLI (các session đang mở được đóng có trật tự, dữ liệu không mất).</p>
-    </div>
-  );
-}
+// ---------------------------------------------------------------------------
+// Chung, Model, Phê duyệt & quyền, CLI/Runtime
+// ---------------------------------------------------------------------------
 
-/** Model/effort defaults, auto-approve, and where these settings live. */
-function DefaultsSection() {
+function GeneralTab() {
   const prefs = useStore((s) => s.prefs);
-  const models = useStore((s) => s.models);
   const [path, setPath] = useState('');
-  const [writing, setWriting] = useState(false);
   useEffect(() => {
     void muse.prefs.path().then(setPath);
   }, []);
   if (!prefs) return null;
+  return (
+    <div className="settings-group">
+      <Field label="File cài đặt" hint="Cài đặt của Desktop lưu dạng JSON giống settings.json của Muse CLI. Sửa file bằng tay thì Desktop tự nạp lại.">
+        <div className="row gap-sm">
+          <code className="small ellipsis path-code" title={path}>
+            {path}
+          </code>
+          <button className="btn small" onClick={() => void muse.shell.showItemInFolder(path)}>
+            Mở thư mục
+          </button>
+        </div>
+      </Field>
+      <Field label="Hiện tác vụ nội bộ" hint="Hiện reminder, hook và các item nội bộ khác trong transcript.">
+        <Switch label="Hiện tác vụ nội bộ" checked={prefs.showInternalItems} onChange={(v) => void updatePrefs({ showInternalItems: v })} />
+      </Field>
+    </div>
+  );
+}
+
+/** Model/effort defaults for new sessions. */
+function ModelTab() {
+  const prefs = useStore((s) => s.prefs);
+  const models = useStore((s) => s.models);
+  const [writing, setWriting] = useState(false);
+  if (!prefs) return null;
   const row = models?.models.find((m) => m.modelId === prefs.defaultModel);
+  // `variants` is an array, or an "unknown capability" object on some catalogs.
   const variants = (Array.isArray(row?.variants) ? (row!.variants as ReasoningEffort[]) : null) ?? [...EFFORTS];
 
   const writeCli = async () => {
@@ -446,11 +500,9 @@ function DefaultsSection() {
 
   return (
     <>
-      <h4>Mặc định cho session mới</h4>
-      <div className="row gap wrap">
-        <label className="field inline">
-          <span>Model</span>
-          <select className="input" value={prefs.defaultModel} onChange={(e) => void updatePrefs({ defaultModel: e.target.value })}>
+      <div className="settings-group">
+        <Field label="Model cho session mới" htmlFor="default-model" hint="Desktop luôn tạo session mới với model này, trừ khi bạn chọn model khác ở khung soạn.">
+          <select id="default-model" className="input" value={prefs.defaultModel} onChange={(e) => void updatePrefs({ defaultModel: e.target.value })}>
             {!row && <option value={prefs.defaultModel}>{prefs.defaultModel}</option>}
             {models?.models.map((m) => (
               <option key={m.modelId} value={m.modelId}>
@@ -458,36 +510,142 @@ function DefaultsSection() {
               </option>
             ))}
           </select>
-        </label>
-        <label className="field inline">
-          <span>Effort</span>
-          <select className="input" value={prefs.defaultEffort} onChange={(e) => void updatePrefs({ defaultEffort: e.target.value })}>
+        </Field>
+        <Field label="Mức suy luận (effort)" htmlFor="default-effort" hint="Mặc định là medium.">
+          <select id="default-effort" className="input" value={prefs.defaultEffort} onChange={(e) => void updatePrefs({ defaultEffort: e.target.value })}>
             {variants.map((v) => (
               <option key={v} value={v}>
                 {v}
               </option>
             ))}
           </select>
-        </label>
-        <button className="btn small" disabled={writing} onClick={() => void writeCli()} title="Ghi model và reasoning_effort vào settings.json của Muse CLI (qua settings/writeMany)">
-          Lưu làm mặc định cho Muse CLI
-        </button>
+        </Field>
+        <Field label="Mặc định cho Muse CLI" hint="Ghi model và reasoning_effort vào settings.json của Muse CLI (qua settings/writeMany), để terminal khởi động giống Desktop.">
+          <button className="btn small" disabled={writing} onClick={() => void writeCli()}>
+            Lưu làm mặc định cho Muse CLI
+          </button>
+        </Field>
       </div>
-      <h4>Phê duyệt công cụ</h4>
-      <label className="check">
-        <input type="checkbox" checked={prefs.autoApprove} onChange={(e) => void setAutoApprove(e.target.checked)} /> Tự động cho phép (không hỏi Allow/Apply cho mỗi lệnh, chế độ <code>allowAll</code>)
-      </label>
-      <p className="small muted">Muse sẽ chạy lệnh shell, sửa file và gọi công cụ mà không hỏi trước. Chỉ bật khi bạn tin tưởng các dự án đang mở. Câu hỏi của Muse vẫn hiện như bình thường.</p>
-      <h4>File cài đặt</h4>
-      <div className="row gap">
-        <code className="small grow ellipsis" title={path}>
-          {path}
-        </code>
-        <button className="btn tiny" onClick={() => void muse.shell.showItemInFolder(path)}>
-          Mở thư mục
-        </button>
+    </>
+  );
+}
+
+async function saveAndReconnect(patch: Partial<DesktopPrefs>): Promise<void> {
+  await updatePrefs(patch);
+  setState({ modal: null });
+  await muse.host.restart();
+}
+
+function ApprovalTab() {
+  const prefs = useStore((s) => s.prefs);
+  if (!prefs) return null;
+  const f = prefs.hostFlags;
+  return (
+    <>
+      <div className="settings-group">
+        <Field
+          label="Tự động cho phép"
+          hint={
+            <>
+              Không hỏi Allow/Apply cho mỗi lệnh (chế độ <code>allowAll</code>). Muse sẽ chạy lệnh shell, sửa file và gọi công cụ mà không hỏi trước. Chỉ bật khi bạn tin tưởng các dự án đang mở. Câu hỏi của Muse vẫn hiện như bình thường.
+            </>
+          }
+        >
+          <Switch label="Tự động cho phép" checked={prefs.autoApprove} onChange={(v) => void setAutoApprove(v)} />
+        </Field>
       </div>
-      <p className="small muted">Cài đặt của Desktop lưu dạng JSON giống settings.json của Muse CLI. Sửa file bằng tay thì Desktop tự nạp lại.</p>
+      <h3 className="settings-sub">Cờ chạy cho muse serve</h3>
+      <p className="small muted">Cờ chạy được truyền cho muse serve theo từng lần chạy, giống tham số dòng lệnh, và không thay đổi cấu hình Muse CLI. Thay đổi sẽ khởi động lại kết nối tới Muse CLI (các session đang mở được đóng có trật tự, dữ liệu không mất).</p>
+      <div className="settings-group">
+        <Field label="Tin cậy mọi dự án" hint="--trust-workspace: nạp skills/rules của dự án, không lưu trust.json.">
+          <Switch label="Tin cậy mọi dự án (--trust-workspace)" checked={f.trustWorkspace} onChange={(v) => void saveAndReconnect({ hostFlags: { ...f, trustWorkspace: v } })} />
+        </Field>
+        <Field label="Tắt sandbox cho shell" hint="--disable-sandbox: lệnh shell chạy trực tiếp với quyền tài khoản Windows của bạn.">
+          <Switch label="Tắt sandbox (--disable-sandbox)" checked={f.disableSandbox} onChange={(v) => void saveAndReconnect({ hostFlags: { ...f, disableSandbox: v } })} />
+        </Field>
+        <Field label="Mạng trong sandbox" hint="--sandbox-network. Chỉ có tác dụng khi sandbox đang bật.">
+          <Segmented
+            small
+            label="Mạng trong sandbox"
+            value={f.sandboxNetwork}
+            onChange={(v) => void saveAndReconnect({ hostFlags: { ...f, sandboxNetwork: v } })}
+            options={[
+              { value: '', label: 'Mặc định' },
+              { value: 'restricted', label: 'restricted' },
+              { value: 'proxy-only', label: 'proxy-only' },
+              { value: 'enabled', label: 'enabled' },
+            ]}
+          />
+        </Field>
+      </div>
+    </>
+  );
+}
+
+function RuntimeTab() {
+  const prefs = useStore((s) => s.prefs);
+  const [path, setPath] = useState(prefs?.cliPathOverride || '');
+  const [cli, setCli] = useState<CliInfo | null>(null);
+  const updated = useStore((s) => s.cliUpdate.result);
+  useEffect(() => {
+    void muse.cli.locate().then(setCli);
+  }, [updated]);
+  if (!prefs) return null;
+  return (
+    <>
+      <div className="settings-group">
+        <Field label="Muse Code CLI" hint={cli?.notes.join(' ') || undefined}>
+          {cli ? <StatusChip tone={cli.found ? 'ok' : 'error'}>{cli.found ? `Tìm thấy (${cli.source})` : 'Không tìm thấy'}</StatusChip> : <span className="muted small">Đang tìm…</span>}
+        </Field>
+        {cli?.version && (
+          <Field label="Phiên bản / kênh">
+            <span>
+              {cli.version} · {cli.channel || '—'}
+            </span>
+          </Field>
+        )}
+        {cli?.launcherPath && (
+          <Field label="Launcher">
+            <code className="small path-code">{cli.launcherPath}</code>
+          </Field>
+        )}
+        {cli?.binaryPath && (
+          <Field label="Binary">
+            <code className="small path-code">{cli.binaryPath}</code>
+          </Field>
+        )}
+      </div>
+      {cli?.found && (
+        <>
+          <h3 className="settings-sub">Cập nhật</h3>
+          <CliUpdateBox />
+        </>
+      )}
+      <h3 className="settings-sub">Khởi chạy</h3>
+      <div className="settings-group">
+        <Field label="Đường dẫn CLI (tuỳ chọn)" htmlFor="cli-path" stacked>
+          <div className="row gap-sm">
+            <input id="cli-path" className="input grow" value={path} placeholder="Tự tìm trong PATH / thư mục cài đặt mặc định" onChange={(e) => setPath(e.target.value)} />
+            <button className="btn" onClick={() => void saveAndReconnect({ cliPathOverride: path.trim() })}>
+              Lưu & kết nối lại
+            </button>
+          </div>
+        </Field>
+        <Field
+          label="Cách khởi chạy"
+          hint={prefs.launchMode === 'launcher' ? 'Qua muse.cmd, giống gõ muse trong terminal, gồm cả cơ chế tự cập nhật.' : 'Chạy thẳng binary đang hoạt động, bỏ qua bước kiểm tra cập nhật của launcher.'}
+        >
+          <Segmented
+            label="Cách khởi chạy"
+            value={prefs.launchMode}
+            onChange={(v) => void saveAndReconnect({ launchMode: v })}
+            options={[
+              { value: 'launcher', label: 'Qua muse.cmd' },
+              { value: 'direct', label: 'Chạy thẳng binary' },
+            ]}
+          />
+        </Field>
+      </div>
     </>
   );
 }
@@ -505,30 +663,25 @@ function DiagnosticsTab() {
   return (
     <div>
       {host.status === 'ready' && (
-        <>
-          <div className="kv">
-            <span>Muse CLI</span>
-            <span>
+        <div className="settings-group">
+          <Field label="Muse CLI">
+            <StatusChip tone="ok">
               {host.init.serverInfo.name} {host.init.serverInfo.version}
-            </span>
-          </div>
-          <div className="kv">
-            <span>museHome</span>
-            <code className="small">{host.init.museHome}</code>
-          </div>
-          <div className="kv">
-            <span>Quyền được cấp</span>
+            </StatusChip>
+          </Field>
+          <Field label="museHome">
+            <code className="small path-code">{host.init.museHome}</code>
+          </Field>
+          <Field label="Quyền được cấp">
             <span className="small">{host.init.grantedCapabilities.join(', ') || '—'}</span>
-          </div>
-          <div className="kv">
-            <span>Sandbox</span>
+          </Field>
+          <Field label="Sandbox">
             <span>{host.init.sandboxAvailability || 'không rõ'}</span>
-          </div>
-          <div className="kv">
-            <span>Schema</span>
+          </Field>
+          <Field label="Schema">
             <code className="small">{host.init.schema.fingerprint.slice(0, 23)}…</code>
-          </div>
-        </>
+          </Field>
+        </div>
       )}
       <div className="row gap wrap">
         <button className="btn" onClick={() => void muse.host.restart()}>
@@ -544,16 +697,18 @@ function DiagnosticsTab() {
           muse --help
         </button>
       </div>
-      <h4>Nhật ký thao tác với Muse CLI</h4>
+      <div className="row between">
+        <h3 className="settings-sub">Nhật ký thao tác với Muse CLI</h3>
+        <button className="btn tiny ghost" onClick={load}>
+          Làm mới
+        </button>
+      </div>
       <p className="small muted">
         Mọi lệnh Desktop gửi tới Muse CLI trong lần chạy này, phân loại theo mức ảnh hưởng.{' '}
         {Object.entries(counts)
           .map(([k, n]) => `${CLASS_LABEL[k as keyof typeof CLASS_LABEL] || k}: ${n}`)
           .join(' · ')}
       </p>
-      <button className="btn tiny ghost" onClick={load}>
-        Làm mới
-      </button>
       <div className="activity">
         <table className="table">
           <thead>
@@ -590,29 +745,82 @@ function DiagnosticsTab() {
   );
 }
 
+function resolveTab(id: string | undefined): Tab {
+  if (!id) return 'general';
+  if (TAB_ALIASES[id]) return TAB_ALIASES[id];
+  return ALL_TABS.some((t) => t.id === id) ? (id as Tab) : 'general';
+}
+
 export function Settings() {
   const m = useStore((s) => s.modal);
-  const initial = (m && m.kind === 'settings' && (m.tab as Tab)) || 'desktop';
-  const [tab, setTab] = useState<Tab>(initial);
+  const [tab, setTab] = useState<Tab>(resolveTab(m && m.kind === 'settings' ? m.tab : undefined));
+  const [q, setQ] = useState('');
+  const matches = useMemo(() => matchTabs(q), [q]);
+  const def = ALL_TABS.find((t) => t.id === tab)!;
+  const close = () => setState({ modal: null });
+
+  // Searching moves the view to the first matching section.
+  useEffect(() => {
+    if (q.trim() && matches.length && !matches.includes(tab)) setTab(matches[0]);
+  }, [q, matches, tab]);
+
   return (
-    <Modal title="Cài đặt" onClose={() => setState({ modal: null })} wide>
+    <Modal title="Cài đặt" onClose={close} wide className="settings-modal">
       <div className="settings">
-        <nav className="settings-nav" role="tablist">
-          {TABS.map((t) => (
-            <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>
-              {t.label}
-            </button>
-          ))}
-        </nav>
+        <aside className="settings-side">
+          <div className="search settings-search">
+            <IconSearch />
+            <input
+              autoFocus
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && matches[0]) setTab(matches[0]);
+              }}
+              placeholder="Tìm cài đặt"
+              aria-label="Tìm cài đặt"
+            />
+            {q && (
+              <button className="icon-btn tiny" aria-label="Xoá tìm kiếm" onClick={() => setQ('')}>
+                <IconX size={12} />
+              </button>
+            )}
+          </div>
+          <nav className="settings-nav" aria-label="Nhóm cài đặt">
+            {matches.length === 0 && <p className="small muted pad-sm">Không tìm thấy cài đặt phù hợp. Thử “theme”, “model” hoặc “đăng nhập”.</p>}
+            {GROUPS.map((g) => {
+              const tabs = g.tabs.filter((t) => matches.includes(t.id));
+              if (!tabs.length) return null;
+              return (
+                <div key={g.label} className="settings-nav-group">
+                  <div className="group-label">{g.label}</div>
+                  {tabs.map((t) => (
+                    <button key={t.id} className={`settings-nav-item ${tab === t.id ? 'on' : ''}`} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
+                      {t.icon}
+                      <span>{t.label}</span>
+                    </button>
+                  ))}
+                </div>
+              );
+            })}
+          </nav>
+        </aside>
         <div className="settings-body">
-          {tab === 'cli' && <CliTab />}
-          {tab === 'account' && <AccountTab />}
+          <header className="settings-head">
+            <h2>{def.label}</h2>
+            <p className="muted small">{def.desc}</p>
+          </header>
+          {tab === 'general' && <GeneralTab />}
+          {tab === 'appearance' && <AppearanceTab />}
+          {tab === 'model' && <ModelTab />}
+          {tab === 'approval' && <ApprovalTab />}
           {tab === 'skills' && <SkillsTab />}
           {tab === 'mcp' && <McpTab />}
           {tab === 'plugins' && <PluginsTab />}
           {tab === 'hooks' && <HooksTab />}
-          {tab === 'appearance' && <AppearanceTab />}
-          {tab === 'desktop' && <DesktopTab />}
+          {tab === 'cli' && <CliTab />}
+          {tab === 'account' && <AccountSection />}
+          {tab === 'runtime' && <RuntimeTab />}
           {tab === 'diagnostics' && <DiagnosticsTab />}
         </div>
       </div>

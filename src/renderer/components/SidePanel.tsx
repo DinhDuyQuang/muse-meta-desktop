@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import type { Item, TaskListEntry } from '../../shared/msp/msp';
 import { act, read } from '../api';
 import { compact as fmtCompact, dateTime, num, relTime, untilTime, usageLimits } from '../format';
-import { compact as runCompact, getState, refreshUsage, requestRecap, setState, stopAllTasks, toast, useStore, errorText } from '../store';
+import { compact as runCompact, refreshUsage, requestRecap, setState, stopAllTasks, toast, useStore, errorText } from '../store';
+import { refreshTasks, taskSessionTitle, type TaskRow } from '../tasks';
 import { uuidv7 } from '../../shared/uuid';
 import { CliUpdateBox } from './CliUpdate';
-import { IconX } from './Icons';
+import { IconCheck, IconChevron, IconCircle, IconRefresh, IconX } from './Icons';
 
 function Bar({ pct, level }: { pct: number; level?: string }) {
   const lv = level || (pct >= 90 ? 'blocked' : pct >= 70 ? 'warning' : 'normal');
@@ -246,7 +246,9 @@ function StatusPanel() {
           <ul className="todo">
             {view.todo.map((t, i) => (
               <li key={i} className={t.status}>
-                <span className="todo-mark">{t.status === 'completed' ? '✓' : t.status === 'inProgress' ? '▸' : t.status === 'cancelled' ? '×' : '○'}</span>
+                <span className="todo-mark" aria-label={t.status === 'completed' ? 'xong' : t.status === 'inProgress' ? 'đang làm' : t.status === 'cancelled' ? 'đã huỷ' : 'chưa làm'}>
+                  {t.status === 'completed' ? <IconCheck size={14} /> : t.status === 'inProgress' ? <IconChevron size={14} /> : t.status === 'cancelled' ? <IconX size={14} /> : <IconCircle size={12} />}
+                </span>
                 {t.status === 'inProgress' && t.activeForm ? t.activeForm : t.text}
               </li>
             ))}
@@ -292,92 +294,35 @@ function StatusPanel() {
   );
 }
 
-interface TaskRowView {
-  sessionId: string;
-  taskId: string;
-  label: string;
-  detail: string;
-  startedAt?: string;
-  /** Only rows the host lists (task/list) can be stopped. */
-  stoppable: boolean;
-}
-
-function sessionTitle(s: ReturnType<typeof getState>, id: string): string {
-  const row = s.sessions.find((x) => x.sessionId === id);
-  const t = row?.name || row?.title || row?.firstUserPrompt || id.slice(0, 8);
-  return t.length > 48 ? t.slice(0, 46) + '…' : t;
-}
-
 /**
- * Background work across every session open in Desktop, not just the active
- * tab. Two sources are merged: the host's inventory (`task/list`, sessions
- * loaded here) and backgrounded `toolCall` items in any transcript the app
- * has (which also covers sessions open read-only).
+ * Background work across every session open in Desktop (rows kept by the
+ * store-level poller in tasks.ts: `task/list` of live views plus
+ * backgrounded `toolCall` items of any view).
  */
 export function TasksPanel() {
-  const views = useStore((s) => s.views);
-  const [listed, setListed] = useState<Record<string, TaskListEntry[]>>({});
+  const rows = useStore((s) => s.taskRows);
+  const err = useStore((s) => s.taskError);
+  const sessions = useStore((s) => s.sessions);
   const [tail, setTail] = useState<Record<string, string>>({});
-  const [err, setErr] = useState('');
-
-  const liveIds = Object.values(views)
-    .filter((v) => v.mode === 'live')
-    .map((v) => v.sessionId);
-  const liveKey = liveIds.join(',');
-
-  const load = async () => {
-    const out: Record<string, TaskListEntry[]> = {};
-    let firstErr = '';
-    await Promise.all(
-      liveIds.map(async (id) => {
-        const r = await read<{ tasks: TaskListEntry[] }>('task/list', { sessionId: id });
-        if (r.ok) out[id] = r.result.tasks;
-        else if (!firstErr) firstErr = errorText(r.error);
-      }),
-    );
-    setListed(out);
-    setErr(firstErr);
-  };
 
   useEffect(() => {
-    void load();
-    const t = setInterval(() => void load(), 3000);
-    return () => clearInterval(t);
-  }, [liveKey]);
+    void refreshTasks();
+  }, []);
 
-  const rows: TaskRowView[] = [];
-  const seen = new Set<string>();
-  const s = getState();
-  for (const [sid, tasks] of Object.entries(listed)) {
-    for (const t of tasks) {
-      const it = views[sid]?.items[t.taskId];
-      rows.push({ sessionId: sid, taskId: t.taskId, label: t.tool || it?.tool || t.kind, detail: it ? toolSummary(it) : '', startedAt: t.startedAt, stoppable: true });
-      seen.add(`${sid}|${t.taskId}`);
-    }
-  }
-  for (const v of Object.values(views)) {
-    for (const k of v.order) {
-      const it = v.items[k];
-      if (!it || it.kind !== 'toolCall' || it.status !== 'inProgress' || !(it.background || it.backgroundStatus)) continue;
-      if (seen.has(`${v.sessionId}|${it.itemId}`)) continue;
-      rows.push({ sessionId: v.sessionId, taskId: it.itemId, label: it.tool || 'tool', detail: toolSummary(it), stoppable: false });
-    }
-  }
-
-  const peek = async (r: TaskRowView) => {
+  const peek = async (r: TaskRow) => {
     const res = await read<{ tail?: string }>('task/readTail', { sessionId: r.sessionId, taskId: r.taskId });
     setTail((x) => ({ ...x, [r.taskId]: res.ok ? res.result.tail || '(chưa có output)' : errorText(res.error) }));
   };
 
   return (
-    <section>
+    <section className="tasks-panel">
       <div className="row between">
         <h3>Tác vụ nền</h3>
-        <button className="btn tiny ghost" onClick={() => void load()}>
-          Làm mới
+        <button className="btn tiny ghost" onClick={() => void refreshTasks()}>
+          <IconRefresh size={13} /> Làm mới
         </button>
       </div>
-      <p className="small muted">Tất cả session đang mở trên Desktop. Tự làm mới mỗi 3 giây.</p>
+      <p className="small muted">Tất cả session đang mở trên Desktop. Tự làm mới mỗi 5 giây.</p>
       {err && <div className="error-text small">{err}</div>}
       {rows.length === 0 && <p className="small muted">Không có tác vụ nền nào đang chạy.</p>}
       {rows.map((r) => (
@@ -386,7 +331,7 @@ export function TasksPanel() {
             <span className="ellipsis">
               <strong>{r.label}</strong> <span className="muted small">{r.startedAt ? relTime(r.startedAt) : ''}</span>
             </span>
-            <span className="row gap">
+            <span className="row gap-sm">
               {r.stoppable && (
                 <button className="btn tiny ghost" onClick={() => void peek(r)}>
                   Output
@@ -398,7 +343,7 @@ export function TasksPanel() {
                   onClick={async () => {
                     const res = await act('task/stop', { commandId: uuidv7(), sessionId: r.sessionId, taskId: r.taskId });
                     if (!res.ok) toast(errorText(res.error), 'error');
-                    void load();
+                    void refreshTasks();
                   }}
                 >
                   Dừng
@@ -407,12 +352,12 @@ export function TasksPanel() {
             </span>
           </div>
           {r.detail && <div className="small mono ellipsis">{r.detail}</div>}
-          <div className="small muted ellipsis">{sessionTitle(s, r.sessionId)}</div>
+          <div className="small muted ellipsis">{taskSessionTitle(sessions, r.sessionId)}</div>
           {tail[r.taskId] && <pre className="output">{tail[r.taskId]}</pre>}
         </div>
       ))}
       {rows.some((r) => r.stoppable) && (
-        <button className="btn small danger" onClick={() => void stopAllTasks().then(load)}>
+        <button className="btn small danger" onClick={() => void stopAllTasks().then(refreshTasks)}>
           Dừng tất cả của session hiện tại (/stop)
         </button>
       )}
@@ -420,20 +365,9 @@ export function TasksPanel() {
   );
 }
 
-function toolSummary(it: Item): string {
-  try {
-    const a = JSON.parse(it.args || '{}');
-    const v = a.command ?? a.cmd ?? a.path ?? a.url ?? a.query;
-    if (typeof v === 'string') return v.replace(/\s+/g, ' ').slice(0, 160);
-  } catch {
-    /* not JSON */
-  }
-  return it.statusLine || '';
-}
-
 export function SidePanel() {
   const panel = useStore((s) => s.panel);
-  const title = panel === 'usage' ? 'Usage' : panel === 'status' ? 'Trạng thái' : 'Tác vụ';
+  const title = panel === 'usage' ? 'Mức sử dụng' : panel === 'status' ? 'Trạng thái' : 'Tác vụ nền';
   return (
     <aside className="sidepanel" aria-label={title}>
       <div className="sidepanel-head">

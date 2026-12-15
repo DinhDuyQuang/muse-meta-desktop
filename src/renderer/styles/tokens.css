@@ -1,0 +1,133 @@
+/* Design tokens. Colors come from applyPalette() (src/renderer/themes.ts);
+   everything else is driven by data-* attributes on <html>:
+   data-light, data-density, data-radius, data-chat-width, data-motion. */
+:root {
+  /* palette (overwritten at runtime) */
+  --bg: #faf7f2;
+  --panel: #f3eee6;
+  --surface: #ffffff;
+  --surface2: #f1ebe2;
+  --border: #e6ded2;
+  --fg: #2b2622;
+  --muted: #71675d;
+  --accent: #bf4659;
+  --accent-fg: #ffffff;
+  --green: #2b7f50;
+  --yellow: #985f00;
+  --red: #b8323b;
+  --blue: #2a64a6;
+  --purple: #7d52b3;
+
+  /* derived colors */
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  /* accent text on soft or tinted backgrounds keeps >= 4.5:1 */
+  --accent-ink: color-mix(in srgb, var(--accent) 78%, var(--fg));
+  --hover: color-mix(in srgb, var(--fg) 5%, transparent);
+  --press: color-mix(in srgb, var(--fg) 9%, transparent);
+  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+
+  --shadow-sm: 0 1px 2px rgb(60 40 20 / 0.06);
+  --shadow: 0 1px 2px rgb(60 40 20 / 0.06), 0 6px 18px rgb(60 40 20 / 0.06);
+  --shadow-lg: 0 2px 6px rgb(60 40 20 / 0.08), 0 18px 48px rgb(60 40 20 / 0.16);
+  --scrim: rgb(43 38 34 / 0.38);
+
+  /* type */
+  --font-scale: 1;
+  --sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --mono: 'Cascadia Code', 'JetBrains Mono', Consolas, ui-monospace, monospace;
+
+  /* shape (data-radius) */
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-ctl: 10px;
+  --r-card: 14px;
+  --r-xl: 16px;
+  --r-pill: 999px;
+
+  /* spacing (data-density) */
+  --gap: 14px;
+  --pad-card: 16px;
+  --pad-page-y: 26px;
+  --pad-page-x: 30px;
+  --row-py: 9px;
+  --nav-py: 8px;
+  --ctl-py: 7px;
+  --ctl-px: 14px;
+
+  /* layout */
+  --sidebar-w: 268px;
+  --chat-width: 820px;
+
+  /* motion (zeroed for reduced motion) */
+  --dur-fast: 150ms;
+  --dur: 200ms;
+  --dur-slow: 250ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  color-scheme: light;
+}
+
+:root[data-light='0'] {
+  color-scheme: dark;
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  --hover: color-mix(in srgb, var(--fg) 6%, transparent);
+  --press: color-mix(in srgb, var(--fg) 11%, transparent);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.25);
+  --shadow-lg: 0 2px 8px rgb(0 0 0 / 0.4), 0 24px 64px rgb(0 0 0 / 0.5);
+  --scrim: rgb(0 0 0 / 0.55);
+}
+
+:root[data-radius='sm'] {
+  --r-xs: 4px;
+  --r-sm: 5px;
+  --r-ctl: 6px;
+  --r-card: 8px;
+  --r-xl: 10px;
+}
+
+:root[data-radius='lg'] {
+  --r-xs: 8px;
+  --r-sm: 10px;
+  --r-ctl: 12px;
+  --r-card: 18px;
+  --r-xl: 22px;
+}
+
+:root[data-density='compact'] {
+  --gap: 10px;
+  --pad-card: 12px;
+  --pad-page-y: 18px;
+  --pad-page-x: 22px;
+  --row-py: 6px;
+  --nav-py: 6px;
+  --ctl-py: 5px;
+  --ctl-px: 11px;
+}
+
+:root[data-chat-width='narrow'] {
+  --chat-width: 680px;
+}
+
+:root[data-chat-width='wide'] {
+  --chat-width: 1040px;
+}
+
+:root[data-chat-width='full'] {
+  --chat-width: 100%;
+}
+
+:root[data-motion='reduce'] {
+  --dur-fast: 0ms;
+  --dur: 0ms;
+  --dur-slow: 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur: 0ms;
+    --dur-slow: 0ms;
+  }
+}

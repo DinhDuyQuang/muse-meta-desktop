@@ -134,6 +134,34 @@ export function usageLimits(usage: unknown, now = Date.now()): UsageLimit[] {
   return out;
 }
 
+/** Name shown in the profile card and greeting: Desktop display name, else the account label (email local part). */
+export function profileName(displayName: string | undefined, accountLabel: string | undefined): string {
+  const d = (displayName || '').trim();
+  if (d) return d;
+  const l = (accountLabel || '').trim();
+  return l.includes('@') ? l.split('@')[0] : l;
+}
+
+/** Vietnamese greeting by local hour. */
+export function greeting(hour = new Date().getHours()): string {
+  if (hour >= 5 && hour < 11) return 'Chào buổi sáng';
+  if (hour >= 11 && hour < 13) return 'Chào buổi trưa';
+  if (hour >= 13 && hour < 18) return 'Chào buổi chiều';
+  return 'Chào buổi tối';
+}
+
+const ACCOUNT_STATE_LABEL: Record<string, string> = {
+  loggedOut: 'chưa đăng nhập',
+  accountLogin: 'đã đăng nhập',
+  apiKey: 'API key',
+  envKey: 'khoá từ biến môi trường',
+};
+
+export function accountStateLabel(state: string | undefined): string {
+  if (!state) return 'đang kiểm tra…';
+  return ACCOUNT_STATE_LABEL[state] || state;
+}
+
 export function usageLevel(pct: number): '' | 'warning' | 'blocked' {
   return pct >= 90 ? 'blocked' : pct >= 70 ? 'warning' : '';
 }

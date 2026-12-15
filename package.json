@@ -14,6 +14,7 @@
     "build:main": "node scripts/build-main.mjs",
     "build:renderer": "vite build",
     "build": "npm run typecheck && npm run build:main && npm run build:renderer",
+    "check": "node scripts/check-units.mjs",
     "start": "npm run build && electron .",
     "smoke": "node scripts/smoke-msp.mjs",
     "dist": "npm run build && npm run gen:icon && electron-builder --win nsis --x64",

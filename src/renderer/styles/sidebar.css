@@ -1,0 +1,358 @@
+.sidebar {
+  width: var(--sidebar-w);
+  flex-shrink: 0;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 14px 12px 12px;
+  gap: 12px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 600 1.14em var(--display);
+  padding: 4px 6px;
+}
+
+.brand .logo {
+  border-radius: 10px;
+}
+
+/* ---------- main navigation ---------- */
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  padding: var(--nav-py) 10px;
+  border-radius: var(--r-ctl);
+  transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+.nav-item svg {
+  flex-shrink: 0;
+}
+
+.nav-item:hover:not(.on) {
+  background: var(--hover);
+}
+
+.nav-item.on {
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-weight: 600;
+}
+
+.nav-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.nav-count {
+  font-size: 0.82em;
+  font-weight: 600;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-radius: var(--r-pill);
+  padding: 0 8px;
+  min-width: 22px;
+  text-align: center;
+}
+
+/* ---------- tools ---------- */
+.sidebar-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.btn.new-session {
+  justify-content: flex-start;
+  background: var(--surface);
+}
+
+.btn.new-session .kbd-hint {
+  margin-left: auto;
+  font-size: 0.74em;
+  color: var(--muted);
+  border-bottom-width: 1px;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 0 10px;
+}
+
+.section-head .row {
+  gap: 2px;
+}
+
+/* ---------- projects and sessions ---------- */
+.session-list {
+  flex: 1;
+  overflow-y: auto;
+  margin: -6px -6px 0;
+  padding: 0 6px 6px;
+  min-height: 0;
+}
+
+.ws-group {
+  margin-bottom: 2px;
+}
+
+.ws-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--r-sm);
+  padding-right: 2px;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.ws-head:hover {
+  background: var(--hover);
+}
+
+.ws-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  padding: 6px 8px;
+  text-align: left;
+  color: var(--fg);
+  border-radius: var(--r-sm);
+}
+
+.ws-group.expanded > .ws-head .ws-name {
+  font-weight: 650;
+}
+
+.ws-group.current > .ws-head .ws-name {
+  color: var(--accent-ink);
+}
+
+.ws-toggle .chev {
+  color: var(--muted);
+  transition: transform var(--dur-fast) var(--ease);
+  flex-shrink: 0;
+}
+
+.ws-toggle .chev.down {
+  transform: rotate(90deg);
+}
+
+.ws-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-head .icon-btn.tiny,
+.ws-menu {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.ws-head:hover .icon-btn.tiny,
+.ws-head:hover .ws-menu,
+.ws-head:focus-within .icon-btn.tiny,
+.ws-head:focus-within .ws-menu {
+  opacity: 1;
+}
+
+.ws-menu .dropdown-trigger {
+  padding: 3px 5px;
+  color: var(--muted);
+}
+
+.ws-body {
+  margin: 1px 0 6px;
+}
+
+.ws-empty {
+  padding: 4px 10px 8px 32px;
+}
+
+.ws-onboard {
+  padding: 8px 6px;
+}
+
+.session-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 4px 5px 16px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  color: var(--muted);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.session-row .dot {
+  margin-left: 2px;
+}
+
+.session-row:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.session-row.active {
+  background: var(--surface2);
+  color: var(--fg);
+}
+
+.session-row.open .session-title {
+  color: var(--fg);
+}
+
+.session-row.checked {
+  background: var(--accent-soft);
+  color: var(--fg);
+}
+
+.session-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.session-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-sub {
+  font-size: 0.78em;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-menu {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.row-menu .dropdown-trigger {
+  padding: 2px 4px;
+  color: var(--muted);
+}
+
+.session-row:hover .row-menu,
+.session-row.active .row-menu,
+.row-menu:focus-within {
+  opacity: 1;
+}
+
+.row-check {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.selection-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--r-ctl);
+  background: var(--accent-soft);
+}
+
+/* ---------- profile card ---------- */
+.profile-card {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px;
+  border-radius: var(--r-card);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.profile-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 4px;
+  border-radius: var(--r-ctl);
+  color: var(--fg);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.profile-main:hover {
+  background: var(--hover);
+}
+
+.profile-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.profile-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-text small {
+  color: var(--muted);
+  font-size: 0.82em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-menu .dropdown-trigger {
+  padding: 6px;
+  color: var(--muted);
+}
+
+/* Sidebar menus: compact. */
+.sidebar .dropdown-menu {
+  min-width: 200px;
+  max-width: 300px;
+  padding: 4px;
+}
+
+.sidebar .dropdown-item {
+  padding: 6px 9px;
+  font-size: 0.92em;
+}
+
+.sidebar .dropdown-item .check {
+  display: none;
+}
+
+.sidebar .dropdown-item .hint {
+  max-width: 120px;
+}

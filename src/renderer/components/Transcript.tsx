@@ -5,6 +5,8 @@ import { forkSession, openSession, pickProject, seedComposer, unqueue, updatePre
 import { INTERNAL_KINDS, ItemView } from './ItemView';
 import { Markdown } from './Markdown';
 import { ApprovalPanel, UserInputPanel } from './Pending';
+import { Logo } from './Logo';
+import { IconPaperclip } from './Icons';
 
 function UserMessage({ item, prevTurnId, sessionId }: { item: Item; prevTurnId: string | null; sessionId: string }) {
   return (
@@ -12,7 +14,11 @@ function UserMessage({ item, prevTurnId, sessionId }: { item: Item; prevTurnId: 
       <div className="bubble">
         {item.steered && <span className="pill">chèn giữa lượt</span>}
         <Markdown text={item.displayText || item.text || ''} />
-        {item.attachments && item.attachments.length > 0 && <div className="small muted">📎 {item.attachments.length} ảnh</div>}
+        {item.attachments && item.attachments.length > 0 && (
+          <div className="small muted att-note">
+            <IconPaperclip size={13} /> {item.attachments.length} ảnh
+          </div>
+        )}
       </div>
       <div className="msg-actions">
         <button
@@ -38,6 +44,7 @@ function Welcome() {
   if (!project) {
     return (
       <div className="welcome">
+        <Logo size={64} />
         <h2>Thêm một dự án để bắt đầu</h2>
         <p className="muted">Mỗi dự án là một thư mục trên máy. Session được nhóm theo dự án ở sidebar; bạn có thể mở nhiều session cùng lúc thành các tab.</p>
         <button className="btn primary" onClick={() => void pickProject()}>
@@ -48,6 +55,7 @@ function Welcome() {
   }
   return (
     <div className="welcome">
+      <Logo size={64} />
       <h2>{`Session mới trong ${baseName(project)}`}</h2>
       <p className="muted">
         Muse Code CLI thực thi mọi thứ trong đúng thư mục bạn chọn. Gõ yêu cầu bên dưới, <code>/</code> để xem lệnh và skills, <code>!lệnh</code> để chạy shell.

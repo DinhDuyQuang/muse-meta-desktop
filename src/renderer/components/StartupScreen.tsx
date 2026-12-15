@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { muse } from '../api';
 import { setState, useStore } from '../store';
+import { Logo } from './Logo';
 
 export function StartupScreen() {
   const host = useStore((s) => s.host);
@@ -14,7 +15,10 @@ export function StartupScreen() {
     return (
       <div className="startup">
         <div className="startup-card">
-          <div className="spinner" aria-hidden="true" />
+          <div className="startup-brand">
+            <Logo size={56} />
+            <div className="spinner" aria-hidden="true" />
+          </div>
           <h2>Đang kết nối Muse Code CLI…</h2>
           <p className="muted">
             Desktop khởi chạy <code>muse serve</code> và chỉ thực hiện bắt tay giao thức. Chưa có session nào được nạp, không có yêu cầu nào tới model.
@@ -29,6 +33,7 @@ export function StartupScreen() {
     return (
       <div className="startup">
         <div className="startup-card">
+          <Logo size={56} />
           <h2>Chưa tìm thấy Muse Code CLI</h2>
           <p>Muse Desktop là giao diện cho Muse Code CLI, nên cần cài CLI trước. Theo hướng dẫn của Meta Dashboard, chạy lệnh sau trong PowerShell:</p>
           <div className="code-row">
@@ -51,7 +56,7 @@ export function StartupScreen() {
             <button className="btn primary" onClick={() => void muse.host.start()}>
               Kiểm tra lại
             </button>
-            <button className="btn" onClick={() => setState({ modal: { kind: 'settings', tab: 'desktop' } })}>
+            <button className="btn" onClick={() => setState({ modal: { kind: 'settings', tab: 'runtime' } })}>
               Chỉ định đường dẫn CLI…
             </button>
           </div>
@@ -64,6 +69,7 @@ export function StartupScreen() {
     return (
       <div className="startup">
         <div className="startup-card">
+          <Logo size={56} />
           <h2>Không kết nối được Muse Code CLI</h2>
           <p className="error-text">{host.message}</p>
           {host.log.length > 0 && <pre className="log">{host.log.join('\n')}</pre>}
@@ -74,7 +80,7 @@ export function StartupScreen() {
             <button className="btn" onClick={() => void muse.cli.openTerminal({ args: [] })}>
               Mở muse trong terminal
             </button>
-            <button className="btn" onClick={() => setState({ modal: { kind: 'settings', tab: 'desktop' } })}>
+            <button className="btn" onClick={() => setState({ modal: { kind: 'settings', tab: 'runtime' } })}>
               Cài đặt Desktop
             </button>
           </div>

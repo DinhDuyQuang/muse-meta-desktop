@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell, Menu } from 'electron';
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { DesktopPrefs, ExportRequest, TerminalRequest, TrashRequest } from '../shared/ipc';
 import { trashSession } from './session-trash';
@@ -11,6 +11,7 @@ import { HostManager } from './host-manager';
 import { DEFAULT_EFFORT, DEFAULT_MODEL, getPrefs, prefsEvents, setPrefs, userSettingsPath } from './prefs';
 import { hooksList, mcpList, mcpRemove, mcpSave, pluginOp, pluginsList, skillRemove, skillSet, skillsInstall, skillsList, skillsPreview } from './cli-admin';
 import type { MethodClass } from '../shared/method-policy';
+import { resolveTheme } from '../shared/themes';
 import type { McpSaveRequest, PluginOp, SkillAction, SkillInstallRequest, SkillRow } from '../shared/ipc';
 
 const host = new HostManager();
@@ -30,7 +31,10 @@ host.on('notification', (m, p) => {
   send('msp:notification', m, p);
 });
 host.on('serverRequest', (m, p) => send('msp:serverRequest', m, p));
-prefsEvents.on('changed', (p) => send('prefs:changed', p));
+prefsEvents.on('changed', (p) => {
+  applyWindowTheme();
+  send('prefs:changed', p);
+});
 
 /**
  * One time per install: when the CLI settings name no default model or
@@ -66,15 +70,52 @@ async function journal<T extends { ok: boolean; error?: string }>(method: string
 const cliNow = () => locateCli(getPrefs().cliPathOverride);
 const wsOf = (w: unknown) => (typeof w === 'string' && w ? w : undefined);
 
+/**
+ * Native light/dark and the window background follow the chosen appearance.
+ * `system` keeps Chromium on the Windows setting (the renderer's
+ * prefers-color-scheme then follows Windows too); otherwise the native theme
+ * matches the palette actually shown. Returns the background color.
+ */
+function windowBackground(): string {
+  const p = getPrefs();
+  const r = resolveTheme({
+    theme: p.theme,
+    colorMode: p.colorMode,
+    accent: p.accent,
+    systemDark: nativeTheme.shouldUseDarkColors,
+    tuiTheme: p.theme === 'cli' ? readCliFiles().tuiTheme : null,
+  });
+  return r.palette.bg;
+}
+
+function applyWindowTheme(): string {
+  const p = getPrefs();
+  if (p.colorMode === 'system') nativeTheme.themeSource = 'system';
+  else {
+    const r = resolveTheme({ theme: p.theme, colorMode: p.colorMode, accent: p.accent, tuiTheme: p.theme === 'cli' ? readCliFiles().tuiTheme : null });
+    nativeTheme.themeSource = r.palette.light ? 'light' : 'dark';
+  }
+  const bg = windowBackground();
+  if (win && !win.isDestroyed()) win.setBackgroundColor(bg);
+  return bg;
+}
+
 function createWindow(): void {
-  nativeTheme.themeSource = 'system';
+  const backgroundColor = applyWindowTheme();
+  // Windows switched light/dark while "system" is selected: repaint the window background.
+  nativeTheme.on('updated', () => {
+    if (win && !win.isDestroyed() && getPrefs().colorMode === 'system') win.setBackgroundColor(windowBackground());
+  });
+  // Dev runs show logo B in the taskbar; the packaged exe carries build/icon.ico.
+  const devIcon = join(__dirname, '../../build/icon.png');
   win = new BrowserWindow({
     width: 1360,
     height: 880,
     minWidth: 920,
     minHeight: 600,
     title: 'Muse Desktop',
-    backgroundColor: '#faf7f2',
+    backgroundColor,
+    ...(existsSync(devIcon) ? { icon: devIcon } : {}),
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -229,6 +270,7 @@ function registerIpc(): void {
   ipcMain.handle('prefs:set', (_e, patch: Partial<DesktopPrefs>) => {
     const before = getPrefs();
     const next = setPrefs(patch || {});
+    if (before.theme !== next.theme || before.colorMode !== next.colorMode || before.accent !== next.accent) applyWindowTheme();
     return { next, hostChanged: JSON.stringify(before.hostFlags) !== JSON.stringify(next.hostFlags) || before.launchMode !== next.launchMode || before.cliPathOverride !== next.cliPathOverride };
   });
 

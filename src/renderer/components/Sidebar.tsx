@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Session } from '../../shared/msp/msp';
 import { muse } from '../api';
-import { baseName, relTime, samePath, sessionTitle } from '../format';
+import { accountStateLabel, baseName, profileName, relTime, samePath, sessionTitle } from '../format';
 import {
   addWorkspace,
   confirmDeleteSessions,
@@ -17,20 +17,26 @@ import {
   removeWorkspace,
   setSelection,
   setState,
+  showScreen,
   sideChat,
   toggleSelected,
   toggleWorkspace,
   useStore,
   wsKey,
+  type Screen,
 } from '../store';
+import { collectWorkflows } from '../workflows';
 import { Dropdown, type MenuItem } from './Menu';
-import { IconChevron, IconFolder, IconHelp, IconMore, IconPlus, IconRefresh, IconSearch, IconSettings, IconTerminal } from './Icons';
+import { Logo } from './Logo';
+import { initials } from './ui';
+import { IconChevron, IconDashboard, IconFiles, IconMore, IconPlus, IconRefresh, IconSearch, IconSettings, IconTaskList, IconWorkflow } from './Icons';
 
 /** Stable empty value: a store selector must not return a fresh [] on every call. */
 const NO_WORKSPACES: string[] = [];
 
 function SessionRow({ s, showWorkspace }: { s: Session; showWorkspace?: boolean }) {
   const activeId = useStore((st) => st.activeId);
+  const onChat = useStore((st) => st.screen === 'chat');
   const open = useStore((st) => st.tabs.some((t) => t.sessionId === s.sessionId));
   const selection = useStore((st) => st.selection);
   const canRename = useStore((st) => (st.host.status === 'ready' ? st.host.init.grantedCapabilities.includes('sessionRename') : false));
@@ -38,6 +44,7 @@ function SessionRow({ s, showWorkspace }: { s: Session; showWorkspace?: boolean 
   const selecting = selection !== null;
   const checked = !!selection?.includes(s.sessionId);
   const running = s.status === 'running';
+  const attention = !!s.attention?.length;
 
   const items: Array<MenuItem | 'sep'> = [
     { label: 'Mở trong tab', onClick: () => void openSession(s.sessionId) },
@@ -59,10 +66,12 @@ function SessionRow({ s, showWorkspace }: { s: Session; showWorkspace?: boolean 
   items.push('sep', { label: 'Xoá session…', danger: true, disabled: running, hint: running ? 'đang chạy' : 'vào Thùng rác', onClick: () => confirmDeleteSessions([s.sessionId]) });
 
   const activate = () => (selecting ? toggleSelected(s.sessionId) : void openSession(s.sessionId));
+  const sub = [relTime(s.lastActivityAt || s.updatedAt), showWorkspace && s.workspaceRoot ? baseName(s.workspaceRoot) : '', s.turnCount ? `${s.turnCount} lượt` : '', attention ? 'cần xử lý' : ''].filter(Boolean).join(' · ');
+  const state = running ? 'running' : attention ? 'attention' : '';
 
   return (
     <div
-      className={`session-row ${s.sessionId === activeId ? 'active' : ''} ${open ? 'open' : ''} ${checked ? 'checked' : ''}`}
+      className={`session-row ${onChat && s.sessionId === activeId ? 'active' : ''} ${open ? 'open' : ''} ${checked ? 'checked' : ''}`}
       role="button"
       tabIndex={0}
       aria-pressed={selecting ? checked : undefined}
@@ -75,23 +84,18 @@ function SessionRow({ s, showWorkspace }: { s: Session; showWorkspace?: boolean 
         }
         if (e.key === 'Delete' && !running) confirmDeleteSessions([s.sessionId]);
       }}
-      title={sessionTitle(s)}
+      title={`${sessionTitle(s)}\n${sub}`}
     >
       {selecting ? (
         <input type="checkbox" className="row-check" checked={checked} readOnly tabIndex={-1} aria-label="Chọn" />
       ) : (
-        <span className={`dot ${s.status}`} aria-label={s.status} />
+        <span className={`dot ${state}`} aria-label={running ? 'đang chạy' : attention ? 'cần xử lý' : undefined} />
       )}
       <div className="session-meta">
         <div className="session-title">{sessionTitle(s)}</div>
-        <div className="session-sub">
-          {relTime(s.lastActivityAt || s.updatedAt)}
-          {showWorkspace && s.workspaceRoot ? ` · ${baseName(s.workspaceRoot)}` : ''}
-          {s.turnCount ? ` · ${s.turnCount} lượt` : ''}
-          {s.attention?.length ? ' · cần xử lý' : ''}
-        </div>
+        {showWorkspace && s.workspaceRoot && <div className="session-sub">{baseName(s.workspaceRoot)}</div>}
       </div>
-      {!selecting && <Dropdown align="right" className="row-menu" title="Thao tác" trigger={<IconMore />} items={items} />}
+      {!selecting && <Dropdown iconOnly align="right" className="row-menu" title="Thao tác" trigger={<IconMore size={15} />} items={items} />}
     </div>
   );
 }
@@ -126,24 +130,22 @@ function WorkspaceGroup({ ws }: { ws: string }) {
     ];
 
   return (
-    <section className={`ws-group ${!isOther && samePath(activeWs, ws) ? 'current' : ''}`}>
+    <section className={`ws-group ${expanded ? 'expanded' : ''} ${!isOther && samePath(activeWs, ws) ? 'current' : ''}`}>
       <div className="ws-head">
         <button className="ws-toggle" onClick={() => void toggleWorkspace(ws)} aria-expanded={expanded} title={isOther ? 'Session ở các thư mục chưa ghim' : ws}>
-          <IconChevron size={13} className={`chev ${expanded ? 'down' : ''}`} />
-          <IconFolder size={14} />
+          <IconChevron size={14} className={`chev ${expanded ? 'down' : ''}`} />
           <span className="ws-name">{isOther ? 'Khác' : baseName(ws)}</span>
           {runningCount > 0 && <span className="dot running" title={`${runningCount} đang chạy`} />}
         </button>
         {!isOther && (
-          <button className="icon-btn tiny" title="Session mới trong dự án này" onClick={() => newDraft(ws)} disabled={!hostReady || selection !== null}>
+          <button className="icon-btn tiny" title="Session mới trong dự án này" aria-label={`Session mới trong ${baseName(ws)}`} onClick={() => newDraft(ws)} disabled={!hostReady || selection !== null}>
             <IconPlus size={14} />
           </button>
         )}
-        <Dropdown align="right" className="ws-menu" title="Thao tác dự án" trigger={<IconMore size={14} />} items={menu} />
+        <Dropdown iconOnly align="right" className="ws-menu" title="Thao tác dự án" trigger={<IconMore size={14} />} items={menu} />
       </div>
       {expanded && (
         <div className="ws-body">
-          {!isOther && <div className="ws-path" title={ws}>{ws}</div>}
           {list?.error && <div className="error-text small pad">{list.error}</div>}
           {list?.loaded && rows.length === 0 && <div className="muted small ws-empty">{isOther ? 'Không có session nào ở thư mục khác.' : 'Chưa có session. Bấm + để bắt đầu.'}</div>}
           {rows.map((s) => (
@@ -178,11 +180,66 @@ function SelectionBar() {
   );
 }
 
+function NavItem({ screen, label, icon, count }: { screen: Screen; label: string; icon: React.ReactNode; count?: number }) {
+  const on = useStore((s) => s.screen === screen);
+  return (
+    <button className={`nav-item ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} onClick={() => showScreen(screen)}>
+      {icon}
+      <span className="nav-label">{label}</span>
+      {count ? (
+        <span className="nav-count" aria-label={`${count} mục`}>
+          {count}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+/** The account in one place: opens Hồ sơ; gear opens Settings. */
+function ProfileCard() {
+  const account = useStore((s) => s.account);
+  const displayName = useStore((s) => s.prefs?.displayName ?? '');
+  const tier = useStore((s) => s.usageTierName || s.usage?.tier || '');
+  const hostReady = useStore((s) => s.host.status === 'ready');
+  const activeId = useStore((s) => s.activeId);
+  const name = profileName(displayName, account?.label) || 'Hồ sơ';
+  const line = [tier, account ? accountStateLabel(account.state) : hostReady ? 'đang kiểm tra…' : 'chưa kết nối'].filter(Boolean).join(' · ');
+  return (
+    <div className="profile-card">
+      <button className="profile-main" onClick={() => setState({ modal: { kind: 'profile' } })} title="Hồ sơ: tài khoản, gói, hạn mức, tên hiển thị">
+        <span className="avatar" aria-hidden="true">
+          {initials(name)}
+        </span>
+        <span className="profile-text">
+          <span className="profile-name">{name}</span>
+          <small>{line}</small>
+        </span>
+      </button>
+      <Dropdown
+        iconOnly
+        up
+        align="right"
+        className="profile-menu"
+        title="Thêm"
+        trigger={<IconMore size={15} />}
+        items={[
+          { label: 'Hồ sơ…', onClick: () => setState({ modal: { kind: 'profile' } }) },
+          { label: 'Trợ giúp & danh sách lệnh', onClick: () => setState({ modal: { kind: 'help' } }) },
+          { label: 'Mở muse trong terminal', disabled: !hostReady, onClick: () => void openInTerminal(activeId) },
+        ]}
+      />
+      <button className="icon-btn" title="Cài đặt" aria-label="Cài đặt" onClick={() => setState({ modal: { kind: 'settings' } })}>
+        <IconSettings />
+      </button>
+    </div>
+  );
+}
+
 export function Sidebar() {
   const workspaces = useStore((s) => s.prefs?.workspaces ?? NO_WORKSPACES);
   const hostReady = useStore((s) => s.host.status === 'ready');
-  const account = useStore((s) => s.account);
-  const activeId = useStore((s) => s.activeId);
+  const runningWorkflows = useStore((s) => collectWorkflows(s.views, s.sessions).filter((w) => w.active).length);
+  const taskCount = useStore((s) => s.taskRows.length);
   const [q, setQ] = useState('');
   const lastQ = useRef('');
 
@@ -197,43 +254,48 @@ export function Sidebar() {
   }, [q, hostReady]);
 
   return (
-    <aside className="sidebar" aria-label="Dự án và session">
-      <div className="sidebar-top">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            M
-          </span>
-          <span>Muse Desktop</span>
-        </div>
-        <button className="btn primary block" onClick={() => newDraft()} disabled={!hostReady || !workspaces.length} title="Session mới trong dự án hiện tại (Ctrl+T)">
-          <IconPlus /> Session mới
-        </button>
+    <aside className="sidebar" aria-label="Điều hướng, dự án và session">
+      <div className="brand">
+        <Logo size={34} />
+        <span>Muse Desktop</span>
       </div>
+
+      <nav className="nav" aria-label="Màn hình">
+        <NavItem screen="dashboard" label="Dashboard" icon={<IconDashboard size={18} />} />
+        <NavItem screen="workflows" label="Workflows" icon={<IconWorkflow size={18} />} count={runningWorkflows} />
+        <NavItem screen="tasks" label="Tác vụ nền" icon={<IconTaskList size={18} />} count={taskCount} />
+        <NavItem screen="files" label="File Explorer" icon={<IconFiles size={18} />} />
+      </nav>
 
       <div className="sidebar-tools">
+        <button className="btn block new-session" onClick={() => newDraft()} disabled={!hostReady || !workspaces.length} title="Session mới trong dự án hiện tại (Ctrl+T)">
+          <IconPlus /> Session mới
+          <kbd className="kbd-hint">Ctrl T</kbd>
+        </button>
         <div className="search">
           <IconSearch />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm theo tên/tiêu đề" aria-label="Tìm session" />
-        </div>
-        <div className="row between">
-          <span className="group-label">Dự án</span>
-          <span className="row">
-            <button className="icon-btn tiny" title="Làm mới (đọc từ Muse CLI)" onClick={() => void refreshSessions()} disabled={!hostReady}>
-              <IconRefresh size={14} />
-            </button>
-            <button className="icon-btn tiny" title="Thêm dự án (chọn thư mục)" onClick={() => void pickProject()}>
-              <IconPlus size={14} />
-            </button>
-          </span>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm session theo tên" aria-label="Tìm session" />
         </div>
       </div>
 
-      <nav className="session-list">
+      <div className="section-head">
+        <span className="group-label">Dự án</span>
+        <span className="row">
+          <button className="icon-btn tiny" title="Làm mới (đọc từ Muse CLI)" aria-label="Làm mới danh sách session" onClick={() => void refreshSessions()} disabled={!hostReady}>
+            <IconRefresh size={14} />
+          </button>
+          <button className="icon-btn tiny" title="Thêm dự án (chọn thư mục)" aria-label="Thêm dự án" onClick={() => void pickProject()}>
+            <IconPlus size={14} />
+          </button>
+        </span>
+      </div>
+
+      <nav className="session-list" aria-label="Dự án">
         {workspaces.length === 0 && (
           <div className="ws-onboard">
             <p className="small muted">Thêm thư mục dự án để bắt đầu. Mỗi dự án có danh sách session riêng; Muse CLI luôn làm việc trong đúng thư mục đó.</p>
             <button className="btn block" onClick={() => void pickProject()}>
-              <IconFolder /> Thêm dự án…
+              <IconPlus /> Thêm dự án…
             </button>
           </div>
         )}
@@ -244,22 +306,7 @@ export function Sidebar() {
       </nav>
 
       <SelectionBar />
-
-      <div className="sidebar-foot">
-        <div className="account" title={account?.label || ''}>
-          <span className={`dot ${account && account.state !== 'loggedOut' ? 'idle' : 'notLoaded'}`} />
-          <span className="ellipsis">{account ? (account.state === 'loggedOut' ? 'Chưa đăng nhập' : account.label || account.state) : '—'}</span>
-        </div>
-        <button className="icon-btn" title="Mở muse trong terminal" onClick={() => void openInTerminal(activeId)} disabled={!hostReady}>
-          <IconTerminal />
-        </button>
-        <button className="icon-btn" title="Trợ giúp & danh sách lệnh" onClick={() => setState({ modal: { kind: 'help' } })}>
-          <IconHelp />
-        </button>
-        <button className="icon-btn" title="Cài đặt" onClick={() => setState({ modal: { kind: 'settings' } })}>
-          <IconSettings />
-        </button>
-      </div>
+      <ProfileCard />
     </aside>
   );
 }

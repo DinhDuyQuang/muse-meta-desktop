@@ -1,0 +1,121 @@
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--scrim);
+  display: grid;
+  place-items: center;
+  z-index: 100;
+  padding: 24px;
+  animation: fade var(--dur-fast) var(--ease);
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.modal {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl);
+  width: min(560px, 100%);
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow-lg);
+  outline: none;
+  animation: rise var(--dur) var(--ease);
+}
+
+.modal.wide {
+  width: min(1020px, 100%);
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 14px 8px 22px;
+}
+
+.modal-head h2 {
+  margin: 0;
+  font-size: 1.14em;
+}
+
+.modal-body {
+  padding: 4px 22px 18px;
+  overflow-y: auto;
+}
+
+.modal-body h3 {
+  font-size: 1em;
+  margin: 16px 0 6px;
+}
+
+.modal-body h4 {
+  font-size: 0.94em;
+  margin: 18px 0 6px;
+}
+
+.modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 22px 16px;
+  border-top: 1px solid var(--border);
+}
+
+/* ---------- Hồ sơ ---------- */
+.profile {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.profile-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  border-radius: var(--r-card);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.profile-hero-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.profile-hero-name {
+  font: 600 1.4em var(--display);
+}
+
+.profile-block {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  padding: 12px 16px 14px;
+}
+
+.profile-block h3 {
+  margin: 0 0 6px;
+  font-size: 1em;
+}
+
+.profile-block > .ui-field-label {
+  margin-bottom: 6px;
+}
+
+.profile-block p {
+  margin: 6px 0 0;
+}
+
+.account-section .row.gap {
+  margin: 8px 0;
+}

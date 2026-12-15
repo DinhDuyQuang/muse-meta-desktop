@@ -1,10 +1,22 @@
 import { useEffect, useState } from 'react';
 import { baseName, sessionTitle } from '../format';
-import { activateTab, closeOtherTabs, closeTab, cycleTab, getState, moveTab, newDraft, useStore, type Tab } from '../store';
-import { IconPlus, IconX } from './Icons';
+import { activateTab, closeOtherTabs, closeTab, cycleTab, getState, moveTab, newDraft, setState, showScreen, useStore, type Tab } from '../store';
+import { IconDashboard, IconPlus, IconX } from './Icons';
+import { StatusChip } from './ui';
+
+/** The fixed first tab: not draggable, not closable. */
+function DashboardTab() {
+  const active = useStore((s) => s.screen === 'dashboard');
+  return (
+    <div role="tab" aria-selected={active} tabIndex={active ? 0 : -1} className={`tab dash ${active ? 'active' : ''}`} title="Dashboard" onClick={() => showScreen('dashboard')} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && showScreen('dashboard')}>
+      <IconDashboard size={14} />
+      <span className="tab-title">Dashboard</span>
+    </div>
+  );
+}
 
 function TabItem({ tab, index, onMenu }: { tab: Tab; index: number; onMenu: (key: string, x: number, y: number) => void }) {
-  const active = useStore((s) => s.activeTab === tab.key);
+  const active = useStore((s) => s.screen === 'chat' && s.activeTab === tab.key);
   const row = useStore((s) => (tab.sessionId ? s.sessions.find((x) => x.sessionId === tab.sessionId) : undefined));
   const view = useStore((s) => (tab.sessionId ? s.views[tab.sessionId] : undefined));
   const multiWs = useStore((s) => new Set(s.tabs.map((t) => t.workspace.toLowerCase())).size > 1);
@@ -37,6 +49,7 @@ function TabItem({ tab, index, onMenu }: { tab: Tab; index: number; onMenu: (key
         if (from && from !== tab.key) moveTab(from, tab.key);
       }}
       onClick={() => activateTab(tab.key)}
+      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && activateTab(tab.key)}
       onAuxClick={(e) => {
         if (e.button === 1) closeTab(tab.key);
       }}
@@ -111,6 +124,22 @@ function TabMenu({ menu, onClose }: { menu: { key: string; x: number; y: number 
   );
 }
 
+/** Top-right status chips: CLI connection and auto-approve. */
+function StatusChips() {
+  const version = useStore((s) => (s.host.status === 'ready' ? s.host.init.serverInfo.version : ''));
+  const auto = useStore((s) => !!s.prefs?.autoApprove);
+  return (
+    <div className="tabbar-status">
+      <button className="chip-btn" onClick={() => setState({ modal: { kind: 'settings', tab: 'runtime' } })} title="Muse Code CLI đang chạy trên máy này (muse serve)">
+        <StatusChip tone="ok">Muse CLI {version} · máy này</StatusChip>
+      </button>
+      <button className="chip-btn" onClick={() => setState({ modal: { kind: 'settings', tab: 'approval' } })} title="Tự động cho phép công cụ (allowAll). Bấm để đổi trong Cài đặt.">
+        <StatusChip tone={auto ? 'warn' : 'neutral'}>Tự động cho phép: {auto ? 'bật' : 'tắt'}</StatusChip>
+      </button>
+    </div>
+  );
+}
+
 export function TabBar() {
   const tabs = useStore((s) => s.tabs);
   const canNew = useStore((s) => s.host.status === 'ready' && ((s.prefs?.workspaces.length ?? 0) > 0 || !!s.project));
@@ -126,8 +155,9 @@ export function TabBar() {
         newDraft();
       } else if (k === 'w') {
         e.preventDefault();
+        // The Dashboard tab cannot be closed; Ctrl+W only closes a session tab being shown.
         const a = getState().activeTab;
-        if (a) closeTab(a);
+        if (a && getState().screen === 'chat') closeTab(a);
       } else if (e.key === 'Tab') {
         e.preventDefault();
         cycleTab(e.shiftKey ? -1 : 1);
@@ -145,15 +175,18 @@ export function TabBar() {
   }, []);
 
   return (
-    <div className="tabbar" role="tablist" aria-label="Session đang mở">
-      <div className="tabs-scroll">
+    <div className="tabbar">
+      <div className="tabs-scroll" role="tablist" aria-label="Dashboard và session đang mở">
+        <DashboardTab />
         {tabs.map((t, i) => (
           <TabItem key={t.key} tab={t} index={i} onMenu={(key, x, y) => setMenu({ key, x, y })} />
         ))}
       </div>
-      <button className="icon-btn tab-new" title="Tab mới (Ctrl+T)" onClick={() => newDraft()} disabled={!canNew}>
+      <button className="icon-btn tab-new" title="Tab mới (Ctrl+T)" aria-label="Tab mới" onClick={() => newDraft()} disabled={!canNew}>
         <IconPlus size={15} />
       </button>
+      <div className="grow" />
+      <StatusChips />
       {menu && <TabMenu menu={menu} onClose={() => setMenu(null)} />}
     </div>
   );

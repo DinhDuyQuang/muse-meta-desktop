@@ -23,22 +23,22 @@ Ghi chú: Muse Code là sản phẩm của Meta (cài từ `dev.meta.ai`, provid
 
 | # | Yêu cầu | Trạng thái | Ghi chú |
 |---|---|---|---|
-| 1 | Thêm option giao diện | ⏳ | Giai đoạn 2, sau khi duyệt bản mẫu |
-| 2 | Thiết kế lại toàn bộ | 🟡 | Bản mẫu `design/preview.html`; đã thêm theme `muse-light`/`muse-dark` (mặc định `muse-light`) |
+| 1 | Thêm option giao diện | ✅ | Cài đặt ▸ Giao diện: Sáng / Tối / Theo hệ thống, 7 họ theme Muse (hồng, 3 xanh dương, 3 xanh lá; mỗi họ sáng + tối), 24 theme TUI và "Theo Muse CLI", 9 màu nhấn, mật độ, bo góc, độ rộng khung chat, cỡ chữ, giảm chuyển động. Lưu trong userSettings.json ([settings.md](settings.md)) |
+| 2 | Thiết kế lại toàn bộ | ✅ | Hệ thiết kế theo token (`src/renderer/styles/`), sidebar mới, tab dạng viên, thẻ bo 14 px viền mảnh bóng nhẹ, segmented control, status chip có icon + chữ; mọi màn hình (chat, khung soạn, bảng bên, hộp thoại, màn hình khởi động, Skills/MCP/Plugins/Hooks) |
 | 3 | Quản lý nhiều workflow | ⏳ | Giai đoạn 3 |
 | 4 | Tác vụ nền không hiển thị | ✅ | Bảng Tác vụ gom mọi session đang mở (không chỉ tab hiện tại), tự làm mới 3 giây, thêm toolCall chạy nền từ transcript, xem output (`task/readTail`) |
-| 5 | Hồ sơ, tên hiển thị | 🟡 | Đã có khoá `displayName`; giao diện Hồ sơ ở giai đoạn 2 |
-| 6 | Menu Cài đặt | 🟡 | Nhóm lại tab (Chung, Giao diện, Skills, MCP, Plugins, Hooks, Cấu hình CLI, Tài khoản, Chẩn đoán); thiết kế lại ở giai đoạn 2 |
+| 5 | Hồ sơ, tên hiển thị | ✅ | Thẻ hồ sơ cuối sidebar thay dòng email; bấm vào mở Hồ sơ: trạng thái tài khoản (`account/read`), gói, hạn mức, đăng nhập/đăng xuất, sửa tên hiển thị (`displayName`, chỉ trên Desktop) |
+| 6 | Menu Cài đặt | ✅ | Hai cột, có ô tìm kiếm (không phân biệt dấu), nhóm Ứng dụng (Chung, Giao diện, Model, Phê duyệt & quyền), Mở rộng (Skills, MCP, Plugins, Hooks), Muse CLI (Cấu hình Muse CLI, Tài khoản, CLI/Runtime), Hỗ trợ (Chẩn đoán) |
 | 7 | Skills đúng danh sách + cài từ GitHub | ✅ | Xem [extensions.md](extensions.md) |
 | 8 | MCP xem/sửa/thêm JSON, Apply ngay | ✅ | Ghi qua `muse mcp add-json`, kết nối lại để áp dụng |
 | 9 | Plugin và Hook | ✅ | Plugins qua `muse plugins`; Hooks từ settings.json và `hook/list` |
 | 10 | Tắt sandbox mặc định | ✅ | `hostFlags.disableSandbox = true`, áp dụng cả bản cài cũ khi chuyển dữ liệu |
-| 11 | Bỏ qua Allow/Apply | ✅ | Tuỳ chọn "Tự động cho phép" (`allowAll`), Cài đặt ▸ Chung |
-| 12 | Dashboard khi mở app | ⏳ | Giai đoạn 2 (bản mẫu đã có) |
+| 11 | Bỏ qua Allow/Apply | ✅ | Tuỳ chọn "Tự động cho phép" (`allowAll`), Cài đặt ▸ Phê duyệt & quyền; trạng thái hiện ở góc trên phải |
+| 12 | Dashboard khi mở app | ✅ | Tab Dashboard cố định (không đóng được), app luôn mở ở đây; tab cũ vẫn được khôi phục. Lời chào, ô bắt đầu nhanh (dự án, model, effort), ô KPI (cửa sổ 5 giờ, hạn mức tuần, workflow, tác vụ nền), workflow đang chạy, session gần đây của mọi dự án |
 | 13 | Dán ảnh vào chat | ✅ | Ctrl+V và kéo thả ảnh vào khung soạn, có ảnh thu nhỏ |
 | 14 | Browser MCP | ✅ | Thẻ "Thêm Browser MCP" ở màn hình MCP |
 | 15 | Mặc định MEDIUM và muse-spark-1.3 | ✅ | Session mới luôn dùng mặc định của Desktop; ghi vào CLI nếu CLI chưa có |
-| 16 | UI và icon theo Muse | 🟡 | 3 phương án logo trong `design/`, chờ chọn |
+| 16 | UI và icon theo Muse | ✅ | Logo B ở sidebar, màn hình khởi động, icon cửa sổ/taskbar, `build/icon.ico`/`icon.png` và ảnh bộ cài (sinh bởi `npm run gen:icon`); nền cửa sổ theo chế độ sáng/tối |
 | 17 | Voice, ảnh, video | ⏳ | Giai đoạn 3 |
 | 18 | Tự chọn model | ⏳ | Giai đoạn 3 |
 | 19 | userSettings.json | ✅ | Xem [settings.md](settings.md) |
@@ -49,7 +49,7 @@ Ghi chú: Muse Code là sản phẩm của Meta (cài từ `dev.meta.ai`, provid
 
 ## Kế hoạch còn lại
 
-1. **Giai đoạn 2, thiết kế** (sau khi duyệt bản mẫu và chọn logo): dashboard là màn hình đầu, sidebar mới có hồ sơ, Cài đặt hai cột, option giao diện (sáng/tối/theo hệ thống, màu nhấn, mật độ, cỡ chữ, bo góc, độ rộng khung chat, giảm chuyển động), icon ứng dụng.
+1. ~~Giai đoạn 2, thiết kế~~: xong (mục 1, 2, 5, 6, 12, 16). Màn hình Workflows và File Explorer trong sidebar hiện là trang chờ, làm ở giai đoạn 3.
 2. **Giai đoạn 3, tính năng**: bảng Workflows (pause/resume/cancel, skip/retry bước), File Explorer và tag nhiều file/thư mục, voice (ghi âm → `muse voice transcribe`, đọc to câu trả lời), video/ảnh trong khung chat, chế độ model "Tự động".
 3. **Giai đoạn 4, Docker**: `docker/` với Dockerfile và `docker-compose.yml`, tuỳ chọn "CLI trên máy / CLI trên Docker".
 4. **Phát hành**: bump phiên bản, bộ cài, tài liệu người dùng.

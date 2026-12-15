@@ -1,0 +1,229 @@
+.greet h1 {
+  margin: 0;
+  font-size: 1.86em;
+}
+
+.greet .sub {
+  color: var(--muted);
+  margin: 4px 0 0;
+}
+
+/* ---------- quick start ---------- */
+.quick-start {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl);
+  padding: 12px 12px 10px 18px;
+  box-shadow: var(--shadow);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+.quick-start:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: var(--shadow), 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.quick-start.empty {
+  flex-direction: row;
+  align-items: center;
+}
+
+.quick-start textarea {
+  width: 100%;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  min-height: 26px;
+  max-height: 180px;
+  padding: 6px 0 0;
+  font-size: 1.04em;
+}
+
+.quick-start-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.quick-start-bar .dropdown-trigger {
+  padding: 2px;
+}
+
+.quick-start .btn.primary {
+  padding: 8px 18px;
+}
+
+/* ---------- bento KPI tiles ---------- */
+.bento {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--gap);
+}
+
+@media (max-width: 1240px) {
+  .bento {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ui-card.kpi {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 108px;
+}
+
+.ring {
+  --pct: 0%;
+  --ring: var(--accent);
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: conic-gradient(var(--ring) 0 var(--pct), var(--surface2) 0);
+}
+
+.ring > span {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  font-weight: 700;
+  font-size: 0.92em;
+}
+
+.ring.tone-yellow {
+  --ring: var(--yellow);
+}
+
+.ring.tone-red {
+  --ring: var(--red);
+}
+
+.ring.badge {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.ring.badge > span {
+  background: transparent;
+  font: 700 1.55em var(--display);
+}
+
+.ring.badge.tone-neutral {
+  background: var(--surface2);
+  color: var(--fg);
+}
+
+.kpi-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.kpi-title {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.kpi-value {
+  font: 600 1.5em var(--display);
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kpi-clip {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 0.86em;
+  word-break: break-all;
+}
+
+.kpi-hint {
+  color: var(--muted);
+  font-size: 0.86em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- list cards ---------- */
+.cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: var(--gap);
+  align-items: start;
+}
+
+@media (max-width: 1100px) {
+  .cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.list-card {
+  padding-bottom: 8px;
+}
+
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  text-align: left;
+  padding: var(--row-py) 4px;
+  color: var(--fg);
+  border-radius: 0;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.ui-card-head + .list-row {
+  border-top: 0;
+}
+
+.list-row:hover {
+  background: var(--hover);
+}
+
+.list-row:focus-visible {
+  border-radius: var(--r-sm);
+}
+
+.list-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.list-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.list-sub {
+  color: var(--muted);
+  font-size: 0.86em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.empty-text {
+  color: var(--muted);
+  margin: 6px 4px 10px;
+  font-size: 0.94em;
+}
