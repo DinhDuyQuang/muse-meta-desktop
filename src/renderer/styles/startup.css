@@ -28,6 +28,18 @@
   gap: 16px;
 }
 
+/* Second way to run the CLI (Docker), below the local-install instructions. */
+.startup-alt {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.startup-alt h3 {
+  margin: 0 0 6px;
+  font-size: 1.05em;
+}
+
 pre.log {
   max-height: 220px;
   overflow: auto;

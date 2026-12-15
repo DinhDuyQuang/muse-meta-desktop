@@ -625,6 +625,8 @@ export async function bootstrap(): Promise<void> {
   const onHost = (h: HostState) => {
     const wasReady = state.host.status === 'ready';
     setState({ host: h });
+    // Main switched to the Docker runtime by itself (no local CLI, Muse container found): pick up the new prefs.
+    if ('cli' in h && h.cli?.source === 'docker' && state.prefs?.runtime !== 'docker') void muse.prefs.get().then((p) => setState({ prefs: p }));
     if (h.status === 'ready' && !wasReady) void onHostReady();
     if (h.status !== 'ready' && wasReady) {
       // Host gone: every live view falls back to read mode.

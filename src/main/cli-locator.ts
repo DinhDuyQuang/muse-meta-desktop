@@ -118,16 +118,21 @@ export async function locateCli(override?: string): Promise<CliInfo> {
     if (asDir) return asDir;
   }
 
-  for (const dir of await searchDirs()) {
+  // Verification only (same variable as build/check-muse.ps1): search exactly
+  // these folders, so the "no CLI on this machine" paths can be exercised on a
+  // machine that has the CLI. Never set by the app itself.
+  const testDirs = process.env.MUSE_DESKTOP_TEST_CLI_DIRS;
+  const dirs = testDirs ? testDirs.split(';').filter(Boolean) : await searchDirs();
+  for (const dir of dirs) {
     for (const name of ['muse.cmd', 'muse.exe', 'muse.bat']) {
       const hit = fromCandidate(join(dir, name), 'path');
       if (hit) return hit;
     }
   }
 
-  const defaults = [process.env.MUSE_INSTALL_DIR, process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Programs', 'muse')].filter(
-    Boolean,
-  ) as string[];
+  const defaults = testDirs
+    ? []
+    : ([process.env.MUSE_INSTALL_DIR, process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Programs', 'muse')].filter(Boolean) as string[]);
   for (const dir of defaults) {
     const hit = fromCandidate(join(dir, 'muse.cmd'), 'default');
     if (hit) {

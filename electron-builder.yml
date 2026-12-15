@@ -18,8 +18,14 @@ win:
   target:
     - target: nsis
       arch: [x64]
+    # Portable build: unzip and run MuseDesktop.exe, nothing is installed
+    # (for machines that do not allow installing software).
+    - target: zip
+      arch: [x64]
   icon: build/icon.ico
   executableName: MuseDesktop
+  # Used by the zip target; the NSIS installer sets its own name below.
+  artifactName: MuseDesktop-Portable-${version}-${arch}.${ext}
 nsis:
   oneClick: false
   perMachine: false

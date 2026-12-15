@@ -82,6 +82,13 @@ Desktop chuyển đường dẫn tự động ở cả hai chiều:
 
 Cài đặt ▸ CLI/Runtime ▸ **Muse CLI chạy ở đâu**: `CLI trên máy tính` hoặc `CLI trên Docker`. Đổi sẽ hỏi xác nhận rồi kết nối lại Muse CLI. Lựa chọn lưu trong `userSettings.json` (`runtime`, `docker.container`, `docker.composeDir`, xem [settings.md](settings.md)). Chip ở góc trên phải ghi `Muse CLI <phiên bản> · Docker` hoặc `· máy này`.
 
+Máy chỉ dùng Docker (không cài CLI trên Windows):
+
+- Bộ cài `.exe` cho phép cài khi tìm thấy Docker Desktop, kể cả khi Docker Desktop chưa chạy hoặc chưa có container.
+- Khi đang ở `CLI trên máy tính` mà không tìm thấy CLI, Desktop kiểm tra Docker: có container (đang chạy hoặc đang dừng) thì tự chuyển sang `CLI trên Docker` và báo một thông báo. Nếu Docker Desktop chưa chạy hoặc chưa có container, màn hình "Chưa tìm thấy Muse Code CLI" có thêm mục **Dùng Muse CLI trên Docker Desktop**.
+- Không tự chuyển khi đã chỉ định đường dẫn CLI trong Cài đặt.
+- Bản portable (`.zip`) hoạt động giống hệt.
+
 ## Giới hạn
 
 - **Browser MCP không dùng được:** extension Chrome lắng nghe ở `127.0.0.1` của Windows; container không kết nối tới được.

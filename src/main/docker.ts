@@ -38,7 +38,10 @@ export function dockerExe(): string {
   if (exePath) return exePath;
   const dirs = (process.env.PATH || process.env.Path || '').split(delimiter).filter(Boolean);
   const pf = process.env.ProgramFiles || 'C:\\Program Files';
-  for (const d of [...dirs, join(pf, 'Docker', 'Docker', 'resources', 'bin')]) {
+  const fallbacks = [join(pf, 'Docker', 'Docker', 'resources', 'bin')];
+  // Per-user Docker Desktop install (no admin rights).
+  if (process.env.LOCALAPPDATA) fallbacks.push(join(process.env.LOCALAPPDATA, 'Programs', 'DockerDesktop', 'resources', 'bin'));
+  for (const d of [...dirs, ...fallbacks]) {
     const p = join(d.trim(), 'docker.exe');
     try {
       if (statSync(p).isFile()) return (exePath = p);

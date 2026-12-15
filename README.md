@@ -2,7 +2,7 @@
 
 Muse Desktop là ứng dụng giao diện (Windows) cho **Muse Code CLI**. CLI vẫn là thành phần thực thi chính; ứng dụng chỉ thêm lớp giao diện và dùng chung cấu hình, session với CLI. Bạn vẫn chạy `muse` trong CMD/PowerShell như trước.
 
-Phiên bản hiện tại: **0.4.0**. Các thay đổi của bản 0.4 và trạng thái từng yêu cầu: [docs/requirements-v0.4.md](docs/requirements-v0.4.md).
+Phiên bản hiện tại: **0.4.4**. Các thay đổi của bản 0.4 và trạng thái từng yêu cầu: [docs/requirements-v0.4.md](docs/requirements-v0.4.md).
 
 ## Cài đặt
 
@@ -12,7 +12,18 @@ Phiên bản hiện tại: **0.4.0**. Các thay đổi của bản 0.4 và trạ
    ```
 2. Tải `MuseDesktop-Setup-<version>.exe` ở mục **Releases** và chạy. Bộ cài kiểm tra Muse Code CLI trước khi cài; nếu chưa có, nó hiển thị lệnh trên và không thay đổi gì trên máy.
 
+Dùng Muse CLI trên Docker Desktop thay vì cài CLI trên máy: bộ cài cũng cho phép cài khi máy chưa có CLI nhưng đã có Docker Desktop. Lần mở đầu, nếu không có CLI trên máy mà có container `muse-cli`, Muse Desktop tự chuyển sang "CLI trên Docker"; nếu chưa có container, màn hình khởi động có nút "Dùng Muse CLI trên Docker" ([docs/docker.md](docs/docker.md)).
+
 Gỡ cài đặt: Start Menu ▸ "Gỡ cài đặt Muse Desktop", hoặc Settings ▸ Apps ▸ Installed apps.
+
+### Bản portable (không cần cài)
+
+Cho máy không cho phép cài phần mềm: tải `MuseDesktop-Portable-<version>-x64.zip`, giải nén vào một thư mục bất kỳ (ví dụ `D:\Apps\MuseDesktop`) rồi chạy `MuseDesktop.exe`. Bản này không ghi registry, không tạo shortcut, không có bước kiểm tra như bộ cài.
+
+- Vẫn cần Muse Code CLI trên máy (lệnh cài ở trên chỉ ghi vào thư mục người dùng, không cần quyền admin) hoặc Muse CLI trên Docker Desktop. Không có CLI trên máy mà có container `muse-cli` thì app tự dùng Docker, giống bản cài.
+- Cài đặt và trạng thái dùng chung với bản cài (`%USERPROFILE%\.config\muse-desktop\`, `%APPDATA%\Muse Desktop\`).
+- Windows có thể hiện cảnh báo SmartScreen vì file tải từ Internet và chưa ký số: chọn "More info" ▸ "Run anyway", hoặc chuột phải file zip ▸ Properties ▸ Unblock trước khi giải nén.
+- Gỡ: thoát app và xoá thư mục đã giải nén.
 
 ## Tính năng
 
@@ -43,7 +54,8 @@ Yêu cầu: Node.js 22+, Windows, Muse Code CLI đã cài.
 npm install
 npm start          # build và chạy ứng dụng
 npm run typecheck
-npm run dist       # tạo bộ cài release/MuseDesktop-Setup-<version>.exe
+npm run dist       # tạo bộ cài release/MuseDesktop-Setup-<version>.exe và bản portable release/MuseDesktop-Portable-<version>-x64.zip
+npm run dist:portable  # chỉ tạo bản portable (.zip)
 npm run gen:msp    # sinh lại src/shared/msp/msp.d.ts từ CLI đang cài
 ```
 
@@ -52,5 +64,5 @@ Cấu trúc:
 - `src/main` — tiến trình Electron: tìm CLI, chạy `muse serve`, chặn lệnh theo `src/shared/method-policy.ts`, mở terminal, xoá session.
 - `src/preload` — cầu nối IPC an toàn.
 - `src/renderer` — giao diện React.
-- `build/` — script NSIS của bộ cài và `check-muse.ps1` (kiểm tra CLI, chỉ đọc).
+- `build/` — script NSIS của bộ cài và `check-muse.ps1` (kiểm tra CLI trên máy hoặc Docker Desktop, chỉ đọc).
 - `scripts/` — build, sinh icon, kiểm thử đầu-cuối bằng provider `echo` (không gọi model).

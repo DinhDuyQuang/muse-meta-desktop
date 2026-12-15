@@ -64,6 +64,9 @@ host.on('notification', (m, p) => {
   send('msp:notification', m, p);
 });
 host.on('serverRequest', (m, p) => send('msp:serverRequest', m, p));
+host.on('runtimeSwitched', (container: string) =>
+  send('app:notice', `Không có Muse Code CLI trên máy này nhưng có container ${container}: Desktop đã chuyển sang "CLI trên Docker" (đổi lại trong Cài đặt ▸ CLI/Runtime).`),
+);
 prefsEvents.on('changed', (p) => {
   applyWindowTheme();
   send('prefs:changed', p);

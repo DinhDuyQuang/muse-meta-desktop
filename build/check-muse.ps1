@@ -9,7 +9,12 @@
 # in a terminal that was never restarted is still found.
 #
 # Exit 0 + "FOUND|<path>|<version>|<onPath>" when a working CLI exists,
+# exit 0 + "DOCKER|<state>|<container>|<docker.exe>" when there is no CLI on
+#   the machine but Docker Desktop is installed (state: running,
+#   container-stopped, container-missing, engine-down),
 # exit 1 + "MISSING|<reason>" otherwise.
+#
+# Testing only: MUSE_DESKTOP_TEST_NO_DOCKER=1 skips the Docker check.
 
 # -TestDirs (testing only): search exactly these dirs instead of PATH/defaults.
 param([string[]]$TestDirs)
@@ -81,6 +86,71 @@ foreach ($d in $defaults) {
 
 $launcherOnly = $false
 foreach ($d in ($dirs + $defaults)) { if (Test-Path -LiteralPath (Join-Path $d 'muse.cmd')) { $launcherOnly = $true } }
+
+# --- Muse CLI on Docker Desktop ------------------------------------------------
+# No CLI on this machine, but Docker Desktop is installed: Muse Desktop can run
+# the CLI in a container (the "Docker" runtime), so the install may go on.
+# Read-only queries only (`docker version`, `docker inspect`); each one is
+# bounded so a Docker Desktop that is still starting cannot hang the wizard.
+
+function Find-DockerExe {
+  if ($env:MUSE_DESKTOP_TEST_NO_DOCKER -eq '1') { return $null }
+  foreach ($d in @(Get-SearchDirs)) {
+    $p = Join-Path $d 'docker.exe'
+    if (Test-Path -LiteralPath $p -PathType Leaf) { return $p }
+  }
+  $pf = if ($env:ProgramFiles) { $env:ProgramFiles } else { 'C:\Program Files' }
+  $fallbacks = @(Join-Path $pf 'Docker\Docker\resources\bin\docker.exe')
+  # Per-user Docker Desktop install (no admin rights).
+  if ($env:LOCALAPPDATA) { $fallbacks += Join-Path $env:LOCALAPPDATA 'Programs\DockerDesktop\resources\bin\docker.exe' }
+  foreach ($p in $fallbacks) { if (Test-Path -LiteralPath $p -PathType Leaf) { return $p } }
+  return $null
+}
+
+function Invoke-Docker([string]$Exe, [string[]]$DockerArgs, [int]$TimeoutMs = 15000) {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $Exe
+  $psi.Arguments = ($DockerArgs | ForEach-Object { '"' + $_ + '"' }) -join ' '
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $proc = [Diagnostics.Process]::Start($psi)
+  if (-not $proc) { return $null }
+  $out = $proc.StandardOutput.ReadToEndAsync()
+  [void]$proc.StandardError.ReadToEndAsync()
+  if (-not $proc.WaitForExit($TimeoutMs)) {
+    try { $proc.Kill() } catch { }
+    return $null
+  }
+  if ($proc.ExitCode -ne 0) { return $null }
+  return $out.Result.Trim()
+}
+
+# Container name from Muse Desktop's own settings (a reinstall keeps them), else the default.
+function Get-ContainerName {
+  $file = Join-Path $env:USERPROFILE '.config\muse-desktop\userSettings.json'
+  try {
+    $c = (Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json).docker.container
+    if ($c -is [string] -and $c -match '^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$') { return $c }
+  } catch { }
+  return 'muse-cli'
+}
+
+$docker = Find-DockerExe
+if ($docker) {
+  $container = Get-ContainerName
+  $server = Invoke-Docker $docker @('version', '--format', '{{.Server.Version}}') 20000
+  if (-not $server) {
+    $state = 'engine-down'
+  } else {
+    $running = Invoke-Docker $docker @('inspect', '-f', '{{.State.Running}}', $container)
+    $state = if ($running -eq 'true') { 'running' } elseif ($running) { 'container-stopped' } else { 'container-missing' }
+  }
+  Write-Output "DOCKER|$state|$container|$docker"
+  exit 0
+}
+
 if ($launcherOnly) { Write-Output 'MISSING|launcher-without-binary'; exit 1 }
 Write-Output 'MISSING|not-found'
 exit 1

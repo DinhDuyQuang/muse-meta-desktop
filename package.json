@@ -1,7 +1,7 @@
 {
   "name": "muse-desktop",
   "productName": "Muse Desktop",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Desktop UI for Muse Code CLI. The CLI (muse serve) stays the execution engine; this app only adds a graphical layer.",
   "author": "quangdd",
   "license": "UNLICENSED",
@@ -17,7 +17,8 @@
     "check": "node scripts/check-units.mjs",
     "start": "npm run build && electron .",
     "smoke": "node scripts/smoke-msp.mjs",
-    "dist": "npm run build && npm run gen:icon && electron-builder --win nsis --x64",
+    "dist": "npm run build && npm run gen:icon && electron-builder --win nsis zip --x64",
+    "dist:portable": "npm run build && npm run gen:icon && electron-builder --win zip --x64",
     "dist:dir": "npm run build && npm run gen:icon && electron-builder --win dir --x64"
   },
   "dependencies": {},

@@ -78,6 +78,19 @@ export function StartupScreen() {
               Chỉ định đường dẫn CLI…
             </button>
           </div>
+          {host.docker && (
+            <section className="startup-alt" aria-labelledby="startup-docker-title">
+              <h3 id="startup-docker-title">Dùng Muse CLI trên Docker Desktop</h3>
+              <p className="muted small">
+                {host.docker === 'engine-down'
+                  ? 'Docker Desktop đã cài nhưng chưa chạy. Nếu bạn chạy Muse CLI trong Docker, mở Docker Desktop, chờ đến khi Engine running rồi bấm "Kiểm tra lại": Desktop tự chuyển sang CLI trên Docker khi thấy container Muse CLI.'
+                  : 'Docker Desktop đang chạy nhưng chưa có container Muse CLI. Bấm nút bên dưới, rồi trong Cài đặt ▸ CLI/Runtime bấm "Cập nhật mount theo dự án đã ghim" để build và chạy container (lần đầu tải khoảng 470 MB).'}
+              </p>
+              <button className="btn" onClick={() => void updatePrefs({ runtime: 'docker' }).then(() => muse.host.restart())}>
+                Dùng Muse CLI trên Docker
+              </button>
+            </section>
+          )}
         </div>
       </div>
     );

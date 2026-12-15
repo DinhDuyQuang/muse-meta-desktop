@@ -296,7 +296,8 @@ export type HostState =
   | { status: 'idle' }
   | { status: 'starting'; log: string[] }
   | { status: 'ready'; init: InitializeResult; cli: CliInfo; startedAt: number }
-  | { status: 'cli-missing'; cli: CliInfo }
+  /** `docker`: Docker is installed but has no usable Muse container yet (engine down or container missing). */
+  | { status: 'cli-missing'; cli: CliInfo; docker?: DockerState }
   | { status: 'error'; message: string; log: string[]; cli?: CliInfo };
 
 export interface ActivityEntry {

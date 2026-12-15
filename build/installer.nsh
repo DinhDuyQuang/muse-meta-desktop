@@ -9,6 +9,10 @@
 ;   3. Install directory   4. Install (progress)   5. Finish
 ;   (per-user install; the install-mode page is skipped, see customInstallMode)
 ;
+;      No CLI on the machine but Docker Desktop installed ("DOCKER|…"): the
+;      page enables "Tiếp" too; Muse Desktop then runs the CLI in a container
+;      (it switches to the Docker runtime by itself on first start).
+;
 ; Silent installs (/S) run the same check in .onInit and quit if it fails.
 ; customInstall re-checks after files are copied; if the CLI vanished in
 ; between, it rolls back exactly what THIS run installed by running the
@@ -27,7 +31,7 @@
 !macroend
 
 !macro museMissingMessage
-  MessageBox MB_ICONSTOP|MB_OK "Không tìm thấy Muse Code CLI trên máy này.$\r$\n$\r$\nMuse Desktop là giao diện cho Muse Code CLI, nên cần cài Muse Code CLI trước. Mở PowerShell và chạy:$\r$\n$\r$\n    irm https://dev.meta.ai/install.ps1 | iex$\r$\n$\r$\nCài đặt Muse Desktop đã dừng. Bộ cài không thay đổi gì trên máy." /SD IDOK
+  MessageBox MB_ICONSTOP|MB_OK "Không tìm thấy Muse Code CLI trên máy này.$\r$\n$\r$\nMuse Desktop là giao diện cho Muse Code CLI, nên cần cài Muse Code CLI trước (hoặc cài Docker Desktop để chạy CLI trong container). Mở PowerShell và chạy:$\r$\n$\r$\n    irm https://dev.meta.ai/install.ps1 | iex$\r$\n$\r$\nCài đặt Muse Desktop đã dừng. Bộ cài không thay đổi gì trên máy." /SD IDOK
 !macroend
 
 ; Page functions use MUI/nsDialogs macros, which are only available after
@@ -45,7 +49,29 @@
   Function museCliRefresh
     !insertmacro museCheckCli
     GetDlgItem $0 $HWNDPARENT 1 ; "Tiếp" button
+    StrCpy $5 $R9 7
     ${If} $R8 == 0
+    ${AndIf} $5 == "DOCKER|"
+      ; No CLI on this machine, Docker Desktop installed: Desktop runs the CLI in a container.
+      StrCpy $museFound 1
+      ${WordFind} "$R9" "|" "+2" $1 ; state
+      ${WordFind} "$R9" "|" "+3" $2 ; container
+      ${If} $1 == "running"
+        StrCpy $4 "Container $2 đang chạy. Muse Desktop sẽ tự chuyển sang chế độ CLI trên Docker khi mở lần đầu."
+      ${ElseIf} $1 == "container-stopped"
+        StrCpy $4 "Container $2 đang dừng. Muse Desktop sẽ chuyển sang CLI trên Docker; khởi động container (docker start $2) trước khi dùng."
+      ${ElseIf} $1 == "container-missing"
+        StrCpy $4 "Chưa có container $2. Sau khi cài, mở Muse Desktop ▸ Dùng Muse CLI trên Docker, rồi Cài đặt ▸ CLI/Runtime ▸ Cập nhật mount theo dự án đã ghim để tạo container."
+      ${Else}
+        StrCpy $4 "Docker Desktop chưa chạy nên chưa kiểm tra được container. Mở Docker Desktop trước khi mở Muse Desktop."
+      ${EndIf}
+      ${NSD_SetText} $museStatus "✓  Dùng Muse CLI trên Docker Desktop"
+      ${NSD_SetText} $museDetail "Máy này chưa cài Muse Code CLI nhưng có Docker Desktop, nên có thể cài Muse Desktop và chạy CLI trong container.$\r$\n$4$\r$\n$\r$\nBấm Tiếp để cài. Muốn dùng CLI trên máy thay vì Docker: chạy lệnh bên dưới rồi bấm Kiểm tra lại."
+      ShowWindow $museCmdLabel ${SW_SHOW}
+      ShowWindow $museCmdBox ${SW_SHOW}
+      ShowWindow $museRecheck ${SW_SHOW}
+      EnableWindow $0 1
+    ${ElseIf} $R8 == 0
       StrCpy $museFound 1
       ${WordFind} "$R9" "|" "+2" $1 ; path
       ${WordFind} "$R9" "|" "+3" $2 ; version
@@ -68,7 +94,7 @@
       ${If} $1 == "MISSING|launcher-without-binary"
         StrCpy $2 "Đã thấy launcher của Muse Code CLI nhưng CLI chưa cài xong (chưa có binary chạy được). Chạy lại lệnh cài bên dưới, hoặc chạy muse một lần trong terminal."
       ${Else}
-        StrCpy $2 "Muse Desktop chỉ là giao diện; mọi thao tác vẫn do Muse Code CLI thực hiện, nên cần cài CLI trước."
+        StrCpy $2 "Muse Desktop chỉ là giao diện; mọi thao tác vẫn do Muse Code CLI thực hiện, nên cần cài CLI trên máy, hoặc cài Docker Desktop để chạy CLI trong container."
       ${EndIf}
       ${NSD_SetText} $museStatus "✗  Chưa tìm thấy Muse Code CLI"
       ${NSD_SetText} $museDetail "$2$\r$\n$\r$\nHãy tự chạy lệnh cài đặt bên dưới (bộ cài không tự chạy lệnh này và chưa thay đổi gì trên máy). Cài xong, bấm Kiểm tra lại."
@@ -96,7 +122,7 @@
   FunctionEnd
 
   Function museCliPageCreate
-    !insertmacro MUI_HEADER_TEXT "Kiểm tra Muse Code CLI" "Muse Desktop dùng Muse Code CLI có sẵn trên máy làm lõi thực thi."
+    !insertmacro MUI_HEADER_TEXT "Kiểm tra Muse Code CLI" "Muse Desktop dùng Muse Code CLI trên máy hoặc trên Docker Desktop làm lõi thực thi."
     nsDialogs::Create 1018
     Pop $museDlg
     ${If} $museDlg == error
@@ -120,7 +146,7 @@
     ${NSD_OnClick} $museRecheck museCliRecheck
     StrCpy $museFound 0
     ${NSD_SetText} $museStatus "Đang kiểm tra Muse Code CLI…"
-    ${NSD_SetText} $museDetail "Tìm Muse Code CLI trong PATH và thư mục cài đặt mặc định (chỉ đọc, không thay đổi gì trên máy)."
+    ${NSD_SetText} $museDetail "Tìm Muse Code CLI trong PATH, thư mục cài đặt mặc định và Docker Desktop (chỉ đọc, không thay đổi gì trên máy)."
     ShowWindow $museCmdLabel ${SW_HIDE}
     ShowWindow $museCmdBox ${SW_HIDE}
     ShowWindow $museRecheck ${SW_HIDE}
@@ -132,7 +158,7 @@
 
   Function museCliPageLeave
     ${If} $museFound != 1
-      MessageBox MB_ICONEXCLAMATION|MB_OK "Cần cài Muse Code CLI trước khi tiếp tục. Chạy lệnh cài trong PowerShell rồi bấm Kiểm tra lại, hoặc bấm Huỷ để thoát."
+      MessageBox MB_ICONEXCLAMATION|MB_OK "Cần cài Muse Code CLI (hoặc Docker Desktop) trước khi tiếp tục. Chạy lệnh cài trong PowerShell rồi bấm Kiểm tra lại, hoặc bấm Huỷ để thoát."
       Abort
     ${EndIf}
   FunctionEnd
@@ -141,7 +167,7 @@
 !macro customWelcomePage
   !insertmacro museCliPageFunctions
   !define MUI_WELCOMEPAGE_TITLE "Chào mừng đến với Muse Desktop"
-  !define MUI_WELCOMEPAGE_TEXT "Trình cài đặt sẽ hướng dẫn bạn cài Muse Desktop, ứng dụng giao diện cho Muse Code CLI.$\r$\n$\r$\nMuse Desktop không thay thế CLI: mọi thao tác vẫn do Muse Code CLI thực hiện, dùng chung cấu hình và session hiện có. Bạn vẫn chạy muse trực tiếp trong CMD/PowerShell được như trước.$\r$\n$\r$\nBước tiếp theo sẽ kiểm tra Muse Code CLI đã được cài trên máy hay chưa.$\r$\n$\r$\nBấm Tiếp để bắt đầu."
+  !define MUI_WELCOMEPAGE_TEXT "Trình cài đặt sẽ hướng dẫn bạn cài Muse Desktop, ứng dụng giao diện cho Muse Code CLI.$\r$\n$\r$\nMuse Desktop không thay thế CLI: mọi thao tác vẫn do Muse Code CLI thực hiện, dùng chung cấu hình và session hiện có. Bạn vẫn chạy muse trực tiếp trong CMD/PowerShell được như trước.$\r$\n$\r$\nBước tiếp theo sẽ kiểm tra Muse Code CLI trên máy, hoặc Docker Desktop nếu bạn chạy CLI trong container.$\r$\n$\r$\nBấm Tiếp để bắt đầu."
   !insertmacro MUI_PAGE_WELCOME
   Page custom museCliPageCreate museCliPageLeave
 !macroend
@@ -158,7 +184,7 @@
   !define MUI_INSTFILESPAGE_ABORTHEADER_TEXT "Cài đặt thất bại"
   !define MUI_INSTFILESPAGE_ABORTHEADER_SUBTEXT "Muse Desktop chưa được cài đặt. Các thay đổi của lần cài này đã được hoàn tác."
   !define MUI_FINISHPAGE_TITLE "Cài đặt Muse Desktop thành công"
-  !define MUI_FINISHPAGE_TEXT "Muse Desktop đã được cài đặt và sẽ dùng Muse Code CLI có sẵn trên máy.$\r$\n$\r$\nCấu hình, session và dữ liệu của Muse Code CLI được giữ nguyên. Bạn vẫn có thể chạy muse trực tiếp trong CMD/PowerShell như trước."
+  !define MUI_FINISHPAGE_TEXT "Muse Desktop đã được cài đặt và sẽ dùng Muse Code CLI trên máy hoặc trên Docker Desktop.$\r$\n$\r$\nCấu hình, session và dữ liệu của Muse Code CLI được giữ nguyên. Bạn vẫn có thể chạy muse trực tiếp trong CMD/PowerShell như trước."
   !define MUI_FINISHPAGE_RUN_TEXT "Mở Muse Desktop"
 !macroend
 
@@ -176,7 +202,7 @@
 !macro customInstall
   !insertmacro museCheckCli
   ${If} $R8 != 0
-    DetailPrint "Không còn nhận diện được Muse Code CLI. Đang hoàn tác các thay đổi của lần cài này…"
+    DetailPrint "Không còn nhận diện được Muse Code CLI hoặc Docker Desktop. Đang hoàn tác các thay đổi của lần cài này…"
     ; Undo only what this run created: the uninstaller removes app files,
     ; shortcuts and its own registry entry; app data is kept.
     ExecWait '"$INSTDIR\${UNINSTALL_FILENAME}" /S _?=$INSTDIR' $R6

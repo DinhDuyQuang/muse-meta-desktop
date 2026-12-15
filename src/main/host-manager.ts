@@ -2,11 +2,11 @@ import { app } from 'electron';
 import { homedir } from 'node:os';
 import { EventEmitter } from 'node:events';
 import type { InitializeResult } from '../shared/msp/msp';
-import type { ActivityEntry, CliInfo, HostState, RpcOutcome } from '../shared/ipc';
+import type { ActivityEntry, CliInfo, DockerStatus, HostState, RpcOutcome } from '../shared/ipc';
 import { BLOCKED_METHODS, classify } from '../shared/method-policy';
 import { locateCli, readReleaseInfo } from './cli-locator';
 import { MspClient, RpcError, type SpawnSpec } from './msp-client';
-import { getPrefs } from './prefs';
+import { getPrefs, setPrefs } from './prefs';
 import { mapInboundValue, mapOutboundParams } from '../shared/path-map';
 import { CONTAINER_HOME, containerName, dockerCli, dockerExe, dockerStatus } from './docker';
 
@@ -113,22 +113,36 @@ export class HostManager extends EventEmitter {
     this.bootLog = [];
     this.mounts = null;
     this.setState({ status: 'starting', log: [] });
-    let cli: CliInfo;
+    let found: CliInfo | null = null;
+    let st: DockerStatus | null = null;
+    if (getPrefs().runtime === 'local') {
+      found = await locateCli(getPrefs().cliPathOverride);
+      if (!found.found) {
+        // No CLI on this machine: a Muse CLI container (running or stopped)
+        // means the person uses the Docker runtime, so switch to it. An
+        // explicit CLI path is a deliberate choice and is left alone.
+        if (!getPrefs().cliPathOverride) st = await dockerStatus();
+        if (st && (st.state === 'running' || st.state === 'container-stopped')) {
+          setPrefs({ runtime: 'docker' });
+          this.emit('runtimeSwitched', st.container);
+        } else {
+          const docker = st && st.state !== 'docker-missing' ? st.state : undefined;
+          this.setState({ status: 'cli-missing', cli: found, docker });
+          return this.state;
+        }
+      }
+    }
     if (getPrefs().runtime === 'docker') {
-      const st = await dockerStatus();
-      cli = dockerCli();
+      if (!st) st = await dockerStatus();
+      found = dockerCli();
       if (st.state !== 'running') {
-        this.setState({ status: 'error', message: st.message, log: [], cli });
+        this.setState({ status: 'error', message: st.message, log: [], cli: found });
         return this.state;
       }
       this.mounts = st.mounts;
-    } else {
-      cli = await locateCli(getPrefs().cliPathOverride);
-      if (!cli.found) {
-        this.setState({ status: 'cli-missing', cli });
-        return this.state;
-      }
     }
+    if (!found) return this.state;
+    let cli: CliInfo = found;
     const spec = buildSpawnSpec(cli, hostArgs(), homedir());
     if (!spec) {
       this.setState({ status: 'cli-missing', cli });
