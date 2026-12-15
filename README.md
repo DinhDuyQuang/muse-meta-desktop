@@ -2,6 +2,8 @@
 
 Muse Desktop là ứng dụng giao diện (Windows) cho **Muse Code CLI**. CLI vẫn là thành phần thực thi chính; ứng dụng chỉ thêm lớp giao diện và dùng chung cấu hình, session với CLI. Bạn vẫn chạy `muse` trong CMD/PowerShell như trước.
 
+Phiên bản hiện tại: **0.4.0**. Các thay đổi của bản 0.4 và trạng thái từng yêu cầu: [docs/requirements-v0.4.md](docs/requirements-v0.4.md).
+
 ## Cài đặt
 
 1. Cài Muse Code CLI trước (theo hướng dẫn của Meta Dashboard), trong PowerShell:
@@ -18,7 +20,7 @@ Gỡ cài đặt: Start Menu ▸ "Gỡ cài đặt Muse Desktop", hoặc Setting
 - Chat với Muse qua `muse serve` (Muse Session Protocol): streaming, tool call, phê duyệt, câu hỏi, subagent, todo, goal.
 - Lệnh slash của TUI, skills, `!lệnh` để chạy shell; chức năng chỉ có trong TUI có nút "Mở trong terminal".
 - Usage (`/usage`) từ dữ liệu CLI đã ghi nhận, không gửi yêu cầu thêm tới model: cửa sổ 5 giờ và hạn mức tuần (% đã dùng, thời điểm đặt lại) ở header và bảng Usage.
-- Kiểm tra và cập nhật Muse Code CLI (Cài đặt ▸ Desktop, hoặc bảng Trạng thái): đọc manifest kênh phát hành, cập nhật bằng chính launcher chính thức (`.muse-launcher.ps1`).
+- Kiểm tra và cập nhật Muse Code CLI (Cài đặt ▸ CLI/Runtime, hoặc bảng Trạng thái): đọc manifest kênh phát hành, cập nhật bằng chính launcher chính thức (`.muse-launcher.ps1`).
 - Cài đặt Muse CLI (ghi qua chính CLI, có xác nhận), tài khoản, quyền, MCP/plugins/hooks, 24 theme giống TUI.
 - Xoá session: chuyển thư mục session vào Thùng rác của Windows (CLI không có lệnh xoá).
 - Dashboard khi mở app: lời chào, bắt đầu nhanh, hạn mức 5 giờ/tuần của cả tài khoản, workflow và tác vụ nền đang chạy, session gần đây.
