@@ -151,6 +151,16 @@ Mọi file đính kèm đi qua **Thư viện**: ảnh dán (Ctrl+V), file kéo t
 
 **Xem ảnh và video Muse tạo ra:** khi câu trả lời hoặc kết quả công cụ nhắc tới một file ảnh/video trong dự án (png, jpg, gif, webp, mp4, webm, mov; đường dẫn tuyệt đối hoặc tương đối với dự án, không có dấu cách), Desktop hiện ảnh hoặc trình phát ngay trong khung chat, có nút **Tải về** (chọn nơi lưu). Desktop chỉ hiện file nằm trong thư mục dự án của session đó.
 
+## Menu chuột phải trong khung chat
+
+Chuột phải (hoặc `Shift+F10` khi đang ở khung soạn) mở menu theo vùng; phím mũi tên chọn mục, `Esc` đóng menu và trả con trỏ về chỗ cũ.
+
+- **Khung soạn:** Cắt, Sao chép (khi có chữ được chọn), Dán (khi clipboard có chữ), **Dán ảnh** (ảnh png/jpg/gif/webp trong clipboard được lưu vào Thư viện và thành chip đính kèm, như Ctrl+V), Chọn tất cả. Cắt và Dán đi qua khung soạn nên `Ctrl+Z` hoàn tác được.
+- **Tin nhắn** (của bạn và của Muse): Sao chép tin nhắn (toàn bộ nội dung gốc); nếu bạn đã bôi đen một đoạn thì có thêm Sao chép phần đã chọn.
+- **Khối mã:** Sao chép mã, chép đúng mã trong khối (không lẫn tên ngôn ngữ hay chữ của nút).
+- **Ảnh Muse tạo ra:** Sao chép ảnh (png, jpg; ảnh được chép dạng PNG để dán vào app khác), Lưu ảnh… (chọn nơi lưu). Desktop kiểm file nằm trong thư mục dự án của session trước khi chép hoặc lưu. Ảnh gif, webp chỉ lưu được.
+- Phần còn lại của khung chat chỉ có Sao chép phần đã chọn khi có chữ được bôi đen. Các vùng chỉ đọc không có Cắt hay Dán.
+
 ## Tạo video bằng skill blender
 
 Muse CLI có sẵn skill `blender` (dựng cảnh 3D, animation và render ảnh/video ngay trên máy, miễn phí). Skill này tắt theo mặc định.

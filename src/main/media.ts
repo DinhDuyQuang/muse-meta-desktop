@@ -301,13 +301,13 @@ const CLIPBOARD_IMAGE_TYPES = new Set(['image/png', 'image/jpeg']);
  * it on the clipboard with `clipboard.writeImage`). `write` returns false when
  * the file does not decode.
  */
-export async function copyMediaImage(host: HostLike, sessionId: unknown, path: unknown, write: (file: string) => boolean): Promise<{ ok: boolean; error?: string }> {
+export async function copyMediaImage(host: HostLike, sessionId: unknown, path: unknown, write: (file: string) => boolean | Promise<boolean>): Promise<{ ok: boolean; error?: string }> {
   const f = await check(host, sessionId, path);
   if (!f) return { ok: false, error: 'File không nằm trong dự án của session.' };
   if (f.kind !== 'image') return { ok: false, error: 'Chỉ sao chép được ảnh.' };
   if (!CLIPBOARD_IMAGE_TYPES.has(f.mime)) return { ok: false, error: `Chưa chép được ảnh ${extname(f.path).toLowerCase()} vào clipboard (chỉ PNG, JPEG); dùng "Lưu ảnh…".` };
   try {
-    return write(f.path) ? { ok: true } : { ok: false, error: 'Không đọc được nội dung ảnh.' };
+    return (await write(f.path)) ? { ok: true } : { ok: false, error: 'Không đọc được nội dung ảnh.' };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }

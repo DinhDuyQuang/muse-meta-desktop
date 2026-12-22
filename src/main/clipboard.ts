@@ -2,55 +2,75 @@ import type { ClipboardImage, ClipboardState } from '../shared/ipc';
 
 /**
  * Clipboard reads for the chat context menus (CHAT-01). Main reads Electron's
- * clipboard only when the user opens the composer menu (what it can paste) or
- * picks Dán / Dán ảnh. The parts of `clipboard` used here are injectable so the
- * checks run in unit tests without Electron.
+ * clipboard (Electron 44: async, W3C-style `read()` → ClipboardItem with
+ * MIME types and Blobs) only when the user opens the composer menu (what it
+ * can paste) or picks Dán / Dán ảnh. The parts used here are injectable so
+ * the checks run in unit tests without Electron.
  */
-export interface ClipboardReader {
-  availableFormats(): string[];
-  readText(): string;
-  readImage(): { isEmpty(): boolean; toPNG(): Buffer };
+export interface ClipboardEntry {
+  readonly types: string[];
+  getType(type: string): Promise<unknown>;
 }
 
-/** Same limit as an attached image (src/shared/attachments.ts): a bigger paste could not be sent. */
+export interface ClipboardReader {
+  readText(): Promise<string>;
+  read(): Promise<ClipboardEntry[]>;
+}
+
+/** Image types the composer can attach (src/shared/attachments.ts), in order of preference. */
+export const PASTE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const;
+
+/** Same limit as an attached image: a bigger paste could not be sent. */
 export const MAX_PASTE_IMAGE_BYTES = 8 * 1024 * 1024;
 
-/** What the composer menu can paste: text, and/or an image (any `image/*` format or a bitmap). */
-export function clipboardState(cb: ClipboardReader): ClipboardState {
-  let hasText = false;
-  let hasImage = false;
+async function entries(cb: ClipboardReader): Promise<ClipboardEntry[]> {
   try {
-    hasText = cb.readText().length > 0;
+    const list = await cb.read();
+    return Array.isArray(list) ? list : [];
   } catch {
-    /* unreadable: nothing to paste */
+    return [];
   }
-  try {
-    hasImage = cb.availableFormats().some((f) => /^image\//i.test(f)) || !cb.readImage().isEmpty();
-  } catch {
-    /* unreadable: nothing to paste */
-  }
-  return { hasText, hasImage };
 }
 
-export function clipboardText(cb: ClipboardReader): string {
+/** The first clipboard entry and type the composer can attach as an image. */
+async function imageEntry(cb: ClipboardReader): Promise<{ entry: ClipboardEntry; type: (typeof PASTE_IMAGE_TYPES)[number] } | null> {
+  const list = await entries(cb);
+  for (const type of PASTE_IMAGE_TYPES) {
+    const entry = list.find((e) => Array.isArray(e.types) && e.types.includes(type));
+    if (entry) return { entry, type };
+  }
+  return null;
+}
+
+export async function clipboardText(cb: ClipboardReader): Promise<string> {
   try {
-    return cb.readText();
+    const t = await cb.readText();
+    return typeof t === 'string' ? t : '';
   } catch {
     return '';
   }
 }
 
-/** The clipboard image as PNG (base64), for "Dán ảnh" (it goes into the Library like a Ctrl+V paste). */
-export function clipboardImagePng(cb: ClipboardReader, maxBytes = MAX_PASTE_IMAGE_BYTES): ClipboardImage {
-  let png: Buffer;
+/** What the composer menu can paste: text, and/or an image it can attach. */
+export async function clipboardState(cb: ClipboardReader): Promise<ClipboardState> {
+  const [text, image] = await Promise.all([clipboardText(cb), imageEntry(cb)]);
+  return { hasText: text.length > 0, hasImage: !!image };
+}
+
+/** The clipboard image (PNG, JPEG, GIF or WebP) as base64 for "Dán ảnh"; it goes into the Library like a Ctrl+V paste. */
+export async function clipboardImage(cb: ClipboardReader, maxBytes = MAX_PASTE_IMAGE_BYTES): Promise<ClipboardImage> {
+  const hit = await imageEntry(cb);
+  if (!hit) return { ok: false, error: 'Clipboard không có ảnh.' };
+  let bytes: Buffer;
   try {
-    const img = cb.readImage();
-    if (img.isEmpty()) return { ok: false, error: 'Clipboard không có ảnh.' };
-    png = img.toPNG();
+    const blob = (await hit.entry.getType(hit.type)) as Blob;
+    if (!blob || typeof blob.arrayBuffer !== 'function') return { ok: false, error: 'Không đọc được ảnh trong clipboard.' };
+    if (blob.size > maxBytes) return { ok: false, error: `Ảnh trong clipboard lớn hơn ${Math.round(maxBytes / 1048576)} MB.` };
+    bytes = Buffer.from(await blob.arrayBuffer());
   } catch {
     return { ok: false, error: 'Không đọc được ảnh trong clipboard.' };
   }
-  if (!png.length) return { ok: false, error: 'Clipboard không có ảnh.' };
-  if (png.length > maxBytes) return { ok: false, error: `Ảnh trong clipboard lớn hơn ${Math.round(maxBytes / 1048576)} MB.` };
-  return { ok: true, mime: 'image/png', base64: png.toString('base64') };
+  if (!bytes.length) return { ok: false, error: 'Clipboard không có ảnh.' };
+  if (bytes.length > maxBytes) return { ok: false, error: `Ảnh trong clipboard lớn hơn ${Math.round(maxBytes / 1048576)} MB.` };
+  return { ok: true, mime: hit.type, base64: bytes.toString('base64') };
 }

@@ -27,6 +27,13 @@ export function messageMenuItems(el: Element, text: string): MenuEntry[] {
   return [...sel, ...(sel.length ? (['sep'] as const) : []), { label: 'Sao chép tin nhắn', disabled: !text, onClick: () => void muse.shell.copy(text) }];
 }
 
+/** Where the menu opens: the pointer, or the element when the event has no position (synthetic or keyboard). */
+export function menuPoint(e: React.MouseEvent): { x: number; y: number } {
+  if (Number.isFinite(e.clientX) && Number.isFinite(e.clientY) && (e.clientX !== 0 || e.clientY !== 0)) return { x: e.clientX, y: e.clientY };
+  const r = (e.currentTarget as Element).getBoundingClientRect();
+  return { x: r.left + 24, y: r.top + Math.min(r.height, 24) };
+}
+
 interface Open {
   x: number;
   y: number;
@@ -50,7 +57,8 @@ export function useChatMenu(): {
     open: (e, label, items) => {
       e.preventDefault();
       e.stopPropagation();
-      openAt(e.clientX, e.clientY, label, items);
+      const p = menuPoint(e);
+      openAt(p.x, p.y, label, items);
     },
     openAt,
     node: at ? createPortal(<ContextMenu x={at.x} y={at.y} label={at.label} items={at.items} onClose={() => setAt(null)} />, document.body) : null,

@@ -37,7 +37,7 @@ import {
   type AttachmentRef,
 } from '../store';
 import { Dropdown } from './Menu';
-import { useChatMenu } from './ChatMenu';
+import { menuPoint, useChatMenu } from './ChatMenu';
 import { UsageRing } from './UsageRing';
 import { libraryUrl } from './Library';
 import { IconCpu, IconFile, IconFolder, IconMic, IconPaperclip, IconSend, IconShield, IconSpark, IconStop, IconVideo, IconX } from './Icons';
@@ -436,12 +436,12 @@ export function Composer() {
     }
   };
 
-  // "Dán ảnh" of the context menu: main reads the clipboard image as PNG; it goes into the Library like Ctrl+V.
+  // "Dán ảnh" of the context menu: main reads the clipboard image; it goes into the Library like Ctrl+V.
   const pasteClipboardImage = async () => {
     try {
       const r = await muse.clipboard.readImage();
       if (!r.ok) toast(r.error, 'error');
-      else await addImageBytes(pastedName('png'), r.mime, r.base64);
+      else await addImageBytes(pastedName(r.mime.split('/')[1].replace('jpeg', 'jpg')), r.mime, r.base64);
     } catch (e) {
       toast(`Không dán được ảnh: ${ipcError(e)}`, 'error');
     }
@@ -457,8 +457,7 @@ export function Composer() {
     e.stopPropagation();
     const el = e.currentTarget;
     const { selectionStart: start, selectionEnd: end } = el;
-    const x = e.clientX;
-    const y = e.clientY;
+    const { x, y } = menuPoint(e);
     void muse.clipboard
       .state()
       .catch(() => ({ hasText: false, hasImage: false }))

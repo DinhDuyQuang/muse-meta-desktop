@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, session, shell, Menu } from 'electron';
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, nativeTheme, protocol, session, shell, Menu } from 'electron';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { DesktopPrefs, ExportRequest, LibraryAddResult, LibraryFilter, TerminalRequest, TrashRequest } from '../shared/ipc';
@@ -25,7 +25,7 @@ import type { McpSaveRequest, PluginOp, SkillAction, SkillInstallRequest, SkillR
 import { listDir, projectIcon, searchFiles } from './files';
 import { transcribe } from './voice';
 import { buildLibraryPayload, copyMediaImage, registerVideo, resolveMedia, saveMediaAs, SCHEME, serveMedia, uploadVideo } from './media';
-import { clipboardImagePng, clipboardState, clipboardText } from './clipboard';
+import { clipboardImage, clipboardState, clipboardText } from './clipboard';
 import { AuditLog, auditDir } from './audit-log';
 import { AppDataStore } from './db';
 import { dataPath, dataRoot, tempRoot } from './app-paths';
@@ -737,7 +737,7 @@ function registerIpc(): void {
   // Composer context menu (CHAT-01): read only when the user opens the menu or picks Dán / Dán ảnh.
   ipcMain.handle('clipboard:state', () => clipboardState(clipboard));
   ipcMain.handle('clipboard:readText', () => clipboardText(clipboard));
-  ipcMain.handle('clipboard:readImage', () => clipboardImagePng(clipboard));
+  ipcMain.handle('clipboard:readImage', () => clipboardImage(clipboard));
 
   ipcMain.handle('fs:isDirectory', (_e, p: string) => {
     try {
@@ -779,10 +779,11 @@ function registerIpc(): void {
     }),
   );
   ipcMain.handle('media:copyImage', (_e, sessionId: unknown, p: unknown) =>
-    copyMediaImage(host, sessionId, p, (file) => {
+    copyMediaImage(host, sessionId, p, async (file) => {
+      // Decoded and re-encoded as PNG: the one image type every app pastes.
       const img = nativeImage.createFromPath(file);
       if (img.isEmpty()) return false;
-      clipboard.writeImage(img);
+      await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })]);
       return true;
     }),
   );

@@ -188,7 +188,7 @@ export interface ClipboardState {
 }
 
 /** The clipboard image as PNG for "Dán ảnh", or why not. */
-export type ClipboardImage = { ok: true; mime: 'image/png'; base64: string } | { ok: false; error: string };
+export type ClipboardImage = { ok: true; mime: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; base64: string } | { ok: false; error: string };
 
 export interface MediaFile {
   path: string;
