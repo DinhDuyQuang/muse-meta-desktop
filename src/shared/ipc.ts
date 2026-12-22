@@ -3,6 +3,7 @@ import type { MethodClass } from './method-policy';
 import type { AutoModelPrefs } from './auto-model';
 import type { CapabilitySnapshot } from './capabilities';
 import type { AuditEntry } from './audit';
+import type { ProjectIcon, ProjectSort } from './project-icon';
 
 /** How the desktop app found the Muse Code CLI on this machine. */
 export interface CliInfo {
@@ -115,6 +116,14 @@ export interface DesktopPrefs {
   explorerWidth: number;
   /** "Tự động" model mode: model + effort per input kind (src/shared/auto-model.ts). */
   autoModel: AutoModelPrefs;
+  /** Order of the sidebar "Dự án" section (src/shared/project-icon.ts orderProjects). */
+  projectSort: ProjectSort;
+  /** Hide pinned projects that have no chat. */
+  hideEmptyProjects: boolean;
+  /** Icon chosen per project path ("Đổi biểu tượng"); a project without one shows the detected icon. */
+  projectIcons: Record<string, ProjectIcon>;
+  /** The "Dự án" section is collapsed (state.json). */
+  projectsCollapsed: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -553,6 +562,8 @@ export interface MuseApi {
     listDir(root: string, rel: string): Promise<DirListing>;
     /** Finds files and folders whose path matches `query` (`force` rebuilds the index). */
     searchFiles(root: string, query: string, force?: boolean): Promise<FileSearch>;
+    /** Icon detected from the top-level names of a pinned project (`folder` for anything else). */
+    projectIcon(root: string): Promise<ProjectIcon>;
     /** Local path of a dropped File (Electron webUtils). */
     pathForFile(file: File): string;
   };

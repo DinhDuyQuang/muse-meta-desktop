@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { closePopup, getState, openExplorer, setExplorerOpen, useStore } from '../store';
+import { getState, openExplorer, setExplorerOpen, useStore } from '../store';
 import { ExplorerPanel } from './FileExplorer';
 import { applyPalette, resolveTheme } from '../themes';
 import { Sidebar } from './Sidebar';
@@ -15,8 +15,7 @@ import { DbErrorScreen } from './DbErrorScreen';
 import { SandboxNotice } from './SandboxNotice';
 import { ReconnectBanner } from './ReconnectBanner';
 import { Home } from './Dashboard';
-import { TasksView, WorkflowsView } from './Screens';
-import { Modal } from './Modals';
+import { Popups } from './Popups';
 
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 const subscribeDark = (cb: () => void) => {
@@ -56,24 +55,6 @@ function useExplorerShortcut() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-}
-
-/** Workflows / Tác vụ nền on top of Home or the chat (the shared Dialog comes with Task 13). */
-function Popups() {
-  const popup = useStore((s) => s.popup);
-  if (popup === 'workflows')
-    return (
-      <Modal title="Workflows" wide onClose={closePopup} className="popup-modal">
-        <WorkflowsView />
-      </Modal>
-    );
-  if (popup === 'tasks')
-    return (
-      <Modal title="Tác vụ nền" wide onClose={closePopup} className="popup-modal">
-        <TasksView />
-      </Modal>
-    );
-  return null;
 }
 
 export function App() {

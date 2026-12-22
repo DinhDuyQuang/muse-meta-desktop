@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '../../shared/msp/msp';
 import { muse } from '../api';
 import { accountStateLabel, baseName, profileName, relTime, samePath, sessionTitle } from '../format';
@@ -7,9 +7,9 @@ import {
   confirmDeleteSessions,
   exportSession,
   forkSession,
+  getState,
   loadWorkspace,
   newDraft,
-  openExplorer,
   openInTerminal,
   openPopup,
   openSession,
@@ -17,13 +17,13 @@ import {
   RECENT_KEY,
   refreshSessions,
   removeWorkspace,
-  setExplorerOpen,
   setSelection,
   setState,
   showHome,
   sideChat,
   toggleSelected,
   toggleWorkspace,
+  updatePrefs,
   useStore,
   wsKey,
   type Popup,
@@ -32,11 +32,13 @@ import { groupSessions, previewText } from '../session-groups';
 import { collectWorkflows } from '../workflows';
 import { useCapability } from '../capabilities';
 import type { MethodSupport } from '../../shared/capabilities';
-import { Dropdown, type MenuItem } from './Menu';
+import { orderProjects, PROJECT_ICON_LABEL, PROJECT_ICONS, type ProjectIcon, type ProjectStat } from '../../shared/project-icon';
+import { ContextMenu, Dropdown, useContextMenu, type MenuEntry, type MenuItem } from './Menu';
+import { Dialog } from './Dialog';
 import { Logo } from './Logo';
 import { NewChatButton } from './NewChatPopover';
 import { initials } from './ui';
-import { IconChevron, IconFiles, IconFolder, IconMore, IconPlus, IconRefresh, IconSettings, IconTaskList, IconWorkflow } from './Icons';
+import { IconChevron, IconFilter, IconFolder, IconHistory, IconMore, IconPlus, IconRefresh, IconSettings, IconTaskList, IconWorkflow, ProjectGlyph } from './Icons';
 
 /** Stable empty values: a store selector must not return a fresh [] on every call. */
 const NO_WORKSPACES: string[] = [];
@@ -74,8 +76,9 @@ function SessionRow({ s, recent, badge }: { s: Session; recent?: boolean; badge?
   const attention = !!s.attention?.length;
   const title = sessionTitle({ firstUserPrompt: previewText(s, cached) ?? viewPrompt ?? '' });
   const when = relTime(s.lastActivityAt || s.updatedAt);
+  const ctx = useContextMenu();
 
-  const items: Array<MenuItem | 'sep'> = [
+  const items: MenuEntry[] = [
     { label: 'Mở trong tab', onClick: () => void openSession(s.sessionId) },
     { label: 'Mở trong terminal', hint: 'muse resume', onClick: () => void openInTerminal(s.sessionId) },
     { label: 'Rẽ nhánh (fork)', ...unsupported(fork), onClick: () => void forkSession(s.sessionId) },
@@ -107,7 +110,9 @@ function SessionRow({ s, recent, badge }: { s: Session; recent?: boolean; badge?
       aria-pressed={selecting ? checked : undefined}
       onClick={activate}
       onAuxClick={(e) => e.button === 1 && void openSession(s.sessionId)}
+      onContextMenu={selecting ? undefined : ctx.onContextMenu}
       onKeyDown={(e) => {
+        if (!selecting && ctx.onKey(e)) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           activate();
@@ -136,7 +141,85 @@ function SessionRow({ s, recent, badge }: { s: Session; recent?: boolean; badge?
         )}
       </div>
       {!selecting && <Dropdown iconOnly align="right" className="row-menu" title="Thao tác" trigger={<IconMore size={15} />} items={items} />}
+      {ctx.at && <ContextMenu x={ctx.at.x} y={ctx.at.y} items={items} label="Thao tác cuộc trò chuyện" onClose={ctx.close} />}
     </div>
+  );
+}
+
+/** Icons detected per project in this run (fs:projectIcon reads the top level once). */
+const detectedIcons = new Map<string, ProjectIcon>();
+
+/** The icon a project shows: the one chosen with "Đổi biểu tượng", else the detected one. */
+function useProjectIcon(ws: string): { icon: ProjectIcon; detected: ProjectIcon; chosen: ProjectIcon | null } {
+  const key = wsKey(ws);
+  const chosen = useStore((s) => {
+    const icons = s.prefs?.projectIcons;
+    if (!icons) return null;
+    const hit = Object.keys(icons).find((p) => wsKey(p) === key);
+    return hit ? icons[hit] : null;
+  });
+  const [detected, setDetected] = useState<ProjectIcon>(() => detectedIcons.get(key) ?? 'folder');
+  useEffect(() => {
+    const known = detectedIcons.get(key);
+    if (known) return setDetected(known);
+    let live = true;
+    void muse.fs.projectIcon(ws).then((icon) => {
+      detectedIcons.set(key, icon);
+      if (live) setDetected(icon);
+    });
+    return () => {
+      live = false;
+    };
+  }, [key, ws]);
+  return { icon: chosen ?? detected, detected, chosen };
+}
+
+/** Saves (or with null clears) the icon chosen for a project in userSettings.json. */
+function chooseIcon(ws: string, icon: ProjectIcon | null): void {
+  const cur = getState().prefs?.projectIcons ?? {};
+  const next: Record<string, ProjectIcon> = {};
+  for (const [p, id] of Object.entries(cur)) if (wsKey(p) !== wsKey(ws)) next[p] = id;
+  if (icon) next[ws] = icon;
+  void updatePrefs({ projectIcons: next });
+}
+
+/** "Đổi biểu tượng": the icon grid of one project. */
+function IconPicker({ ws, onClose }: { ws: string; onClose: () => void }) {
+  const { icon, detected, chosen } = useProjectIcon(ws);
+  return (
+    <Dialog title={`Đổi biểu tượng: ${baseName(ws)}`} open onClose={onClose} size="sm" className="icon-picker">
+      <div className="icon-grid" role="group" aria-label="Biểu tượng">
+        {PROJECT_ICONS.map((id) => (
+          <button
+            key={id}
+            type="button"
+            className={`icon-choice ${icon === id ? 'on' : ''}`}
+            aria-pressed={icon === id}
+            data-icon={id}
+            onClick={() => {
+              chooseIcon(ws, id);
+              onClose();
+            }}
+          >
+            <span className="project-icon" data-icon={id} aria-hidden="true">
+              <ProjectGlyph id={id} size={20} />
+            </span>
+            <span>{PROJECT_ICON_LABEL[id]}</span>
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        className="btn block small icon-auto"
+        disabled={!chosen}
+        onClick={() => {
+          chooseIcon(ws, null);
+          onClose();
+        }}
+      >
+        Tự nhận diện ({PROJECT_ICON_LABEL[detected]})
+      </button>
+    </Dialog>
   );
 }
 
@@ -148,38 +231,56 @@ function WorkspaceGroup({ ws }: { ws: string }) {
   const activeWs = useStore((s) => s.project);
   const hostReady = useStore((s) => s.host.status === 'ready');
   const selection = useStore((s) => s.selection);
+  const { icon } = useProjectIcon(ws);
+  const ctx = useContextMenu();
+  const [picking, setPicking] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const rows = (list?.ids || []).map((id) => sessions.find((x) => x.sessionId === id)).filter((x): x is Session => !!x);
   const runningCount = rows.filter((r) => r.status === 'running').length;
 
-  const menu: Array<MenuItem | 'sep'> = [
-    { label: 'Cuộc trò chuyện mới ở đây', onClick: () => newDraft({ project: ws }) },
+  const menu: MenuEntry[] = [
+    { label: 'Cuộc trò chuyện mới ở đây', disabled: !hostReady, onClick: () => newDraft({ project: ws }) },
+    { label: 'Đổi biểu tượng…', onClick: () => setPicking(true) },
     { label: 'Mở muse trong terminal ở đây', onClick: () => void muse.cli.openTerminal({ cwd: ws, args: [] }) },
     { label: 'Hiện thư mục trong Explorer', onClick: () => void muse.shell.showItemInFolder(ws) },
     { label: 'Copy đường dẫn', onClick: () => void muse.shell.copy(ws) },
     'sep',
-    { label: 'Làm mới', onClick: () => void loadWorkspace(ws) },
+    { label: 'Làm mới', disabled: !hostReady, onClick: () => void loadWorkspace(ws) },
     { label: 'Chọn nhiều để xoá', disabled: !rows.length, onClick: () => setSelection([]) },
     'sep',
-    { label: 'Bỏ khỏi sidebar', hint: 'không xoá gì', onClick: () => void removeWorkspace(ws) },
+    { label: 'Bỏ ghim (không xoá gì)', onClick: () => void removeWorkspace(ws) },
   ];
 
   return (
     <section className={`ws-group ${expanded ? 'expanded' : ''} ${samePath(activeWs, ws) ? 'current' : ''}`} data-project={ws}>
-      <div className="ws-head">
-        <button className="ws-toggle" onClick={() => void toggleWorkspace(ws)} aria-expanded={expanded} title={ws}>
-          <IconChevron size={14} className={`chev ${expanded ? 'down' : ''}`} />
+      <div className="ws-head" onContextMenu={ctx.onContextMenu}>
+        <button ref={toggleRef} className="ws-toggle" onClick={() => void toggleWorkspace(ws)} onKeyDown={ctx.onKey} aria-expanded={expanded} title={ws}>
+          <span className="project-icon" data-icon={icon} aria-hidden="true">
+            <ProjectGlyph id={icon} size={16} />
+          </span>
           <span className="ws-name">{baseName(ws)}</span>
           {runningCount > 0 && <span className="dot running" title={`${runningCount} đang chạy`} />}
+          <IconChevron size={12} className={`chev ${expanded ? 'down' : ''}`} />
         </button>
         <button className="icon-btn tiny" title="Cuộc trò chuyện mới trong dự án này" aria-label={`Cuộc trò chuyện mới trong ${baseName(ws)}`} onClick={() => newDraft({ project: ws })} disabled={!hostReady || selection !== null}>
           <IconPlus size={14} />
         </button>
         <Dropdown iconOnly align="right" className="ws-menu" title="Thao tác dự án" trigger={<IconMore size={14} />} items={menu} />
       </div>
+      {ctx.at && <ContextMenu x={ctx.at.x} y={ctx.at.y} items={menu} label={`Thao tác dự án ${baseName(ws)}`} onClose={ctx.close} />}
+      {picking && (
+        <IconPicker
+          ws={ws}
+          onClose={() => {
+            setPicking(false);
+            toggleRef.current?.focus();
+          }}
+        />
+      )}
       {expanded && (
         <div className="ws-body">
           {list?.error && <div className="error-text small pad">{list.error}</div>}
-          {list?.loaded && rows.length === 0 && <div className="muted small ws-empty">Chưa có cuộc trò chuyện. Bấm + để bắt đầu.</div>}
+          {list?.loaded && rows.length === 0 && !list.error && <div className="muted small ws-empty">Không có cuộc trò chuyện nào</div>}
           {rows.map((s) => (
             <SessionRow key={s.sessionId} s={s} />
           ))}
@@ -260,7 +361,7 @@ function SelectionBar() {
   );
 }
 
-/** Opens a popup (Workflows, Tác vụ nền) on top of Home or the chat. */
+/** Opens a popup (Workflows, Tác vụ nền, Lịch sử) on top of Home or the chat. */
 function NavItem({ popup, label, icon, count }: { popup: Exclude<Popup, null>; label: string; icon: React.ReactNode; count?: number }) {
   const on = useStore((s) => s.popup === popup);
   return (
@@ -276,20 +377,89 @@ function NavItem({ popup, label, icon, count }: { popup: Exclude<Popup, null>; l
   );
 }
 
-/** File Explorer lives on the right of the chat; this toggles it. */
-function ExplorerNavItem() {
-  const on = useStore((s) => s.activeView === 'chat' && (s.prefs?.explorerOpen ?? true));
+/** ms of an MSP timestamp (ISO string); 0 when missing or invalid. */
+const ms = (v: unknown): number => (typeof v === 'number' ? v : (typeof v === 'string' && Date.parse(v)) || 0);
+
+/**
+ * "Dự án": pinned projects with their icon, collapsible (state.json), sorted
+ * and filtered from its menu (userSettings.json), `+` pins a folder.
+ */
+function ProjectsSection() {
+  const workspaces = useStore((s) => s.prefs?.workspaces ?? NO_WORKSPACES);
+  const collapsed = useStore((s) => s.prefs?.projectsCollapsed ?? false);
+  const sort = useStore((s) => s.prefs?.projectSort ?? 'recent');
+  const hideEmpty = useStore((s) => s.prefs?.hideEmptyProjects ?? false);
+  const wsLists = useStore((s) => s.wsLists);
+  const sessions = useStore((s) => s.sessions);
+  const hostReady = useStore((s) => s.host.status === 'ready');
+
+  const ordered = useMemo(() => {
+    const byId = new Map(sessions.map((x) => [x.sessionId, x]));
+    const stats: Record<string, ProjectStat | undefined> = {};
+    for (const w of workspaces) {
+      const l = wsLists[wsKey(w)];
+      if (!l?.loaded) continue;
+      let last = 0;
+      for (const id of l.ids) {
+        const row = byId.get(id);
+        last = Math.max(last, ms(row?.lastActivityAt) || ms(row?.updatedAt));
+      }
+      stats[w] = { count: l.ids.length, lastActivity: last };
+    }
+    return orderProjects(workspaces, { sort, hideEmpty }, stats);
+  }, [workspaces, wsLists, sessions, sort, hideEmpty]);
+
+  const menu: MenuEntry[] = [
+    { header: 'Sắp xếp' },
+    { label: 'Lần dùng gần nhất', checked: sort === 'recent', onClick: () => void updatePrefs({ projectSort: 'recent' }) },
+    { label: 'Sắp xếp theo tên', checked: sort === 'name', onClick: () => void updatePrefs({ projectSort: 'name' }) },
+    'sep',
+    { label: 'Ẩn dự án chưa có chat', checked: hideEmpty, onClick: () => void updatePrefs({ hideEmptyProjects: !hideEmpty }) },
+    'sep',
+    { label: 'Làm mới danh sách', hint: 'đọc từ Muse CLI', disabled: !hostReady, onClick: () => void refreshSessions() },
+  ];
+  const hidden = workspaces.length - ordered.length;
+
   return (
-    <button
-      className={`nav-item ${on ? 'on' : ''}`}
-      aria-pressed={on}
-      title="File Explorer bên phải khung chat (Ctrl+Shift+E)"
-      onClick={() => (on ? setExplorerOpen(false) : openExplorer())}
-    >
-      <IconFiles size={18} />
-      <span className="nav-label">File Explorer</span>
-      <kbd className="kbd-hint">Ctrl⇧E</kbd>
-    </button>
+    <section className={`projects-section ${collapsed ? 'collapsed' : ''}`} aria-labelledby="projects-head">
+      <div className="section-head">
+        <button type="button" className="section-toggle" aria-expanded={!collapsed} aria-controls="projects-body" onClick={() => void updatePrefs({ projectsCollapsed: !collapsed })}>
+          <span className="group-label" id="projects-head">
+            Dự án
+          </span>
+          <IconChevron size={12} className={`chev ${collapsed ? '' : 'down'}`} />
+        </button>
+        <span className="row">
+          <Dropdown iconOnly align="right" className="section-menu" title="Lọc và sắp xếp dự án" trigger={<IconFilter size={14} />} items={menu} />
+          <button className="icon-btn tiny" title="Thêm dự án (chọn thư mục)" aria-label="Thêm dự án" onClick={() => void pickProject()}>
+            <IconPlus size={14} />
+          </button>
+        </span>
+      </div>
+      {!collapsed && (
+        <div id="projects-body">
+          {workspaces.length === 0 && (
+            <div className="ws-onboard">
+              <p className="small muted">Ghim một thư mục dự án để có danh sách riêng; Muse CLI làm việc trong đúng thư mục đó. Chat không chọn dự án nằm ở Gần đây.</p>
+              <button className="btn block" onClick={() => void pickProject()}>
+                <IconPlus /> Thêm dự án…
+              </button>
+            </div>
+          )}
+          {ordered.map((w) => (
+            <WorkspaceGroup key={wsKey(w)} ws={w} />
+          ))}
+          {hidden > 0 && (
+            <p className="muted small ws-hidden">
+              Đang ẩn {hidden} dự án chưa có chat.{' '}
+              <button type="button" className="link-btn" onClick={() => void updatePrefs({ hideEmptyProjects: false })}>
+                Hiện tất cả
+              </button>
+            </p>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -334,8 +504,12 @@ function ProfileCard() {
   );
 }
 
+/**
+ * Left menu (NAV-04/NAV-05), top-down: brand (Home), "Cuộc trò chuyện mới",
+ * the popups (Workflows, Tác vụ nền, Lịch sử), "Dự án", "Gần đây", account.
+ * No File Explorer item: the explorer is the Right Sidebar (Ctrl+Shift+E).
+ */
 export function Sidebar() {
-  const workspaces = useStore((s) => s.prefs?.workspaces ?? NO_WORKSPACES);
   const hostReady = useStore((s) => s.host.status === 'ready');
   const runningWorkflows = useStore((s) => collectWorkflows(s.views, s.sessions).filter((w) => w.active).length);
   const taskCount = useStore((s) => s.taskRows.length);
@@ -348,12 +522,6 @@ export function Sidebar() {
         <span>Muse Desktop</span>
       </button>
 
-      <nav className="nav" aria-label="Lối tắt">
-        <NavItem popup="workflows" label="Workflows" icon={<IconWorkflow size={18} />} count={runningWorkflows} />
-        <NavItem popup="tasks" label="Tác vụ nền" icon={<IconTaskList size={18} />} count={taskCount} />
-        <ExplorerNavItem />
-      </nav>
-
       <div className="sidebar-tools">
         <NewChatButton wrapClass="block" className="btn block new-session" disabled={!hostReady} title="Cuộc trò chuyện mới: chọn dự án hoặc chat chung">
           <IconPlus /> Cuộc trò chuyện mới
@@ -361,29 +529,14 @@ export function Sidebar() {
         </NewChatButton>
       </div>
 
+      <nav className="nav" aria-label="Lối tắt">
+        <NavItem popup="workflows" label="Workflows" icon={<IconWorkflow size={18} />} count={runningWorkflows} />
+        <NavItem popup="tasks" label="Tác vụ nền" icon={<IconTaskList size={18} />} count={taskCount} />
+        <NavItem popup="history" label="Lịch sử" icon={<IconHistory size={18} />} />
+      </nav>
+
       <nav className="session-list" aria-label="Dự án và cuộc trò chuyện">
-        <div className="section-head">
-          <span className="group-label">Dự án</span>
-          <span className="row">
-            <button className="icon-btn tiny" title="Làm mới (đọc từ Muse CLI)" aria-label="Làm mới danh sách session" onClick={() => void refreshSessions()} disabled={!hostReady}>
-              <IconRefresh size={14} />
-            </button>
-            <button className="icon-btn tiny" title="Thêm dự án (chọn thư mục)" aria-label="Thêm dự án" onClick={() => void pickProject()}>
-              <IconPlus size={14} />
-            </button>
-          </span>
-        </div>
-        {workspaces.length === 0 && (
-          <div className="ws-onboard">
-            <p className="small muted">Ghim một thư mục dự án để có danh sách riêng; Muse CLI làm việc trong đúng thư mục đó. Chat không chọn dự án nằm ở Gần đây.</p>
-            <button className="btn block" onClick={() => void pickProject()}>
-              <IconPlus /> Thêm dự án…
-            </button>
-          </div>
-        )}
-        {workspaces.map((w) => (
-          <WorkspaceGroup key={wsKey(w)} ws={w} />
-        ))}
+        <ProjectsSection />
         {hostReady && <RecentGroup />}
       </nav>
 

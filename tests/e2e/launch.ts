@@ -14,6 +14,8 @@ export interface LaunchOptions {
   env?: Record<string, string>;
   /** Runs after the folders exist and before the app starts (e.g. to plant files under userData). */
   setup?: (dirs: { userData: string; project: string }) => void;
+  /** Starts again on the folders of an earlier run closed with `close({ keep: true })` (prefs, DB and sessions kept). */
+  reuse?: string;
 }
 
 export interface Launched {
@@ -25,7 +27,8 @@ export interface Launched {
   dataHome: string;
   /** Empty project folder pinned in the prefs. */
   project: string;
-  close(): Promise<void>;
+  /** Closes the app; `keep` leaves the folders for a relaunch with `reuse`. */
+  close(opts?: { keep?: boolean }): Promise<void>;
 }
 
 /**
@@ -35,16 +38,18 @@ export interface Launched {
  * profile and session store stay untouched.
  */
 export async function launchApp(opts: LaunchOptions = {}): Promise<Launched> {
-  const userData = mkdtempSync(join(tmpdir(), 'muse-desktop-e2e-'));
+  const userData = opts.reuse ?? mkdtempSync(join(tmpdir(), 'muse-desktop-e2e-'));
   const dataHome = join(userData, 'data-home');
   const project = join(userData, 'project');
-  mkdirSync(dataHome);
-  mkdirSync(project);
-  // cliDefaultsApplied/browserMcpPrompted: never write the real CLI settings or prompt on first run.
-  writeFileSync(
-    join(userData, 'desktop-prefs.json'),
-    JSON.stringify({ lastProject: project, recentProjects: [project], cliDefaultsApplied: true, browserMcpPrompted: true, ...opts.prefs }),
-  );
+  if (!opts.reuse) {
+    mkdirSync(dataHome);
+    mkdirSync(project);
+    // cliDefaultsApplied/browserMcpPrompted: never write the real CLI settings or prompt on first run.
+    writeFileSync(
+      join(userData, 'desktop-prefs.json'),
+      JSON.stringify({ lastProject: project, recentProjects: [project], cliDefaultsApplied: true, browserMcpPrompted: true, ...opts.prefs }),
+    );
+  }
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== 'ELECTRON_RUN_AS_NODE') env[k] = v;
   Object.assign(env, {
@@ -69,11 +74,11 @@ export async function launchApp(opts: LaunchOptions = {}): Promise<Launched> {
     userData,
     dataHome,
     project,
-    async close() {
+    async close(closeOpts) {
       try {
         await app.close();
       } finally {
-        cleanup();
+        if (!closeOpts?.keep) cleanup();
       }
     },
   };

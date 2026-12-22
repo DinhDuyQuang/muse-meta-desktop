@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 import type { DirEntry, DirListing, FileSearch } from '../shared/ipc';
+import { detectProjectIcon, type ProjectIcon } from '../shared/project-icon';
 
 /**
  * File Explorer listing for a pinned project folder. No `electron` import, so
@@ -191,6 +192,22 @@ export async function searchFiles(root: string, query: string, pinned: string[],
   const { files, capped } = await projectFiles(root, realRoot, force);
   const { results, total } = rankPaths(files, q);
   return { ok: true, results, total, ...(capped ? { capped } : {}) };
+}
+
+/** At most this many top-level names are read to guess a project's icon. */
+export const MAX_ICON_NAMES = 1000;
+
+/**
+ * Icon of a pinned project from its top-level names (src/shared/project-icon.ts).
+ * Only a pinned root is read, one level, names only; anything else is `folder`.
+ */
+export function projectIcon(root: string, pinned: string[]): ProjectIcon {
+  if (typeof root !== 'string' || !root || !isAbsolute(root) || !pinned.some((p) => typeof p === 'string' && p && norm(p) === norm(root))) return 'folder';
+  try {
+    return detectProjectIcon(readdirSync(root).slice(0, MAX_ICON_NAMES));
+  } catch {
+    return 'folder';
+  }
 }
 
 export async function listDir(root: string, rel: string, pinned: string[]): Promise<DirListing> {

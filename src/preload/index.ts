@@ -70,6 +70,7 @@ const api: MuseApi = {
     gitBranch: (p) => ipcRenderer.invoke('fs:gitBranch', p),
     listDir: (root, rel) => ipcRenderer.invoke('fs:listDir', root, rel),
     searchFiles: (root, query, force) => ipcRenderer.invoke('fs:searchFiles', root, query, force === true),
+    projectIcon: (root) => ipcRenderer.invoke('fs:projectIcon', root),
     pathForFile: (file) => webUtils.getPathForFile(file),
   },
   voice: {

@@ -25,7 +25,19 @@ Bấm **Cuộc trò chuyện mới** (sidebar, Trang chủ hoặc nút `+` trên
 
 Enter hoặc **Tạo** để mở tab, Esc để đóng. `Ctrl+T` mở cuộc trò chuyện mới cùng dự án với tab đang xem (hoặc chat chung khi chưa có tab).
 
-Sidebar có từng dự án đã ghim và nhóm **Gần đây**: các chat chung (không có nhãn) và chat ở thư mục chưa ghim (có nhãn tên thư mục), mới nhất ở trên, kèm thời gian. Không còn nhóm "Khác" và ô tìm session theo tên. Muốn đưa một thư mục chưa ghim thành dự án, mở menu ⋯ của dòng đó ▸ **Ghim thành dự án**.
+## Sidebar
+
+Từ trên xuống: logo (về Trang chủ), **Cuộc trò chuyện mới**, **Workflows**, **Tác vụ nền**, **Lịch sử**, nhóm **Dự án**, nhóm **Gần đây**, rồi hồ sơ và nút Cài đặt. Không còn nhóm "Khác", ô tìm session theo tên hay mục File Explorer (File Explorer nằm bên phải khung chat, bật/tắt bằng `Ctrl+Shift+E`).
+
+- **Dự án:** bấm chữ **Dự án** để thu gọn/mở cả nhóm. Nút phễu mở menu **Lần dùng gần nhất** / **Sắp xếp theo tên** và **Ẩn dự án chưa có chat**. Nút `+` ghim một thư mục. Mỗi dự án có biểu tượng theo loại dự án (Node.js, TypeScript, Python, Rust, Go, Java, .NET, Flutter, Ruby, PHP, C/C++, Docker, hoặc thư mục), Desktop tự nhận ra từ các file ở cấp đầu (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`…). Bấm vào dự án để mở danh sách chat của nó, hoặc "Không có cuộc trò chuyện nào".
+- **Gần đây:** các chat chung (không có nhãn) và chat ở thư mục chưa ghim (có nhãn tên thư mục), mới nhất ở trên, kèm thời gian.
+- **Chuột phải** (hoặc `Shift+F10` trên dòng đang chọn): trên một chat là các thao tác của nó; chat ở thư mục chưa ghim có thêm **Ghim thành dự án**. Trên một dự án: **Cuộc trò chuyện mới ở đây**, **Đổi biểu tượng…** (chọn trong lưới, hoặc **Tự nhận diện** để quay về biểu tượng tự đoán; lựa chọn lưu trong `userSettings.json`), mở terminal/Explorer, copy đường dẫn, **Bỏ ghim (không xoá gì)**.
+
+## Popup Workflows, Tác vụ nền, Lịch sử
+
+Ba mục này mở dạng popup trên Trang chủ hoặc khung chat. Đóng bằng nút **Đóng**, `Esc` hoặc bấm ra ngoài popup; phím Tab chỉ đi trong popup và khi đóng, focus về lại nút đã mở. Mở lại thì popup giữ nguyên bộ lọc và danh sách đã tải. Popup chỉ xem, không tạo session và không dùng model.
+
+**Lịch sử** liệt kê mọi cuộc trò chuyện, mới nhất trước, kèm thời gian và đoạn đầu tin nhắn; chip lọc **Tất cả**, **Chat chung** và từng dự án đã ghim; **Tải thêm** để xem cũ hơn. Không có ô tìm theo tên. Bấm một dòng để mở chat đó.
 
 ## Hạn mức (vòng tròn cạnh nút Gửi)
 
@@ -87,7 +99,7 @@ Các lệnh chỉ là "đã nhận"; trạng thái mới hiện khi Muse CLI c�
 
 File Explorer là một sidebar bên phải khung chat. Nó luôn hiện file của dự án thuộc tab đang mở: chọn một dự án rồi bấm **Cuộc trò chuyện mới**, File Explorer hiện ngay thư mục của dự án đó. Đổi tab sang dự án khác thì File Explorer đổi theo, và giữ nguyên các thư mục đang mở của từng dự án.
 
-- **Bật/tắt:** nút thư mục ở góc phải header, mục **File Explorer** ở sidebar trái, hoặc `Ctrl+Shift+E`. Kéo cạnh trái để đổi độ rộng (220–560 px). Trạng thái bật/tắt và độ rộng được lưu (`explorerOpen`, `explorerWidth` trong `userSettings.json`).
+- **Bật/tắt:** nút thư mục ở góc phải header hoặc `Ctrl+Shift+E` (sidebar trái không còn mục File Explorer). Kéo cạnh trái để đổi độ rộng (220–560 px). Trạng thái bật/tắt và độ rộng được lưu (`explorerOpen`, `explorerWidth` trong `userSettings.json`).
 - **Tìm file/đường dẫn:** ô tìm ở đầu File Explorer tìm trong toàn bộ dự án, không chỉ các thư mục đang mở. Gõ một phần tên hoặc đường dẫn (`main/index`, `src\renderer`, `index ts`); mỗi từ phải có trong đường dẫn, tên file khớp được xếp trước. Nếu không có kết quả, Desktop thử khớp các ký tự theo thứ tự (`flexp` tìm được `FileExplorer.tsx`). Kết quả là thư mục thì bấm vào để mở nó trong cây. `↓` đi xuống danh sách, `Esc` xoá ô tìm.
 - **Tag nhanh:** di chuột lên một dòng và bấm **@**, hoặc nhấp đúp vào file, hoặc chọn dòng bằng phím rồi bấm `Enter` (trong ô tìm, `Enter` tag kết quả đầu tiên). Mục được thêm thành chip trong khung soạn của tab hiện tại.
 - **Tag nhiều mục:** đánh dấu bằng ô chọn, Ctrl + bấm, Shift + bấm (chọn một dải) hoặc phím cách, rồi bấm **Tag (N)** ở cuối File Explorer.

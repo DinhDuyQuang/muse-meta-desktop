@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import type { DesktopPrefs } from '../shared/ipc';
 import { ACCENT_IDS, THEMES } from '../shared/themes';
 import { defaultAutoModel, sanitizeAutoModel } from '../shared/auto-model';
+import { isProjectIcon, type ProjectIcon } from '../shared/project-icon';
 
 /**
  * Desktop-only preferences. Nothing here is read by the Muse CLI and nothing
@@ -64,10 +65,38 @@ const DEFAULTS: DesktopPrefs = {
   autoModel: defaultAutoModel(),
   explorerOpen: true,
   explorerWidth: 300,
+  projectSort: 'recent',
+  hideEmptyProjects: false,
+  projectIcons: {},
+  projectsCollapsed: false,
 };
 
 /** Keys stored in state.json; everything else goes to userSettings.json. */
-const STATE_KEYS = new Set<keyof DesktopPrefs>(['openTabs', 'activeTabIndex', 'lastUsage', 'expandedProjects', 'recentProjects', 'lastProject', 'cliDefaultsApplied', 'browserMcpPrompted']);
+const STATE_KEYS = new Set<keyof DesktopPrefs>([
+  'openTabs',
+  'activeTabIndex',
+  'lastUsage',
+  'expandedProjects',
+  'recentProjects',
+  'lastProject',
+  'cliDefaultsApplied',
+  'browserMcpPrompted',
+  'projectsCollapsed',
+]);
+
+/** At most this many per-project icon overrides are kept. */
+const MAX_PROJECT_ICONS = 200;
+
+/** `projectIcons`: absolute project path → a known icon id; anything else is dropped. */
+function sanitizeProjectIcons(v: unknown): Record<string, ProjectIcon> {
+  const out: Record<string, ProjectIcon> = {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  for (const [path, id] of Object.entries(v as Record<string, unknown>)) {
+    if (Object.keys(out).length >= MAX_PROJECT_ICONS) break;
+    if (path && isAbsolute(path) && isProjectIcon(id)) out[path] = id;
+  }
+  return out;
+}
 
 export const prefsEvents = new EventEmitter();
 
@@ -125,6 +154,7 @@ function sanitize(raw: Record<string, unknown>): DesktopPrefs {
     if (k === 'lastUsage') (out as any)[k] = v;
     // Nested object: validated field by field (the generic branch would copy it unchecked).
     else if (k === 'autoModel') out.autoModel = sanitizeAutoModel(v);
+    else if (k === 'projectIcons') out.projectIcons = sanitizeProjectIcons(v);
     else if (k === 'docker') {
       // Both values reach a command line (docker exec <container>, compose cwd): strict checks.
       const dk = v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
@@ -150,6 +180,7 @@ function sanitize(raw: Record<string, unknown>): DesktopPrefs {
   if (out.radius !== 'sm' && out.radius !== 'md' && out.radius !== 'lg') out.radius = 'md';
   if (!['narrow', 'normal', 'wide', 'full'].includes(out.chatWidth)) out.chatWidth = 'normal';
   if (out.skillInstallScope !== 'user' && out.skillInstallScope !== 'project') out.skillInstallScope = 'user';
+  if (out.projectSort !== 'name' && out.projectSort !== 'recent') out.projectSort = 'recent';
   if (out.fontScale < 0.8 || out.fontScale > 1.4) out.fontScale = 1;
   if (!Number.isFinite(out.explorerWidth)) out.explorerWidth = 300;
   out.explorerWidth = Math.round(Math.min(560, Math.max(220, out.explorerWidth)));

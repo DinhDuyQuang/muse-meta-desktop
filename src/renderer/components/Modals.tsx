@@ -10,6 +10,7 @@ import { Segmented } from './ui';
 import { IconAlert, IconEdit, IconInfo, IconSearch, IconSpark, IconTerminal, IconX } from './Icons';
 import { matchesAll } from '../format';
 import { useCapability } from '../capabilities';
+import { isTopmostDialog } from './Dialog';
 
 export function Modal({ title, children, onClose, wide, footer, className = '' }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean; footer?: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -18,9 +19,7 @@ export function Modal({ title, children, onClose, wide, footer, className = '' }
   useEffect(() => {
     // Only the topmost dialog (a confirmation above Settings) closes on Escape.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      const all = document.querySelectorAll('.modal');
-      if (all[all.length - 1] === ref.current) closeRef.current();
+      if (e.key === 'Escape' && isTopmostDialog(ref.current)) closeRef.current();
     };
     document.addEventListener('keydown', onKey);
     // Focus the dialog once on open (not on every render, which would steal focus from inputs).

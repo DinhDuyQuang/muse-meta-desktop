@@ -18,7 +18,7 @@ import { BROWSER_MCP, withProvider, type SettingsEdit } from '../shared/cli-sett
 import { resolveTheme } from '../shared/themes';
 import { redact } from '../shared/redact';
 import type { McpSaveRequest, PluginOp, SkillAction, SkillInstallRequest, SkillRow } from '../shared/ipc';
-import { listDir, searchFiles } from './files';
+import { listDir, projectIcon, searchFiles } from './files';
 import { transcribe } from './voice';
 import { registerVideo, resolveMedia, saveMediaAs, SCHEME, serveMedia, uploadVideo } from './media';
 import { AuditLog, auditDir } from './audit-log';
@@ -556,6 +556,8 @@ function registerIpc(): void {
   ipcMain.handle('fs:gitBranch', (_e, p: string) => gitBranch(String(p || '')));
   ipcMain.handle('fs:listDir', (_e, root: unknown, rel: unknown) => listDir(String(root ?? ''), String(rel ?? ''), explorerRoots()));
   ipcMain.handle('fs:searchFiles', (_e, root: unknown, query: unknown, force: unknown) => searchFiles(String(root ?? ''), String(query ?? ''), explorerRoots(), force === true));
+  // Pinned projects only (not the general folder): names of the top level, no contents.
+  ipcMain.handle('fs:projectIcon', (_e, root: unknown) => projectIcon(typeof root === 'string' ? root : '', getPrefs().workspaces));
 
   ipcMain.handle('dialog:pickAttachment', async () => {
     const r = await dialog.showOpenDialog(win!, {

@@ -4,6 +4,7 @@ import { activateTab, closeOtherTabs, closeTab, cycleTab, getState, moveTab, new
 import { IconContainer, IconHome, IconPlus, IconX } from './Icons';
 import { StatusChip } from './ui';
 import { NewChatButton } from './NewChatPopover';
+import { ContextMenu, type MenuEntry } from './Menu';
 
 /** Home is not a tab (NAV-01): a button before the tabs, pressed while Home shows. */
 function HomeButton() {
@@ -80,50 +81,18 @@ function TabItem({ tab, index, onMenu }: { tab: Tab; index: number; onMenu: (key
 }
 
 function TabMenu({ menu, onClose }: { menu: { key: string; x: number; y: number }; onClose: () => void }) {
-  useEffect(() => {
-    const close = () => onClose();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('mousedown', close);
-    window.addEventListener('blur', close);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', close);
-      window.removeEventListener('blur', close);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [onClose]);
-  const run = (fn: () => void) => (e: React.MouseEvent) => {
-    e.stopPropagation();
-    fn();
-    onClose();
-  };
   const tab = getState().tabs.find((t) => t.key === menu.key);
-  return (
-    <div className="dropdown-menu ctx" role="menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
-      <button className="dropdown-item" role="menuitem" onClick={run(() => closeTab(menu.key))}>
-        <span className="check" />
-        <span className="label">Đóng tab</span>
-        <span className="hint">Ctrl+W</span>
-      </button>
-      <button className="dropdown-item" role="menuitem" onClick={run(() => closeOtherTabs(menu.key))}>
-        <span className="check" />
-        <span className="label">Đóng các tab khác</span>
-      </button>
-      <button className="dropdown-item" role="menuitem" onClick={run(() => getState().tabs.forEach((t) => closeTab(t.key)))}>
-        <span className="check" />
-        <span className="label">Đóng tất cả tab</span>
-      </button>
-      {tab && (
-        <>
-          <div className="dropdown-sep" />
-          <button className="dropdown-item" role="menuitem" onClick={run(() => newDraft(tab.scope))}>
-            <span className="check" />
-            <span className="label">{tab.scope === 'general' ? 'Cuộc trò chuyện chung mới' : `Cuộc trò chuyện mới trong ${baseName(tab.workspace)}`}</span>
-          </button>
-        </>
-      )}
-    </div>
-  );
+  const items: MenuEntry[] = [
+    { label: 'Đóng tab', hint: 'Ctrl+W', onClick: () => closeTab(menu.key) },
+    { label: 'Đóng các tab khác', onClick: () => closeOtherTabs(menu.key) },
+    { label: 'Đóng tất cả tab', onClick: () => getState().tabs.forEach((t) => closeTab(t.key)) },
+  ];
+  if (tab)
+    items.push('sep', {
+      label: tab.scope === 'general' ? 'Cuộc trò chuyện chung mới' : `Cuộc trò chuyện mới trong ${baseName(tab.workspace)}`,
+      onClick: () => newDraft(tab.scope),
+    });
+  return <ContextMenu x={menu.x} y={menu.y} items={items} label="Thao tác tab" onClose={onClose} />;
 }
 
 /** Top-right status chips: CLI connection and auto-approve. */

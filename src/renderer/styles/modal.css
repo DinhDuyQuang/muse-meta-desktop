@@ -9,6 +9,11 @@
   animation: fade var(--dur-fast) var(--ease);
 }
 
+/* A Dialog closed after its first open stays mounted (state kept), hidden. */
+.modal-backdrop[hidden] {
+  display: none;
+}
+
 @keyframes fade {
   from {
     opacity: 0;
@@ -30,6 +35,140 @@
 
 .modal.wide {
   width: min(1020px, 100%);
+}
+
+.modal.small {
+  width: min(440px, 100%);
+}
+
+/* ---------- Lịch sử popup ---------- */
+.history-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.chip-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.filter-chip {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  border-radius: var(--r-pill);
+  padding: 5px 12px;
+  font-size: 0.9em;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.filter-chip:hover:not(.on) {
+  background: var(--hover);
+}
+
+.filter-chip.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.history-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.history-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  padding: 9px 10px;
+  border-radius: var(--r-ctl);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.history-row:hover {
+  background: var(--hover);
+}
+
+.history-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-sm);
+  background: var(--surface2);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.history-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.history-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-sub {
+  display: flex;
+  gap: 8px;
+  font-size: 0.84em;
+  color: var(--muted);
+}
+
+.history-place {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-place.project {
+  color: var(--accent-ink);
+}
+
+.history-time {
+  font-size: 0.84em;
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.history-empty {
+  padding: 16px 10px;
+  text-align: center;
+}
+
+.history-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .modal-head {

@@ -1,4 +1,5 @@
 import type { SVGProps } from 'react';
+import type { ProjectIcon } from '../../shared/project-icon';
 
 type P = SVGProps<SVGSVGElement> & { size?: number };
 
@@ -252,3 +253,72 @@ export const IconLogout = (p: P) => base(p, <path d="M15 4h3a2 2 0 0 1 2 2v12a2 
 export const IconArrowRight = (p: P) => base(p, <path d="M5 12h14M13 6l6 6-6 6" />);
 export const IconHome = (p: P) => base(p, <path d="M3 11l9-7 9 7M5 9.5V20h5v-6h4v6h5V9.5" />);
 export const IconChat = (p: P) => base(p, <path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5" />);
+/** Lịch sử: a clock with a back arrow. */
+export const IconHistory = (p: P) => base(p, <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7v5l3 2" />);
+/** Filter / sort menu. */
+export const IconFilter = (p: P) => base(p, <path d="M4 6h16M7 12h10M10 18h4" />);
+
+// ---------- project icons (src/shared/project-icon.ts ids) ----------
+const IconTypeScript = (p: P) =>
+  base(
+    p,
+    <>
+      <rect x="3" y="3" width="18" height="18" rx="3" />
+      <path d="M7 11h6M10 11v7M19 11.5c-.5-.6-1.2-1-2-1-1.1 0-2 .7-2 1.7 0 2.3 4 1.4 4 3.8 0 1-.9 1.8-2.1 1.8-.9 0-1.6-.4-2.1-1" />
+    </>,
+  );
+const IconNode = (p: P) => base(p, <path d="M12 2.5l8.5 4.9v9.2L12 21.5l-8.5-4.9V7.4zM12 8v8M9 10.5l3-2.5 3 2.5" />);
+const IconPython = (p: P) =>
+  base(
+    p,
+    <>
+      <path d="M12 3c-3 0-4 1-4 3v2.5h5M8 8.5H6c-2 0-3 1.5-3 3.5s1 3.5 3 3.5h2V13c0-1.5 1-2.5 2.5-2.5h3c1.5 0 2.5-1 2.5-2.5V6c0-2-1-3-4-3z" />
+      <path d="M12 21c3 0 4-1 4-3v-2.5h-5M16 15.5h2c2 0 3-1.5 3-3.5s-1-3.5-3-3.5h-2" />
+      <path d="M10.5 5.5h.01M13.5 18.5h.01" />
+    </>,
+  );
+const IconRust = (p: P) =>
+  base(
+    p,
+    <>
+      <circle cx="12" cy="12" r="7" />
+      <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1M9 15V9h3.5a1.75 1.75 0 0 1 0 3.5H9M12 12.5l2.5 2.5" />
+    </>,
+  );
+const IconGo = (p: P) => base(p, <path d="M2 10h5M3 13h4M4 16h3M21 12.5a5.5 5.5 0 1 1-1.6-3.9M15.5 12.5H21" />);
+const IconJava = (p: P) => base(p, <path d="M5 11h11v4a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 12h1.5a2 2 0 0 1 0 4H16M9 3c-1 1.5 1 2.5 0 4.5M12.5 3c-1 1.5 1 2.5 0 4.5M4 21.5h14" />);
+const IconDotnet = (p: P) => base(p, <path d="M12 2.5l9.5 9.5-9.5 9.5L2.5 12zM9 15V9l6 6V9" />);
+const IconFlutter = (p: P) => base(p, <path d="M14.5 2.5H20l-11 11-2.8-2.8zM14.5 11.5H20l-5.5 5.5 3 3h-5.5l-3-3z" />);
+const IconRuby = (p: P) => base(p, <path d="M7 4h10l4 5-9 11L3 9zM3 9h18M9.5 4L12 20M14.5 4L12 20M7 4l2.5 5M17 4l-2.5 5" />);
+const IconPhp = (p: P) =>
+  base(
+    p,
+    <>
+      <ellipse cx="12" cy="12" rx="10" ry="6.5" />
+      <path d="M6.5 15l1.2-6h2a1.5 1.5 0 0 1 0 3H7.1M11 8l-1.4 7M10.8 11h2.4l-.8 4M15 15l1.2-6h2a1.5 1.5 0 0 1 0 3h-2.6" />
+    </>,
+  );
+const IconCpp = (p: P) => base(p, <path d="M11 7.5A5 5 0 1 0 11 16.5M13 12h4M15 10v4M18 12h4M20 10v4" />);
+const IconDocker = (p: P) => base(p, <path d="M2.5 12.5h17c1 0 2-.6 2.5-1.5-1-.6-2-.5-2.5 0 0-1.5-1-2.5-1.5-3-1 1-1 2.5-.5 3.5M2.5 12.5c0 4 3 7 8 7 5.5 0 8.5-3 9.5-7M5 9.5h3v3H5zM8 9.5h3v3H8zM11 9.5h3v3h-3zM8 6.5h3v3H8zM11 6.5h3v3h-3z" />);
+
+const PROJECT_GLYPH: Record<ProjectIcon, (p: P) => React.ReactElement> = {
+  folder: IconFolder,
+  typescript: IconTypeScript,
+  node: IconNode,
+  python: IconPython,
+  rust: IconRust,
+  go: IconGo,
+  java: IconJava,
+  dotnet: IconDotnet,
+  flutter: IconFlutter,
+  ruby: IconRuby,
+  php: IconPhp,
+  cpp: IconCpp,
+  docker: IconDocker,
+};
+
+/** The SVG of a project icon id (unknown ids draw a folder). */
+export function ProjectGlyph({ id, ...p }: P & { id: ProjectIcon }) {
+  const Glyph = PROJECT_GLYPH[id] ?? IconFolder;
+  return <Glyph {...p} />;
+}

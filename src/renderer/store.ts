@@ -90,8 +90,8 @@ export interface Toast {
 
 /** Right Sidebar panels. The allowance lives in the UsageRing popover next to the composer. */
 export type Panel = null | 'status' | 'tasks';
-/** Workflows and Tác vụ nền open on top of Home or the chat (they are not screens). */
-export type Popup = null | 'workflows' | 'tasks';
+/** Workflows, Tác vụ nền and Lịch sử open on top of Home or the chat (they are not screens; Popups.tsx). */
+export type Popup = null | 'workflows' | 'tasks' | 'history';
 export type ModalState =
   | null
   | { kind: 'settings'; tab?: string }
@@ -998,6 +998,12 @@ export async function loadWorkspace(ws: string, more = false): Promise<void> {
   void fillPreviews(found);
 }
 
+/** Rows read outside the sidebar lists (Lịch sử popup): known to openSession, previews filled like the sidebar. */
+export function rememberSessions(rows: Session[]): void {
+  mergeRows(rows);
+  void fillPreviews(rows);
+}
+
 /** Reloads every pinned project list and "Gần đây". */
 export async function refreshSessions(): Promise<void> {
   const prefs = state.prefs;
@@ -1132,7 +1138,7 @@ export function activateTab(key: string | null): void {
   if (!key) return applyNav(normalize(navOf(state), state.tabs));
   selectTab(key);
   applyNav(afterOpen(navOf(state), key));
-  // Opening a chat from the Workflows / Tác vụ nền popup shows that chat.
+  // Opening a chat from a popup (Workflows, Tác vụ nền, Lịch sử) shows that chat.
   if (state.popup) setState({ popup: null });
 }
 
@@ -1141,7 +1147,7 @@ export function showHome(): void {
   applyNav(homeNav(navOf(state)));
 }
 
-/** Opens Workflows or Tác vụ nền on top of the current view. */
+/** Opens Workflows, Tác vụ nền or Lịch sử on top of the current view. */
 export function openPopup(kind: Exclude<Popup, null>): void {
   setState({ popup: kind });
 }
