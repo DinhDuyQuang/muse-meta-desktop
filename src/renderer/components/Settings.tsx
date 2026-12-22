@@ -18,6 +18,7 @@ import { CliUpdateBox } from './CliUpdate';
 import { HooksTab, McpTab, PluginsTab, SkillsTab } from './Extensions';
 import { Modal } from './Modals';
 import { Field, Segmented, StatusChip, Switch, type Tone } from './ui';
+import { WorkflowDiagnostics } from './WorkflowStatus';
 import {
   IconAlert,
   IconCheck,
@@ -81,7 +82,7 @@ const GROUPS: Array<{ label: string; tabs: TabDef[] }> = [
   },
   {
     label: 'Hỗ trợ',
-    tabs: [{ id: 'diagnostics', label: 'Chẩn đoán', desc: 'Kết nối, quyền được cấp, nhật ký thao tác với Muse CLI và nhật ký kiểm toán.', icon: <IconStethoscope size={16} /> }],
+    tabs: [{ id: 'diagnostics', label: 'Chẩn đoán', desc: 'Kết nối, workflow, quyền được cấp, nhật ký thao tác với Muse CLI và nhật ký kiểm toán.', icon: <IconStethoscope size={16} /> }],
   },
 ];
 const ALL_TABS = GROUPS.flatMap((g) => g.tabs);
@@ -102,7 +103,7 @@ const SETTINGS_INDEX: Array<{ tab: Tab; title: string; keywords: string[] }> = [
   { tab: 'cli', title: 'Cấu hình Muse CLI', keywords: ['cấu hình', 'config', 'settings.json', 'cli', 'web search', 'web fetch', 'workflow', 'artifact', 'provider'] },
   { tab: 'account', title: 'Tài khoản', keywords: ['tài khoản', 'account', 'đăng nhập', 'login', 'đăng xuất', 'logout', 'api key', 'khoá', 'meta'] },
   { tab: 'runtime', title: 'CLI/Runtime', keywords: ['runtime', 'cli', 'phiên bản', 'version', 'cập nhật', 'update', 'đường dẫn', 'path', 'launcher', 'binary', 'khởi chạy', 'docker', 'container', 'compose', 'mount', 'máy tính', 'wsl'] },
-  { tab: 'diagnostics', title: 'Chẩn đoán', keywords: ['chẩn đoán', 'diagnostics', 'nhật ký', 'log', 'activity', 'stderr', 'kết nối lại', 'restart', 'sandbox', 'quyền được cấp', 'audit', 'kiểm toán'] },
+  { tab: 'diagnostics', title: 'Chẩn đoán', keywords: ['chẩn đoán', 'diagnostics', 'nhật ký', 'log', 'activity', 'stderr', 'kết nối lại', 'restart', 'sandbox', 'quyền được cấp', 'audit', 'kiểm toán', 'workflow'] },
 ];
 
 function matchTabs(q: string): Tab[] {
@@ -1170,6 +1171,7 @@ function DiagnosticsTab() {
           )}
         </div>
       )}
+      {host.status === 'ready' && <WorkflowDiagnostics />}
       {host.status === 'ready' && caps && (
         <>
           <h3 className="settings-sub">Phương thức bị tắt</h3>

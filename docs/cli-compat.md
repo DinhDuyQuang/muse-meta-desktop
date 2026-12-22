@@ -95,6 +95,30 @@ Typecheck (`npm run typecheck`) pass với `msp.d.ts` của 1.5.1, không cần 
 - Các method `workflow/cancel|pause|resume|childControl` có trong schema của cả hai bản. Gọi `workflow/cancel` với session không tồn tại trả `-32020 sessionNotFound` (method có thật), còn method không có trả `-32601 methodNotFound`.
 - Method bị tắt theo gate rollout trả `-32601` kèm `data.gate`, ví dụ `plugin/list` không có `sessionId`: `"the tui_plugins gate is off on this host"`, `data.gate: "tui_plugins"`.
 - Hệ quả cho Task 7: Chẩn đoán hiện `run.workflow_trigger_mode`; "không khả dụng" khi mode là `off` hoặc method workflow trả `-32601` (hiện `data.gate` nếu có). Không có cách biết trước model có tool workflow hay không.
+- Task 7 (đo lại trên 1.5.1, host echo, không lượt model): `settings/readSchema` trả `run.workflow_trigger_mode` là `{"type":"string","enum":["auto","explicit","off"]}`, **không có mô tả**; nghĩa của `explicit` ("chỉ khi được yêu cầu rõ") và `off` ("tắt") là Desktop suy từ tên giá trị. Máy dev: `auto`. `workflow/pause`, `workflow/cancel`, `workflow/childControl` với session không tồn tại đều trả "session … not found" (method có thật, không phải `-32601`).
+
+### 4b. Workflow: event gap, `stale_attempt`, phục hồi sau restart (Task 7, theo schema 1.5.1)
+
+- Item `workflow` được gửi lại **nguyên vẹn** mỗi lần thay đổi (`children[]` theo `(childId, attempt)`, `paused`, `stopAvailable`); `revision` là thứ tự duy nhất (bản `revision` thấp hơn bị bỏ). `workflowRunId` là optional trên item; method `workflow/*` đòi đúng giá trị item ghi, nên item thiếu nó không điều khiển được (Desktop không thay bằng `itemId`).
+- `workflow/childControl` với `attempt` không còn là lần hiện tại bị từ chối `"stale_attempt"` (`data.reason`); schema dặn "đọc lại item và tính lại, không đoán". `workflow/cancel` bị từ chối kèm `data.stopRefusal` (`stale_revision`, `post_marker_not_cancellable`, `control_outcome_uncertain`, `transport_lost`, `reply_lost`…).
+- Kết quả của `workflow/pause|cancel|childControl` chỉ là "đã nhận" (`{commandId, status}`); `workflow/resume` thêm `turnId` (luôn chạy một lượt, tốn model). Trạng thái thật đi qua view event của item.
+- `view/gap { after, next }`: event bị rơi nằm trong `(after, next)`; thông báo gap không có thứ tự so với event bên cạnh, nên event `next` có thể đến trước hoặc sau thông báo. Cách phục hồi được phép: splice-fill (đệm event live từ `next`, `view/page` lấp `(after, next)`, bỏ phần trùng, nối) hoặc đọc lại. `view/page` chỉ trả event bền (không có `item/delta`).
+- Sau khi host chết, session về `notLoaded`; item `workflow` đang mở vẫn ghi `inProgress` cho tới khi session được nạp lại. `session/resume` (experimental `autoRecover`, mặc định theo gate `resume_auto_recover` của host) có thể tự chạy tiếp lượt bị gián đoạn, tức là dùng model; `autoRecover: false` nạp session mà không chạy tiếp (`autoRecovery.outcome: refused`, `reason: optedOut`).
+
+### 4c. Kiểm thử workflow với CLI thật (Task 7)
+
+Checklist chạy một workflow thật trên CLI (tốn quota, chỉ chạy khi người dùng đồng ý): thành công, lỗi một bước, tạm dừng/tiếp tục, huỷ, tiếp tục sau khi khởi động lại host.
+
+- Cách model khởi chạy workflow (đọc skill có sẵn `workflow-authoring`, `~/.local/share/muse/skills/bundled/built-in~v1/skills/workflow-authoring/SKILL.md`, không tốn quota): model viết một script JavaScript `export default async function workflow(host)` dùng API V1 (`agent`, `parallel`, `pipeline`, `phase`, `log`, `args`, `budget`, `readResult`, hoặc qua `host.*`) rồi khởi chạy bằng tool Workflow; mỗi `host.agent(...)` là một child (subagent) trả kết quả qua `submit_result`. Desktop không tạo hay khởi chạy workflow.
+- Trạng thái: người dùng đã đồng ý chạy (22/12/2026), nhưng lần chạy bị công cụ của agent chặn trước khi gọi CLI, nên **chưa có lượt model nào**. Kịch bản đã soạn sẵn (3 kịch bản, mỗi kịch bản 1 lượt chat + 2–4 child): `success` (2 child tuần tự, rồi `childControl` với `attempt: 99` và `cancel` trên run đã xong), `control` (4 child; `childControl` sai attempt khi đang chạy, `pause`, kill host khi đang tạm dừng, `session/read`, `session/resume` với `autoRecover: false`, `workflow/resume`, `cancel`), `fail` (child đầu không gọi `submit_result`, `retry` rồi `skip`). Xem `docs/plan-v0.5/progress.md` mục "Chờ người dùng".
+
+| Kịch bản | Kết quả |
+|---|---|
+| Thành công | chưa chạy (bị chặn) |
+| Lỗi một bước, Chạy lại/Bỏ qua | chưa chạy (bị chặn) |
+| Tạm dừng / Tiếp tục | chưa chạy (bị chặn) |
+| Huỷ | chưa chạy (bị chặn) |
+| Tiếp tục sau khi khởi động lại host | chưa chạy (bị chặn) |
 
 ### 5. Cờ của `muse exec`
 
@@ -156,5 +180,5 @@ Typecheck (`npm run typecheck`) pass với `msp.d.ts` của 1.5.1, không cần 
 
 - **Task 3 (xong):** 6 method mới vào `METHOD_POLICY` đúng lớp trong bảng trên; `src/shared/capabilities.ts` ghi `METHOD_SINCE: 1.5.1` cho chúng (1.5.0 chưa khảo sát nên cổng là bản đã xác minh) và `METHOD_REQUIRES` (`session/userShell` → `userShell`, `session/rename` → `sessionRename`, `feedback/submit` → `feedback`, `bundledSkills/*` → `bundledSkills`); `reasoningEffort: null` là mặc định; registry cập nhật khi gặp `-32601`, ghi `data.gate`; cổng phiên bản tối thiểu 1.4.28, đã kiểm thử 1.5.1. Không chuyển id `bundled:blender`.
 - **Task 6:** dùng `SubscriptionUsage` như mục 10; xử lý "người đăng ký không có số liệu".
-- **Task 7:** dùng `run.workflow_trigger_mode` và phản hồi `-32601`/`data.gate` như mục 4.
+- **Task 7 (xong phần không tốn quota):** Chẩn đoán ▸ Workflows dùng `run.workflow_trigger_mode` và registry capability (`-32601`/`data.gate`) như mục 4; rà gap/stale/restart theo mục 4b. Checklist chạy thật ở mục 4c.
 - **Task 12, 14, 29, 30, 42:** xem hệ quả ở các mục 1, 7, 11, 3, 9.

@@ -33,6 +33,7 @@ import type { TaskRow } from './tasks';
 import type { AutoKind } from '../shared/auto-model';
 import { classify as classifyInput, pick as pickAuto } from './auto-model';
 import { classifyRefresh, type UsageCheck } from './usage-model';
+import { pageGap, spliceGap, type GapPage, type ViewEvent } from './view-gap';
 
 // ---------------------------------------------------------------------------
 // State
@@ -431,6 +432,8 @@ export function foldEvent(v: SessionView, method: string, p: any): Partial<Sessi
       return { ...cur, items: { ...v.items, [p.itemId]: appendDelta(it, p.field, p.delta || '') } };
     }
     case 'turn/started':
+      // Replayed after its own `turn/completed` (a gap fill or a re-read racing live events): the turn is over.
+      if (v.lastTurn?.turnId === p.turnId) return cur;
       return { ...cur, activeTurnId: p.turnId, turnError: undefined, queued: v.queued.filter((q) => q.turnId !== p.turnId) };
     case 'turn/completed': {
       const lastTurn: LastTurn = { turnId: p.turnId, terminal: p.terminal, error: p.error, reason: p.reason };
@@ -647,7 +650,10 @@ export function handleNotification(method: string, p: any): void {
   }
   const sid = p?.sessionId;
   if (typeof sid === 'string' && state.views[sid]) {
-    patchView(sid, (v) => foldEvent(v, method, p));
+    // A `view/gap` fill is in flight for this session: fold after the missing range (view-gap.ts).
+    const fill = gapFills.get(sid);
+    if (fill) fill.buffered.push({ method, params: p });
+    else patchView(sid, (v) => foldEvent(v, method, p));
   }
 }
 
@@ -657,17 +663,43 @@ export function handleServerRequest(method: string, p: any): void {
   else if (method === 'userInput/request') handleNotification('userInput/requested', p);
 }
 
+/** Sessions with a `view/gap` fill in flight; their live view events wait in `buffered`. */
+const gapFills = new Map<string, { buffered: ViewEvent[]; again: boolean }>();
+
+/**
+ * Splice-fill of a `view/gap` (view-gap.ts). Before 0.5 the missing events
+ * were folded after newer live ones (a stale `turn/started` could mark a
+ * finished turn as running), the view cursor went backwards, and a failed
+ * page left the hole unnoticed (a workflow card could stay "running"). Now:
+ * buffer live events, fold `(after, next)`, then the buffer. When the hole
+ * cannot be proven closed (page error, `next` never seen, another gap
+ * meanwhile), the session is re-read instead (`session/read`, mode kept).
+ */
 async function fillGap(sessionId: string, after: string, next: string): Promise<void> {
-  type Page = { events: Array<{ method: string; params: any }>; nextCursor: string | null };
-  let cursor: string | undefined = after;
-  for (let i = 0; i < 20 && cursor; i++) {
-    const r: RpcOutcome<Page> = await read<Page>('view/page', { sessionId, cursor, limit: 1000, direction: 'forward' });
-    if (!r.ok) return;
-    for (const ev of r.result.events) {
-      if (ev.params?.viewCursor === next) return;
-      patchView(sessionId, (v) => foldEvent(v, ev.method, ev.params));
+  const running = gapFills.get(sessionId);
+  if (running) {
+    running.again = true;
+    return;
+  }
+  const fill = { buffered: [] as ViewEvent[], again: false };
+  gapFills.set(sessionId, fill);
+  try {
+    const r = await pageGap(
+      async (cursor) => {
+        const o = await read<GapPage>('view/page', { sessionId, cursor, limit: 1000, direction: 'forward' });
+        return o.ok ? { ok: true as const, result: o.result } : { ok: false as const, error: errorText(o.error) };
+      },
+      after,
+      next,
+    );
+    if (r.ok && r.reached && !fill.again) {
+      patchView(sessionId, (v) => spliceGap(v, after, r.missing, fill.buffered, foldEvent));
+      return;
     }
-    cursor = r.result.nextCursor ?? undefined;
+    await loadView(sessionId, true, true);
+    patchView(sessionId, (v) => spliceGap(v, '', [], fill.buffered, foldEvent));
+  } finally {
+    gapFills.delete(sessionId);
   }
 }
 
@@ -1295,15 +1327,17 @@ export async function openSession(id: string): Promise<void> {
 /**
  * Loads a session view with `session/read` (no lease, no load, no record).
  * `refresh`: re-read a view already shown, keeping its content until the new one arrives.
+ * `keepMode`: a live view stays live (the session is still loaded here; used to re-sync, not after a host change).
  */
-async function loadView(id: string, refresh = false): Promise<void> {
+async function loadView(id: string, refresh = false, keepMode = false): Promise<void> {
   const existing = state.views[id];
   if (existing && !existing.error && !refresh) return;
   if (!existing || existing.error) setState((s) => ({ views: { ...s.views, [id]: emptyView(id, 'read') } }));
   const r = await read<{ session: Session; history: SessionHistory; viewCursor: string; lastTurn?: LastTurn }>('session/read', { sessionId: id, excludeItems: false });
   if (!r.ok) {
     // A refresh that fails keeps what was shown, with a note.
-    if (refresh && existing && !existing.error) patchView(id, () => ({ historyNote: `Không tải lại được session sau khi kết nối lại: ${errorText(r.error)}` }));
+    if (refresh && existing && !existing.error)
+      patchView(id, () => ({ historyNote: `${keepMode ? 'Không đồng bộ lại được session' : 'Không tải lại được session sau khi kết nối lại'}: ${errorText(r.error)}` }));
     else patchView(id, () => ({ loading: false, error: errorText(r.error) }));
     return;
   }
@@ -1313,25 +1347,38 @@ async function loadView(id: string, refresh = false): Promise<void> {
   if (r.result.session.workspaceRoot) {
     setState((s) => ({ tabs: s.tabs.map((t) => (t.sessionId === id && !t.workspace ? { ...t, workspace: r.result.session.workspaceRoot! } : t)) }));
   }
-  patchView(id, () => ({
+  patchView(id, (cur) => ({
     ...sessionFacts(r.result.session),
     ...folded,
     lastTurn: r.result.lastTurn,
     turnError: r.result.lastTurn?.terminal === 'failed' && r.result.lastTurn.error ? { ...r.result.lastTurn.error, turnId: r.result.lastTurn.turnId } : undefined,
     loading: false,
-    mode: 'read',
+    mode: keepMode ? cur.mode : 'read',
   }));
+}
+
+/** Re-reads a view already shown (`session/read`, read-only), keeping a live view live. */
+export function resyncView(id: string): Promise<void> {
+  return state.views[id] ? loadView(id, true, true) : Promise.resolve();
 }
 
 /**
  * Loads the session on this desktop host (`session/resume`), which is what the
  * TUI does on `muse resume`. Only called from a user action.
+ * `autoRecover: false`: a crashed session is loaded without the CLI continuing
+ * its interrupted turn (experimental `session/resume.autoRecover`), for
+ * actions promised not to use the model (pause/cancel a workflow).
  */
-export async function ensureLive(id: string): Promise<boolean> {
+export async function ensureLive(id: string, opts: { autoRecover?: false } = {}): Promise<boolean> {
   const v = state.views[id];
   if (v?.mode === 'live') return true;
   if (!v) setState((s) => ({ views: { ...s.views, [id]: emptyView(id, 'read') } }));
-  const r = await act<{ session: Session; history: SessionHistory; viewCursor: string; lastTurn?: LastTurn }>('session/resume', { commandId: uuidv7(), sessionId: id, history: 'auto' });
+  const r = await act<{ session: Session; history: SessionHistory; viewCursor: string; lastTurn?: LastTurn }>('session/resume', {
+    commandId: uuidv7(),
+    sessionId: id,
+    history: 'auto',
+    ...(opts.autoRecover === false ? { autoRecover: false } : {}),
+  });
   if (!r.ok) {
     fail(r, 'Không thể tiếp tục session');
     patchView(id, () => ({ loading: false }));

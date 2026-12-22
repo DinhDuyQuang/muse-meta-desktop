@@ -1,4 +1,49 @@
 /* Workflows screen (components/Workflows.tsx) */
+
+/* Why workflows cannot run or be controlled (components/WorkflowStatus.tsx) */
+.wf-notice {
+  --wf-tone: var(--yellow);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: var(--gap);
+  padding: 11px 14px;
+  border: 1px solid color-mix(in srgb, var(--wf-tone) 45%, var(--border));
+  background: color-mix(in srgb, var(--wf-tone) 7%, var(--surface));
+  border-radius: var(--r-card);
+}
+
+.wf-notice.unavailable {
+  --wf-tone: var(--red);
+}
+
+.wf-notice-icon {
+  display: grid;
+  place-items: center;
+  color: var(--wf-tone);
+  flex-shrink: 0;
+}
+
+.wf-notice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.wf-notice-text strong {
+  color: var(--wf-tone);
+}
+
+.wf-run-note {
+  margin: 0;
+}
+
+.wf-diag {
+  margin-bottom: var(--gap);
+}
+
 .wf-list {
   display: flex;
   flex-direction: column;

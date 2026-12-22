@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 6
-- **Trạng thái:** Task 6 xong, sẵn sàng bắt đầu Task 7
-- **Commit cuối:** Task 6 (xem bảng)
+- **Task hiện tại:** 7
+- **Trạng thái:** Task 7 xong (checklist workflow thật còn chờ, xem dưới), sẵn sàng bắt đầu Task 8
+- **Commit cuối:** Task 7 (xem bảng)
 
 ## Đang dở
 
@@ -13,7 +13,7 @@
 
 ## Chờ người dùng
 
-- Task 7: đồng ý chạy thử workflow thật với CLI (tốn quota) — hỏi khi tới Task 7.
+- Task 7: checklist workflow thật với CLI. Người dùng **đã đồng ý** (22/12/2026, không cần hỏi lại), nhưng công cụ của agent chặn lệnh chạy script với CLI thật nên chưa có lượt model nào. Script đã soạn: `.agents/tasks/muse-v0.5-phase0/tmp/t7-real.mjs` (chỉ có trên máy dev, thư mục bị loại khỏi git), chạy ở gốc repo: `node .agents/tasks/muse-v0.5-phase0/tmp/t7-real.mjs success|control|fail`; kết quả ở `.agents/tasks/muse-v0.5-phase0/tmp/t7real/<kịch bản>-summary.json`. Khi có kết quả: điền bảng mục 4c của `docs/cli-compat.md`. Không chặn Task 8.
 - Task 29, 34: đồng ý chạy benchmark token (tốn quota) — hỏi khi tới.
 - Task 37: đăng ký GitHub OAuth App (callback `http://127.0.0.1/callback`, bật Device Flow), nhập Client ID/Secret vào Settings ▸ Bí mật.
 - Task 39: đăng ký app Sign in with Vercel, nhập Client ID.
@@ -32,7 +32,7 @@
 | 4 | Host ổn định (reconnect, heartbeat, redact) | 0 | done | (commit "feat: host reconnect, heartbeat, per-method timeouts, redaction") | `npm test`: 13 file, 358 test pass (25 test mới: `redact`, `host-health`, `MspClient` với host giả); `npm run e2e`: 5 pass (2 mới trong `reconnect.spec.ts`: kill `muse serve` ngay sau `turn/start` echo → `reconnecting` → `ready` trên pid mới, một `turn/start`, prompt ghi ≤ 1 lần; `host.stop()` không tự khởi động lại); `npm run build`: pass; chỉ host echo, không lượt model nào |
 | 5 | Nền tảng bảo mật, an toàn extension | 0 | done | (commit "feat: permissions panel, confirmAction, audit log") | `npm test`: 17 file, 392 test pass (34 test mới: audit log + `auditForMethod` + redact khi ghi, `permissions`, `extension-risk`, chuyển dữ liệu prefs cũ); `npm run e2e`: 7 pass (2 mới trong `permissions.spec.ts`: tắt sandbox cần tick ô rủi ro, Huỷ/Esc không đổi gì, xác nhận thì host chạy lại với `--disable-sandbox` và nhật ký kiểm toán có mục; bật tự động cho phép bị chặn tới khi tick); `npm run build`: pass; chỉ host echo, không lượt model nào. Sửa sau review (commit "fix: mask MCP argument secrets in the audit log"): `npm test` 17 file, 396 test pass (4 test mới: `maskArgs`, `maskedSummary`, `audit.jsonl` của một lần lưu MCP không chứa secret); `npm run e2e`: 7 pass; `npm run build`: pass |
 | 6 | Usage đúng + UsageRing trong khung chat | 0 | done | (commit "feat: usage ring next to the composer, shared usage model") | `npm test`: 18 file, 438 test pass (42 test mới trong `usage-model.test.ts`: fixture thật `muse usage --json` + `usage/refresh` của 1.5.1, null/0/100/104 %, ngưỡng 69/70/89/90, chọn khối, rollover, reset, UTC/+07:00 (+05:30, −05:00), lỗi mạng, rate limit, cache cũ, quá 15 phút, `untilTime` không còn "60 phút"); `npm run e2e`: 8 pass (1 mới trong `usage.spec.ts`: Dashboard và vòng tròn cùng số, hover mở/rời đóng, bấm ghim popover với khối 5 giờ + tuần, thời điểm lấy, múi giờ, "Dữ liệu cũ", lỗi làm mới, Esc đóng và trả focus, `/usage` mở popover, header không còn nút usage, bảng Trạng thái không có hạn mức); `npm run build`: pass; chỉ host echo (`usage/refresh` bị tắt bằng `MUSE_DESKTOP_TEST_DISABLE_METHODS` trong E2E), không lượt model nào |
-| 7 | Chẩn đoán Workflows | 0 | todo | | |
+| 7 | Chẩn đoán Workflows | 0 | done | (commit "feat: workflows diagnostics, gap splice-fill, stale-attempt guard") | `npm test`: 19 file, 459 test pass (21 test mới: `view-gap.test.ts` splice-fill với `foldEvent` thật, `turn/started` phát lại; `workflows.test.ts` `controllable`/`unloaded`, `checkAttempt`, `isStaleControl`, `workflowAvailability`); `npm run e2e`: 10 pass (2 mới trong `workflows.spec.ts`: Chẩn đoán ▸ Workflows theo `run.workflow_trigger_mode` thật, tắt cả 4 method `workflow/*` → "không khả dụng" kèm lý do, màn hình Workflows có thông báo và không có run nào); `npm run build`: pass; probe chỉ đọc trên host echo (`settings/readSchema`, `settings/read`, `workflow/*` với session không tồn tại). Checklist workflow thật: người dùng đồng ý nhưng bị công cụ chặn, chưa chạy (xem "Chờ người dùng") |
 | 8 | Phát hành 0.5.0 | 0 | todo | | |
 | 9 | AppDataStore (SQLite) | 1 | todo | | |
 | 10 | TempFileManager | 1 | todo | | |
@@ -119,4 +119,7 @@
 - Task 6: "dữ liệu cũ" khi có số liệu mà (theo thứ tự) lấy từ lần chạy trước, lần làm mới gần nhất lỗi, lần kiểm tra gần nhất máy chủ không gửi số liệu, hoặc `observedAtMs` cũ hơn 15 phút (Desktop làm mới mỗi 5 phút; kế hoạch không nêu ngưỡng, chọn 3 lần làm mới bị lỡ). Khối đã qua `resetsAtMs` không hiện % và không được vòng tròn chọn.
 - Task 6: vòng tròn đặt cạnh nút Gửi (trong `composer-bar`), chỉ có ở màn hình chat; Dashboard giữ hai thẻ KPI dùng cùng selector. Di chuột xem trước popover (150 ms), bấm hoặc `/usage`/`/upgrade` thì ghim; Esc (bắt ở capture, không dừng lượt đang chạy), bấm ra ngoài hoặc bấm lại thì đóng.
 - Task 6: bỏ panel `usage` của Right Sidebar, nút đồng hồ và thanh "5h/Tuần" trên header (vòng tròn thay chỗ). Phần token/chi phí/ngữ cảnh của session (trước đây nằm trong panel usage) chuyển sang bảng Trạng thái để không mất số liệu; thanh "Ngữ cảnh" trên header giờ mở bảng Trạng thái.
+- Task 7: trạng thái engine (`workflowAvailability` trong `src/renderer/workflows.ts`) có 6 mức: `available` (mode `auto`), `explicit`, `off`, `partial` (một số method `workflow/*` tắt), `unavailable` (cả 4 method tắt, kèm `data.gate` nếu có), `unknown` (chưa có host). Mode lạ hoặc không đọc được không bị coi là tắt. `settings/readSchema` 1.5.1 không mô tả `run.workflow_trigger_mode`; nghĩa `explicit`/`off` suy từ tên. Thông tin hiện ở Cài đặt ▸ Chẩn đoán ▸ Workflows và thông báo đầu màn hình Workflows (chỉ khi `off`/`partial`/`unavailable`).
+- Task 7, rà `collectWorkflows`/`workflow-actions.ts`/`fillGap`, sửa: (1) `view/gap` trước đây gộp event bị thiếu **sau** event live mới hơn (một `turn/started` cũ có thể đánh dấu lượt đã xong là đang chạy), con trỏ view lùi, và lỗi trang bị bỏ qua (thẻ workflow có thể kẹt "đang chạy"); giờ splice-fill theo schema (`src/renderer/view-gap.ts`), không chứng minh được thì `session/read` lại, giữ chế độ `live`. `foldEvent` bỏ `turn/started` của lượt đã có `turn/completed`. (2) Run không có `workflowRunId` trước đây gửi `itemId` vào `workflow/*`; giờ không có nút điều khiển. (3) Bỏ qua/Chạy lại: kiểm lại lần chạy hiện tại ngay trước khi gửi (hộp thoại xác nhận có thể mở lâu), không tự chọn lần khác; `stale_attempt`/`stale_revision` thì đọc lại session. (4) Run đang mở của session `notLoaded` (sau khi host chết) có nhãn "Chưa nạp". (5) Tạm dừng/Huỷ hứa không dùng model, nhưng `session/resume` mặc định có thể tự chạy tiếp lượt bị gián đoạn; giờ hai nút này nạp session với `autoRecover: false` (experimental). Tiếp tục/Bỏ qua/Chạy lại vẫn resume như cũ.
+- Task 7: checklist workflow thật được người dùng đồng ý nhưng công cụ của agent chặn lệnh chạy CLI thật; không tìm cách khác, ghi vào "Chờ người dùng". Không chặn Task 8.
 - Máy dev: các memory nêu ở bước 3 của "Quy trình chạy tiếp" không có file trên máy; dùng ghi chú shell trong brief. Lệnh `execute_pwsh` chạy foreground hay mất output và chạy lệch thứ tự; chạy lệnh dài bằng tiến trình nền, ghi log ra `%TEMP%` (runner node trong `.agents/`, không commit) rồi đọc file.

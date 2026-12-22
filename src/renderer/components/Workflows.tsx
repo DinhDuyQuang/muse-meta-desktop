@@ -1,10 +1,18 @@
 import { useMemo, useState } from 'react';
+import { useCapability } from '../capabilities';
 import { baseName, duration } from '../format';
 import { openSession, useStore } from '../store';
-import { cancelWorkflow, childControl, pauseWorkflow, resumeWorkflow } from '../workflow-actions';
+import { cancelWorkflow, childControl, NOT_CONTROLLABLE, pauseWorkflow, resumeWorkflow } from '../workflow-actions';
 import { collectWorkflows, currentAttempts, filterRuns, standaloneSubagents, type RunFilter, type WorkflowRun, type WorkflowStep } from '../workflows';
 import { IconAlert, IconArrowRight, IconCheckCircle, IconCircle, IconPause, IconPlay, IconRetry, IconSkip, IconStop, IconUser, IconWorkflow } from './Icons';
 import { Segmented, StatusChip, type Tone } from './ui';
+import { WorkflowEngineNotice } from './WorkflowStatus';
+
+/** Title text of a control whose `workflow/*` method the connected CLI does not serve. */
+function useOff(method: string): string | undefined {
+  const s = useCapability(method);
+  return s.available ? undefined : s.reason;
+}
 
 const STATUS: Record<string, [Tone, string]> = {
   inProgress: ['accent', 'Đang chạy'],
@@ -34,7 +42,8 @@ function StepMark({ state }: { state: WorkflowStep['state'] }) {
 }
 
 function StepRow({ run, step, current }: { run: WorkflowRun; step: WorkflowStep; current: boolean }) {
-  const controls = run.active && current;
+  const off = useOff('workflow/childControl');
+  const controls = run.active && run.controllable && current;
   const canSkip = controls && step.state !== 'done';
   const canRetry = controls && step.state === 'failed';
   return (
@@ -55,12 +64,12 @@ function StepRow({ run, step, current }: { run: WorkflowRun; step: WorkflowStep;
       {(canSkip || canRetry) && (
         <div className="wf-step-actions">
           {canSkip && (
-            <button className="btn tiny ghost" aria-label={`Bỏ qua bước ${step.label}`} onClick={() => childControl(run, step, 'skip')}>
+            <button className="btn tiny ghost" aria-label={`Bỏ qua bước ${step.label}`} disabled={!!off} title={off} onClick={() => childControl(run, step, 'skip')}>
               <IconSkip size={13} /> Bỏ qua
             </button>
           )}
           {canRetry && (
-            <button className="btn tiny ghost" aria-label={`Chạy lại bước ${step.label}`} onClick={() => childControl(run, step, 'retry')}>
+            <button className="btn tiny ghost" aria-label={`Chạy lại bước ${step.label}`} disabled={!!off} title={off} onClick={() => childControl(run, step, 'retry')}>
               <IconRetry size={13} /> Chạy lại
             </button>
           )}
@@ -72,6 +81,9 @@ function StepRow({ run, step, current }: { run: WorkflowRun; step: WorkflowStep;
 
 function RunCard({ run }: { run: WorkflowRun }) {
   const [busy, setBusy] = useState(false);
+  const pauseOff = useOff('workflow/pause');
+  const resumeOff = useOff('workflow/resume');
+  const cancelOff = useOff('workflow/cancel');
   const latest = useMemo(() => currentAttempts(run.children), [run.children]);
   const pct = run.total ? Math.round((run.done / run.total) * 100) : 0;
   return (
@@ -87,6 +99,11 @@ function RunCard({ run }: { run: WorkflowRun }) {
             {run.paused && (
               <StatusChip tone="warn" icon={<IconPause size={13} />}>
                 Tạm dừng
+              </StatusChip>
+            )}
+            {run.unloaded && (
+              <StatusChip tone="neutral" title="Session này chưa được nạp trên Muse CLI nào, nên không có gì đang chạy workflow.">
+                Chưa nạp
               </StatusChip>
             )}
           </div>
@@ -131,11 +148,20 @@ function RunCard({ run }: { run: WorkflowRun }) {
         </div>
       )}
 
+      {run.unloaded && (
+        <p className="small muted wf-run-note">
+          Trạng thái là lần ghi cuối của session (ví dụ trước khi Muse CLI dừng hoặc khởi động lại), không phải trạng thái trực tiếp. Mở session để xem, hoặc Tạm dừng/Huỷ:
+          Desktop nạp session mà không để CLI tự chạy tiếp lượt bị gián đoạn.
+        </p>
+      )}
+      {run.active && !run.controllable && <p className="small muted wf-run-note">{NOT_CONTROLLABLE}</p>}
+
       <footer className="wf-run-actions">
-        {run.stopAvailable && !run.paused && (
+        {run.controllable && run.stopAvailable && !run.paused && (
           <button
             className="btn small"
-            disabled={busy}
+            disabled={busy || !!pauseOff}
+            title={pauseOff}
             onClick={async () => {
               setBusy(true);
               try {
@@ -148,13 +174,13 @@ function RunCard({ run }: { run: WorkflowRun }) {
             <IconPause size={14} /> Tạm dừng
           </button>
         )}
-        {run.paused && (
-          <button className="btn small primary" onClick={() => resumeWorkflow(run)} title="Dùng model">
+        {run.controllable && run.paused && (
+          <button className="btn small primary" disabled={!!resumeOff} onClick={() => resumeWorkflow(run)} title={resumeOff || 'Dùng model'}>
             <IconPlay size={14} /> Tiếp tục
           </button>
         )}
-        {run.stopAvailable && (
-          <button className="btn small danger" onClick={() => cancelWorkflow(run)}>
+        {run.controllable && run.stopAvailable && (
+          <button className="btn small danger" disabled={!!cancelOff} title={cancelOff} onClick={() => cancelWorkflow(run)}>
             <IconStop size={14} /> Huỷ
           </button>
         )}
@@ -205,6 +231,7 @@ export function WorkflowsScreen() {
           />
         </div>
         <p className="small muted screen-note">Chỉ hiện workflow của các session đang mở trên Desktop. Tạm dừng và Huỷ không dùng model; Tiếp tục, Bỏ qua và Chạy lại bước có thể dùng model.</p>
+        <WorkflowEngineNotice />
 
         {shown.length === 0 ? (
           <div className="ui-card empty-state">
