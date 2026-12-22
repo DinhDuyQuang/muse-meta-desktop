@@ -21,7 +21,7 @@ import type {
   TurnRef,
   UserInputRequestParams,
 } from '../shared/msp/msp';
-import type { CliFilesSnapshot, CliUpdateCheck, CliUpdateResult, DbStatus, DesktopPrefs, HostFlags, HostState, RpcErrorShape, RpcOutcome, SessionPreview, VideoRef } from '../shared/ipc';
+import type { CliFilesSnapshot, CliUpdateCheck, CliUpdateResult, DbStatus, DesktopPrefs, HostFlags, HostState, RpcErrorShape, RpcOutcome, SessionPreview, TrashEntry, VideoRef } from '../shared/ipc';
 import { methodSupport, type CapabilitySnapshot } from '../shared/capabilities';
 import type { Risk } from '../shared/audit';
 import type { DiffLine } from '../shared/extension-risk';
@@ -35,7 +35,7 @@ import { classify as classifyInput, pick as pickAuto } from './auto-model';
 import { classifyRefresh, type UsageCheck } from './usage-model';
 import { afterRead, pageGap, spliceGap, type GapPage, type ViewEvent } from './view-gap';
 import { afterClose, afterOpen, normalize, showHome as homeNav, type ActiveView, type Nav } from './nav';
-import { hasOwnPreview, placeOf, wsKey } from './session-groups';
+import { hasOwnPreview, placeOf, previewText, wsKey } from './session-groups';
 
 export { wsKey };
 
@@ -91,7 +91,15 @@ export interface Toast {
 /** Right Sidebar panels. The allowance lives in the UsageRing popover next to the composer. */
 export type Panel = null | 'status' | 'tasks';
 /** Workflows, Tác vụ nền and Lịch sử open on top of Home or the chat (they are not screens; Popups.tsx). */
-export type Popup = null | 'workflows' | 'tasks' | 'history';
+export type Popup = null | 'workflows' | 'tasks' | 'history' | 'trash';
+
+/** Muse Desktop's Trash (src/main/app-trash.ts) as the popup and the sidebar count show it. */
+export interface TrashState {
+  entries: TrashEntry[];
+  loaded: boolean;
+  loading: boolean;
+  error?: string;
+}
 export type ModalState =
   | null
   | { kind: 'settings'; tab?: string }
@@ -216,8 +224,9 @@ export interface State {
   activeId: string | null;
   /** Sidebar multi-select (for bulk delete); null when not selecting. */
   selection: string[] | null;
-  /** Sessions moved to the Recycle Bin during this run (hidden until the CLI index catches up). */
+  /** Sessions moved to the Trash during this run (hidden until the CLI index catches up; a restore takes them out). */
   deleted: string[];
+  trash: TrashState;
   views: Record<string, SessionView>;
   usage: SubscriptionUsage | null;
   usageFromCache: boolean;
@@ -270,6 +279,7 @@ const initial: State = {
   activeId: null,
   selection: null,
   deleted: [],
+  trash: { entries: [], loaded: false, loading: false },
   views: {},
   usage: null,
   usageFromCache: false,
@@ -772,6 +782,8 @@ export async function bootstrap(): Promise<void> {
     toast('Đã nạp lại userSettings.json.', 'info');
   });
   muse.app.onNotice((text) => toast(text, 'ok'));
+  // The sidebar shows how many chats are in the Trash (main purged expired ones at startup).
+  void loadTrash();
   if (host.status === 'ready') void onHostReady();
   // The account allowance changes as any client uses it; keep it current.
   setInterval(() => {
@@ -1287,7 +1299,7 @@ export function cycleTab(dir: 1 | -1): void {
 }
 
 // ---------------------------------------------------------------------------
-// Deleting sessions (Recycle Bin; see main/session-trash.ts)
+// Deleting sessions (Muse Desktop's Trash; see main/app-trash.ts)
 // ---------------------------------------------------------------------------
 
 function forgetSession(id: string): void {
@@ -1308,10 +1320,10 @@ function forgetSession(id: string): void {
 }
 
 /**
- * Moves sessions to the Windows Recycle Bin after confirmation. Sessions held
- * by this desktop host are released first by restarting the host (an orderly
- * shutdown: the CLI closes them normally); sessions open in another muse
- * process (e.g. a terminal) are refused.
+ * Moves sessions to Muse Desktop's Trash after confirmation (deleted for good
+ * after 7 days). Sessions held by this desktop host are released first by
+ * restarting the host (an orderly shutdown: the CLI closes them normally);
+ * sessions open in another muse process (e.g. a terminal) are refused.
  */
 export function confirmDeleteSessions(ids: string[]): void {
   const rows = ids.map((id) => state.sessions.find((s) => s.sessionId === id)).filter((s): s is Session => !!s);
@@ -1340,8 +1352,9 @@ export function confirmDeleteSessions(ids: string[]): void {
     title: rows.length === 1 ? 'Xoá session' : `Xoá ${rows.length} session`,
     risk: 'write',
     body:
-      'Thư mục của session (log hội thoại, file của subagent) sẽ được chuyển vào Thùng rác của Windows, nên bạn vẫn khôi phục được. ' +
-      'Muse CLI không có lệnh xoá riêng; sau khi xoá, CLI sẽ không còn thấy session này (kể cả muse resume trong terminal).' +
+      'Thư mục của session (log hội thoại, file của subagent) sẽ được chuyển vào Thùng rác của Muse Desktop, tự xoá vĩnh viễn sau 7 ngày. ' +
+      'Trong 7 ngày đó bạn khôi phục được từ mục Thùng rác ở sidebar. ' +
+      'Muse CLI không có lệnh xoá riêng; khi session nằm trong Thùng rác, CLI không thấy nó (kể cả muse resume trong terminal).' +
       (heldHere ? ' Desktop sẽ khởi động lại kết nối tới Muse CLI trước để giải phóng session đang mở.' : ''),
     details: names,
     confirmLabel: 'Chuyển vào Thùng rác',
@@ -1359,15 +1372,138 @@ async function deleteSessions(rows: Session[], restartFirst: boolean): Promise<v
       failed.push('Session tạm (không có log trên đĩa).');
       continue;
     }
-    const res = await muse.sessions.trash({ sessionId: r.sessionId, logPath: r.path });
+    const v = state.views[r.sessionId];
+    const firstMessage = v ? v.order.map((k) => v.items[k]).find((i) => i?.kind === 'userMessage')?.text : undefined;
+    const title = previewText(r, state.previews[r.sessionId]) ?? firstMessage ?? '';
+    const res = await muse.sessions.trash({ sessionId: r.sessionId, logPath: r.path, title, workspaceRoot: r.workspaceRoot || '' });
     if (res.ok || res.reason === 'notFound') {
       ok++;
       forgetSession(r.sessionId);
     } else failed.push(res.error || res.reason || 'lỗi');
   }
   setState({ selection: null });
-  if (ok) toast(ok === 1 ? 'Đã chuyển session vào Thùng rác.' : `Đã chuyển ${ok} session vào Thùng rác.`, 'ok');
+  if (ok) toast(ok === 1 ? 'Đã chuyển session vào Thùng rác (tự xoá vĩnh viễn sau 7 ngày).' : `Đã chuyển ${ok} session vào Thùng rác (tự xoá vĩnh viễn sau 7 ngày).`, 'ok');
   if (failed.length) toast(`Không xoá được ${failed.length} session: ${[...new Set(failed)].join(' ')}`, 'error');
+  void loadTrash();
+}
+
+// ---------------------------------------------------------------------------
+// Thùng rác popup
+// ---------------------------------------------------------------------------
+
+export async function loadTrash(): Promise<void> {
+  setState((s) => ({ trash: { ...s.trash, loading: true, error: undefined } }));
+  try {
+    const r = await muse.trash.list();
+    setState({ trash: { entries: r.entries, loaded: true, loading: false, error: r.error } });
+  } catch (e) {
+    setState((s) => ({ trash: { ...s.trash, loaded: true, loading: false, error: e instanceof Error ? e.message : String(e) } }));
+  }
+}
+
+let restartPending: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * Restarts the CLI host as soon as no open chat has a turn running (the CLI
+ * rebuilds its session index on start). `onHostReady` reloads the lists.
+ */
+export function restartWhenIdle(): void {
+  if (restartPending) return;
+  const tryNow = () => {
+    if (anyTurnRunning() || state.host.status !== 'ready') return false;
+    if (restartPending) clearInterval(restartPending);
+    restartPending = null;
+    void muse.host.restart();
+    return true;
+  };
+  if (tryNow()) return;
+  restartPending = setInterval(tryNow, 2000);
+}
+
+/** Moves a chat back from the Trash; if the CLI does not know it again yet, restarts the host when idle. */
+export async function restoreFromTrash(entry: TrashEntry): Promise<boolean> {
+  const r = await muse.trash.restore(entry.id);
+  if (!r.ok) {
+    toast(`Không khôi phục được: ${r.error || r.reason || 'lỗi'}`, 'error');
+    void loadTrash();
+    return false;
+  }
+  setState((s) => ({ deleted: s.deleted.filter((id) => id !== entry.sessionId), trash: { ...s.trash, entries: s.trash.entries.filter((e) => e.id !== entry.id) } }));
+  void loadTrash();
+  if (state.host.status !== 'ready') {
+    toast('Đã khôi phục cuộc trò chuyện. Nó hiện lại khi Muse CLI kết nối.', 'ok');
+    return true;
+  }
+  // The CLI reads the folder by id at once, but its list index may catch up a moment later
+  // (a host started while the chat was in the Trash); a host restart rebuilds it otherwise.
+  const check = await read('session/read', { sessionId: entry.sessionId, excludeItems: true });
+  const known = !(!check.ok && check.error.data?.kind === 'sessionNotFound') && (await listedAgain(entry));
+  if (!known) {
+    toast('Đã khôi phục cuộc trò chuyện. Muse CLI cần khởi động lại để thấy lại nó; Desktop sẽ khởi động lại khi không có lượt chat nào đang chạy.', 'ok');
+    restartWhenIdle();
+  } else {
+    toast('Đã khôi phục cuộc trò chuyện.', 'ok');
+    await refreshSessions();
+    void loadRecentSessions();
+  }
+  return true;
+}
+
+/** Whether `session/list` (scoped to the chat's folder) shows the restored session again, within a few seconds. */
+async function listedAgain(entry: TrashEntry): Promise<boolean> {
+  const root = entry.scope.kind === 'general' ? state.generalDir : entry.scope.path;
+  for (let i = 0; i < 10; i++) {
+    const r = await read<{ sessions: Session[] }>('session/list', { limit: 100, ...(root ? { workspaceRoot: root } : {}) });
+    if (r.ok && r.result.sessions.some((s) => s.sessionId === entry.sessionId)) return true;
+    await new Promise((res) => setTimeout(res, 600));
+  }
+  return false;
+}
+
+const trashTitle = (e: TrashEntry) => {
+  const t = e.title.trim() || 'Cuộc trò chuyện không tên';
+  return t.length > 70 ? t.slice(0, 68) + '…' : t;
+};
+
+/** "Xoá vĩnh viễn" of one entry: always confirmed, and the confirmation says it cannot be undone. */
+export function confirmPurgeTrash(entry: TrashEntry): void {
+  confirmAction({
+    title: 'Xoá vĩnh viễn cuộc trò chuyện',
+    risk: 'write',
+    body: 'Thư mục của session (log hội thoại, file của subagent) sẽ bị xoá khỏi đĩa. Dữ liệu này không khôi phục được.',
+    details: [trashTitle(entry)],
+    confirmLabel: 'Xoá vĩnh viễn',
+    danger: true,
+    onConfirm: async () => {
+      const r = await muse.trash.purge(entry.id);
+      if (r.ok) toast('Đã xoá vĩnh viễn cuộc trò chuyện.', 'ok');
+      else toast(`Không xoá được: ${r.error || 'lỗi'}`, 'error');
+      await loadTrash();
+    },
+  });
+}
+
+/** "Dọn sạch thùng rác": every entry, same confirmation. */
+export function confirmEmptyTrash(): void {
+  const entries = state.trash.entries;
+  if (!entries.length) return;
+  const names = entries.slice(0, 8).map(trashTitle);
+  if (entries.length > 8) names.push(`… và ${entries.length - 8} cuộc trò chuyện khác`);
+  confirmAction({
+    title: `Dọn sạch thùng rác (${entries.length})`,
+    risk: 'write',
+    body: `${entries.length} cuộc trò chuyện trong Thùng rác sẽ bị xoá khỏi đĩa. Dữ liệu này không khôi phục được.`,
+    details: names,
+    confirmLabel: 'Xoá vĩnh viễn tất cả',
+    danger: true,
+    onConfirm: async () => {
+      const r = await muse.trash.empty();
+      const n = r.details?.length ?? 0;
+      if (n) toast(`Đã xoá vĩnh viễn ${n} cuộc trò chuyện.`, 'ok');
+      if (!r.ok) toast(r.error || 'Không dọn được Thùng rác.', 'error');
+      await loadTrash();
+    },
+  });
 }
 
 export function setSelection(sel: string[] | null): void {

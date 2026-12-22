@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, protocol, 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { DesktopPrefs, ExportRequest, TerminalRequest, TrashRequest } from '../shared/ipc';
-import { trashSession } from './session-trash';
+import { AppTrash, trashScope } from './app-trash';
 import { locateCli, OFFICIAL_INSTALL_COMMAND } from './cli-locator';
 import { readCliFiles, readCliFilesNow } from './cli-files';
 import { applyMounts, containerName, dockerCli, dockerStatus, ensureComposeDir, isDocker, mountRoots, removeContainerTemp } from './docker';
@@ -41,6 +41,15 @@ const store = new AppDataStore();
  * folder in the Docker container gets it removed there too (best effort).
  */
 const temp = new TempFileManager(tempRoot(), { removeRemote: (r) => (isDocker() ? removeContainerTemp(r) : undefined) });
+
+/** Muse Desktop's Trash for deleted chats (src/main/app-trash.ts): 7 days, then deleted for good. */
+const trash = new AppTrash(dataPath('trash'));
+/** A session the CLI host has loaded is never purged. */
+const sessionActive = (id: string) => host.isLoaded(id);
+
+function auditPurged(ids: string[]): void {
+  if (ids.length) audit({ action: 'trash: tự xoá vĩnh viễn mục quá 7 ngày', risk: 'write', target: trash.root, details: ids.map((id) => `mục ${id}`), origin: 'app' }, true);
+}
 
 function audit(facts: AuditFacts, ok: boolean, error?: string): void {
   auditLog.append({ at: new Date().toISOString(), action: facts.action, risk: facts.risk, ok, origin: facts.origin ?? 'user', target: facts.target, details: facts.details, error });
@@ -386,9 +395,40 @@ function registerIpc(): void {
   ipcMain.handle('sessions:trash', async (_e, req: TrashRequest) => {
     if (isDocker()) return { ok: false, reason: 'failed', error: 'Session nằm trong volume của container Docker; Desktop không xoá được session khi chạy CLI trên Docker.' };
     const s = host.getState();
-    const r = await trashSession(req, s.status === 'ready' ? s.init.museHome : undefined);
-    audit({ action: 'session: chuyển vào Thùng rác', risk: 'write', target: String(req?.sessionId ?? '') }, r.ok, r.ok ? undefined : r.error || r.reason);
+    const ws = typeof req?.workspaceRoot === 'string' ? req.workspaceRoot : undefined;
+    const scope = trashScope(ws, getPrefs().workspaces, dataPath('general'));
+    const r = await trash.moveToTrash(req, s.status === 'ready' ? s.init.museHome : undefined, scope);
+    audit({ action: 'session: chuyển vào Thùng rác', risk: 'write', target: String(req?.sessionId ?? ''), details: r.ok ? [`mục ${r.id}`, 'tự xoá vĩnh viễn sau 7 ngày'] : undefined }, r.ok, r.ok ? undefined : r.error || r.reason);
     return r;
+  });
+  ipcMain.handle('trash:list', () => {
+    try {
+      return { entries: trash.list() };
+    } catch (e) {
+      return { entries: [], error: e instanceof Error ? e.message : String(e) };
+    }
+  });
+  ipcMain.handle('trash:restore', (_e, id: unknown) => {
+    const r = trash.restore(id);
+    audit({ action: 'trash: khôi phục session', risk: 'write', target: r.sessionId ?? (typeof id === 'string' ? id.slice(0, 80) : '') }, r.ok, r.ok ? undefined : r.error || r.reason);
+    return r;
+  });
+  ipcMain.handle('trash:purge', (_e, id: unknown) => {
+    const r = trash.purge(id, sessionActive);
+    audit({ action: 'trash: xoá vĩnh viễn', risk: 'write', target: typeof id === 'string' ? id.slice(0, 80) : '' }, r.ok, r.ok ? undefined : r.error);
+    return r.ok ? { ok: true } : { ok: false, error: r.error };
+  });
+  ipcMain.handle('trash:empty', () => {
+    try {
+      const r = trash.empty(sessionActive);
+      const error = r.skipped ? `${r.skipped} mục đang được Muse CLI dùng nên chưa xoá.` : undefined;
+      audit({ action: 'trash: dọn sạch thùng rác', risk: 'write', target: trash.root, details: [`đã xoá vĩnh viễn ${r.removed.length} mục`] }, !r.skipped, error);
+      return { ok: !r.skipped, error, details: r.removed };
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      audit({ action: 'trash: dọn sạch thùng rác', risk: 'write', target: trash.root }, false, error);
+      return { ok: false, error };
+    }
   });
 
   ipcMain.handle('admin:skillsList', async (_e, ws: unknown) => journal('muse skills list', 'read', null, async () => skillsList(await cliNow(), wsOf(ws))));
@@ -623,6 +663,14 @@ if (!single) {
       /* the schedule tries again */
     }
     temp.startSchedule();
+    // Trash: finish a move a restart interrupted, purge what is past 7 days, then every 6 hours.
+    try {
+      trash.recover();
+      auditPurged(trash.purgeExpired(Date.now(), sessionActive));
+    } catch {
+      /* the schedule tries again */
+    }
+    trash.startSchedule(sessionActive, auditPurged);
     registerIpc();
     createWindow();
     void host.start();

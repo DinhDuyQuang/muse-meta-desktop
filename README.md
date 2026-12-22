@@ -36,7 +36,7 @@ Cho máy không cho phép cài phần mềm: tải `MuseDesktop-Portable-<versio
 - Cài đặt ▸ Chẩn đoán: phiên bản CLI, tương thích, phương thức bị tắt kèm lý do, trạng thái workflow engine.
 - Kiểm tra và cập nhật Muse Code CLI (Cài đặt ▸ CLI/Runtime, hoặc bảng Trạng thái): đọc manifest kênh phát hành, cập nhật bằng chính launcher chính thức (`.muse-launcher.ps1`).
 - Cài đặt Muse CLI (ghi qua chính CLI, có xác nhận), tài khoản, quyền, MCP/plugins/hooks, 24 theme giống TUI.
-- Xoá session: chuyển thư mục session vào Thùng rác của Windows (CLI không có lệnh xoá).
+- Xoá session: chuyển thư mục session vào Thùng rác của Muse Desktop, khôi phục được trong 7 ngày rồi tự xoá vĩnh viễn (CLI không có lệnh xoá).
 - Dashboard khi mở app: lời chào, bắt đầu nhanh, hạn mức 5 giờ/tuần của cả tài khoản, workflow và tác vụ nền đang chạy, session gần đây.
 - Workflows: theo dõi nhiều workflow cùng lúc, tạm dừng/tiếp tục/huỷ, bỏ qua hoặc chạy lại từng bước; báo lý do khi Muse CLI tắt workflow.
 - File Explorer của dự án, chọn nhiều file/thư mục và tag vào chat (`@đường/dẫn`).

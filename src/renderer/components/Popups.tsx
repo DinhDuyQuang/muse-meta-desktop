@@ -3,12 +3,13 @@ import { closePopup, useStore, type Popup } from '../store';
 import { Dialog } from './Dialog';
 import { HistoryView } from './History';
 import { TasksView, WorkflowsView } from './Screens';
+import { TrashView } from './Trash';
 
 /**
  * Outside-click policy for every popup, chosen once here: a click on the
- * backdrop closes it. All popups are read-only views (they never start a
- * session or use a model) and keep their state while closed, so closing
- * loses nothing.
+ * backdrop closes it. The popups never start a session or use a model, keep
+ * their state while closed, and every destructive action in them (Thùng rác)
+ * goes through its own confirmation, so closing loses nothing.
  */
 const OUTSIDE = 'close' as const;
 
@@ -16,6 +17,7 @@ const POPUPS: Array<{ kind: Exclude<Popup, null>; title: string; body: () => Rea
   { kind: 'workflows', title: 'Workflows', body: () => <WorkflowsView /> },
   { kind: 'tasks', title: 'Tác vụ nền', body: () => <TasksView /> },
   { kind: 'history', title: 'Lịch sử', body: () => <HistoryView /> },
+  { kind: 'trash', title: 'Thùng rác', body: () => <TrashView /> },
 ];
 
 /** State.popup on top of Home or the chat (NAV-04): one shared Dialog per kind, mounted from its first open. */

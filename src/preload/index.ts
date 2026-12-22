@@ -27,6 +27,12 @@ const api: MuseApi = {
   sessions: {
     trash: (req) => ipcRenderer.invoke('sessions:trash', req),
   },
+  trash: {
+    list: () => ipcRenderer.invoke('trash:list'),
+    restore: (id) => ipcRenderer.invoke('trash:restore', id),
+    purge: (id) => ipcRenderer.invoke('trash:purge', id),
+    empty: () => ipcRenderer.invoke('trash:empty'),
+  },
   cli: {
     locate: () => ipcRenderer.invoke('cli:locate'),
     files: () => ipcRenderer.invoke('cli:files'),

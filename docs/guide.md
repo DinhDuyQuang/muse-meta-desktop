@@ -27,7 +27,7 @@ Enter hoặc **Tạo** để mở tab, Esc để đóng. `Ctrl+T` mở cuộc tr
 
 ## Sidebar
 
-Từ trên xuống: logo (về Trang chủ), **Cuộc trò chuyện mới**, **Workflows**, **Tác vụ nền**, **Lịch sử**, nhóm **Dự án**, nhóm **Gần đây**, rồi hồ sơ và nút Cài đặt. Không còn nhóm "Khác", ô tìm session theo tên hay mục File Explorer (File Explorer nằm bên phải khung chat, bật/tắt bằng `Ctrl+Shift+E`).
+Từ trên xuống: logo (về Trang chủ), **Cuộc trò chuyện mới**, **Workflows**, **Tác vụ nền**, **Lịch sử**, **Thùng rác** (kèm số mục), nhóm **Dự án**, nhóm **Gần đây**, rồi hồ sơ và nút Cài đặt. Không còn nhóm "Khác", ô tìm session theo tên hay mục File Explorer (File Explorer nằm bên phải khung chat, bật/tắt bằng `Ctrl+Shift+E`).
 
 - **Dự án:** bấm chữ **Dự án** để thu gọn/mở cả nhóm. Nút phễu mở menu **Lần dùng gần nhất** / **Sắp xếp theo tên** và **Ẩn dự án chưa có chat**. Nút `+` ghim một thư mục. Mỗi dự án có biểu tượng theo loại dự án (Node.js, TypeScript, Python, Rust, Go, Java, .NET, Flutter, Ruby, PHP, C/C++, Docker, hoặc thư mục), Desktop tự nhận ra từ các file ở cấp đầu (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`…). Bấm vào dự án để mở danh sách chat của nó, hoặc "Không có cuộc trò chuyện nào".
 - **Gần đây:** các chat chung (không có nhãn) và chat ở thư mục chưa ghim (có nhãn tên thư mục), mới nhất ở trên, kèm thời gian.
@@ -38,6 +38,12 @@ Từ trên xuống: logo (về Trang chủ), **Cuộc trò chuyện mới**, **W
 Ba mục này mở dạng popup trên Trang chủ hoặc khung chat. Đóng bằng nút **Đóng**, `Esc` hoặc bấm ra ngoài popup; phím Tab chỉ đi trong popup và khi đóng, focus về lại nút đã mở. Mở lại thì popup giữ nguyên bộ lọc và danh sách đã tải. Popup chỉ xem, không tạo session và không dùng model.
 
 **Lịch sử** liệt kê mọi cuộc trò chuyện, mới nhất trước, kèm thời gian và đoạn đầu tin nhắn; chip lọc **Tất cả**, **Chat chung** và từng dự án đã ghim; **Tải thêm** để xem cũ hơn. Không có ô tìm theo tên. Bấm một dòng để mở chat đó.
+
+## Thùng rác
+
+**Xoá session…** (menu của chat, chuột phải hoặc phím `Delete`) chuyển thư mục của chat vào Thùng rác của Muse Desktop (`%LOCALAPPDATA%\Muse Desktop\data\trash`), không còn dùng Thùng rác của Windows. Chat nằm đó 7 ngày rồi tự xoá vĩnh viễn (Desktop dọn lúc mở app và mỗi 6 giờ). Trong lúc đó Muse CLI không thấy chat này, kể cả `muse resume` trong terminal.
+
+Popup **Thùng rác** liệt kê từng chat với tiêu đề, phạm vi (**Chat chung**, tên dự án hoặc tên thư mục), thời điểm xoá và số ngày còn lại. **Khôi phục** đưa chat về đúng chỗ cũ và nó hiện lại ở sidebar; nếu Muse CLI chưa thấy lại nó, Desktop khởi động lại kết nối khi không có lượt chat nào đang chạy. **Xoá vĩnh viễn** (một chat) và **Dọn sạch thùng rác** (tất cả) luôn hỏi lại, vì dữ liệu bị xoá khỏi đĩa và không khôi phục được. Khi chạy CLI trên Docker, Desktop không xoá được session.
 
 ## Hạn mức (vòng tròn cạnh nút Gửi)
 

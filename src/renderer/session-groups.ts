@@ -34,7 +34,7 @@ export interface GroupOptions {
   generalDir: string;
   /** Folders whose sessions never show (e.g. the analysis folder of Task 17). */
   hiddenRoots?: readonly string[];
-  /** Sessions moved to the Recycle Bin in this run. */
+  /** Sessions moved to the Trash in this run. */
   deleted?: readonly string[];
 }
 

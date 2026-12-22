@@ -43,6 +43,8 @@ import { CONTAINER_HOME, containerName, dockerCli, dockerExe, dockerStatus } fro
 const clientInfo = () => ({ name: 'muse_desktop', title: 'Muse Desktop', version: app.getVersion() });
 const REQUESTED_CAPABILITIES = ['userShell', 'sessionListStream', 'sessionRename', 'feedback'];
 const MAX_ACTIVITY = 500;
+/** Methods whose result session is loaded on this host afterwards. */
+const LOADING_METHODS = new Set(['session/start', 'session/resume', 'session/fork', 'session/sideChat', 'session/rewindAttach']);
 
 /** Verification only: methods to treat as unsupported (comma-separated; never set by the app itself). */
 function testDisabledMethods(): string[] {
@@ -203,7 +205,11 @@ export class HostManager extends EventEmitter {
       if (this.state.status === 'starting' || this.state.status === 'reconnecting') this.bootLog.push(line);
       if (this.state.status === 'starting') this.setState({ status: 'starting', log: [...this.bootLog].slice(-30) });
     });
-    client.on('notification', (method: string, params: unknown) => this.emit('notification', method, this.inbound(params)));
+    this.loaded.clear();
+    client.on('notification', (method: string, params: unknown) => {
+      if (method === 'session/closed') this.loaded.delete(String((params as { sessionId?: unknown } | null)?.sessionId ?? ''));
+      this.emit('notification', method, this.inbound(params));
+    });
     client.on('serverRequest', (method: string, params: unknown, id: unknown) => {
       // MSP: the response is a presentation receipt only. Decisions travel as
       // approval/decide or userInput/answer once the user acts.
@@ -355,15 +361,23 @@ export class HostManager extends EventEmitter {
   }
 
   private roots = new Map<string, string>();
+  /** Sessions this host has loaded (start/resume/fork/side chat), until `session/closed` or the host ends. */
+  private loaded = new Set<string>();
 
   /** Workspace of a session, as the CLI reported it in a session/* result (used to scope media files). */
   sessionRoot(sessionId: string): string | undefined {
     return this.roots.get(sessionId);
   }
 
-  private noteSession(result: unknown): void {
+  /** Whether the running host has this session loaded (the Trash never purges such a session). */
+  isLoaded(sessionId: string): boolean {
+    return this.client !== null && this.loaded.has(sessionId);
+  }
+
+  private noteSession(result: unknown, method?: string): void {
     const s = (result as { session?: { sessionId?: unknown; workspaceRoot?: unknown } } | null)?.session;
     if (s && typeof s.sessionId === 'string' && typeof s.workspaceRoot === 'string' && s.workspaceRoot) this.roots.set(s.sessionId, s.workspaceRoot);
+    if (s && typeof s.sessionId === 'string' && method && LOADING_METHODS.has(method)) this.loaded.add(s.sessionId);
   }
 
   /** Docker runtime: container paths of mounted projects back to Windows paths. */
@@ -434,7 +448,7 @@ export class HostManager extends EventEmitter {
       const result = this.inbound(await client.request(method, params, opts.timeoutMs ?? methodTimeoutMs(method)));
       this.record({ at: t0, method, cls, ok: true, ms: Date.now() - t0 });
       this.audit(facts, true);
-      this.noteSession(result);
+      this.noteSession(result, method);
       return { ok: true, result };
     } catch (e) {
       // No answer: never re-sent here; a write that may have landed is reported as `outcomeUnknown`.

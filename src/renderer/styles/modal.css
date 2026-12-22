@@ -171,6 +171,74 @@
   margin-bottom: 8px;
 }
 
+/* ---------- Thùng rác popup ---------- */
+.trash-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.trash-note {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.trash-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 10px;
+  border-radius: var(--r-ctl);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.trash-row:hover,
+.trash-row:focus-within {
+  background: var(--hover);
+}
+
+.trash-left.soon {
+  color: var(--red);
+}
+
+.trash-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.trash-actions .btn {
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.trash-bar .btn.danger {
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.trash-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.trash-empty-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-pill);
+  background: var(--surface2);
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
 .modal-head {
   display: flex;
   align-items: center;

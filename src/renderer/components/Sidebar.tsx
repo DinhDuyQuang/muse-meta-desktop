@@ -38,7 +38,7 @@ import { Dialog } from './Dialog';
 import { Logo } from './Logo';
 import { NewChatButton } from './NewChatPopover';
 import { initials } from './ui';
-import { IconChevron, IconFilter, IconFolder, IconHistory, IconMore, IconPlus, IconRefresh, IconSettings, IconTaskList, IconWorkflow, ProjectGlyph } from './Icons';
+import { IconChevron, IconFilter, IconFolder, IconHistory, IconMore, IconPlus, IconRefresh, IconSettings, IconTaskList, IconTrash, IconWorkflow, ProjectGlyph } from './Icons';
 
 /** Stable empty values: a store selector must not return a fresh [] on every call. */
 const NO_WORKSPACES: string[] = [];
@@ -506,13 +506,14 @@ function ProfileCard() {
 
 /**
  * Left menu (NAV-04/NAV-05), top-down: brand (Home), "Cuộc trò chuyện mới",
- * the popups (Workflows, Tác vụ nền, Lịch sử), "Dự án", "Gần đây", account.
+ * the popups (Workflows, Tác vụ nền, Lịch sử, Thùng rác), "Dự án", "Gần đây", account.
  * No File Explorer item: the explorer is the Right Sidebar (Ctrl+Shift+E).
  */
 export function Sidebar() {
   const hostReady = useStore((s) => s.host.status === 'ready');
   const runningWorkflows = useStore((s) => collectWorkflows(s.views, s.sessions).filter((w) => w.active).length);
   const taskCount = useStore((s) => s.taskRows.length);
+  const trashCount = useStore((s) => s.trash.entries.length);
   const onHome = useStore((s) => s.activeView === 'home');
 
   return (
@@ -533,6 +534,7 @@ export function Sidebar() {
         <NavItem popup="workflows" label="Workflows" icon={<IconWorkflow size={18} />} count={runningWorkflows} />
         <NavItem popup="tasks" label="Tác vụ nền" icon={<IconTaskList size={18} />} count={taskCount} />
         <NavItem popup="history" label="Lịch sử" icon={<IconHistory size={18} />} />
+        <NavItem popup="trash" label="Thùng rác" icon={<IconTrash size={18} />} count={trashCount} />
       </nav>
 
       <nav className="session-list" aria-label="Dự án và cuộc trò chuyện">

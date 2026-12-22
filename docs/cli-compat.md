@@ -140,6 +140,7 @@ Checklist chạy một workflow thật trên CLI (tốn quota, chỉ chạy khi 
 - `settings/readSchema` không có key nào cho thư mục session log.
 - `Session.path` là đường dẫn tuyệt đối của log, dạng `<museHome>\sessions\YYYY\MM\DD\<sessionId>\session.jsonl`; rỗng khi host chạy ephemeral (`--no-session-log`). `museHome` (trả trong `initialize`) theo `XDG_DATA_HOME` khi có: `<XDG_DATA_HOME>\muse`.
 - Hệ quả cho Task 14: Thùng rác lấy thư mục từ `dirname(Session.path)` của từng session, không tự dựng đường dẫn; bỏ qua session có `path` rỗng.
+- Khôi phục từ Thùng rác (Task 14, quan sát với host echo của 1.5.1, `tests/e2e/trash.spec.ts`): sau khi thư mục session về lại chỗ cũ, `session/read` thấy session ngay. Host khởi động **trước** khi xoá vẫn liệt kê session trong `session/list` (index trong bộ nhớ chưa bỏ nó). Host khởi động **trong lúc** session nằm trong Thùng rác không liệt kê nó ở lần `session/list` ngay sau khi khôi phục, nhưng liệt kê lại sau vài giây mà không cần restart. Không trường hợp nào đã thấy cần khởi động lại host; Desktop vẫn giữ đường dự phòng (`sessionNotFound`, hoặc không thấy trong `session/list` sau khoảng 6 giây → khởi động lại host khi rảnh).
 
 ### 8. Ảnh do tool trả về
 

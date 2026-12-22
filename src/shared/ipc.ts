@@ -365,12 +365,47 @@ export interface TrashRequest {
   sessionId: string;
   /** `Session.path` as served by the CLI (…\sessions\YYYY\MM\DD\<id>\session.jsonl). */
   logPath: string;
+  /** Text the Trash shows for the chat (its name or first message); cut to 200 characters in main. */
+  title?: string;
+  /** `Session.workspaceRoot`; main derives the scope from it. */
+  workspaceRoot?: string;
 }
 
 export interface TrashResult {
   ok: boolean;
+  /** Id of the new Trash entry when ok. */
+  id?: string;
   /** Stable reason code when not ok. */
   reason?: 'invalid' | 'notFound' | 'inUse' | 'failed';
+  error?: string;
+}
+
+/** Where a trashed chat belonged: no project (general folder), a pinned project, or another folder. */
+export type TrashScope = { kind: 'general' } | { kind: 'project' | 'folder'; path: string };
+
+/** One chat in Muse Desktop's Trash (src/main/app-trash.ts). */
+export interface TrashEntry {
+  id: string;
+  sessionId: string;
+  title: string;
+  scope: TrashScope;
+  /** ISO times; the entry is deleted for good at `expiresAt` (deletedAt + 7 days). */
+  deletedAt: string;
+  expiresAt: string;
+  bytes: number;
+}
+
+export interface TrashSnapshot {
+  entries: TrashEntry[];
+  error?: string;
+}
+
+export interface TrashRestoreResult {
+  ok: boolean;
+  sessionId?: string;
+  scope?: TrashScope;
+  /** `exists`: something is at the original path again (never overwritten). */
+  reason?: 'invalid' | 'notFound' | 'exists' | 'failed';
   error?: string;
 }
 
@@ -496,8 +531,18 @@ export interface MuseApi {
     activity(): Promise<ActivityEntry[]>;
   };
   sessions: {
-    /** Moves a stored session to the Windows Recycle Bin (see main/session-trash.ts). */
+    /** Moves a stored session into Muse Desktop's Trash (see main/app-trash.ts). */
     trash(req: TrashRequest): Promise<TrashResult>;
+  };
+  trash: {
+    /** Trashed chats, newest first. */
+    list(): Promise<TrashSnapshot>;
+    /** Moves an entry back to its original paths. */
+    restore(id: string): Promise<TrashRestoreResult>;
+    /** Deletes one entry for good. */
+    purge(id: string): Promise<OpResult>;
+    /** Deletes every entry for good; `details` lists the removed ids. */
+    empty(): Promise<OpResult>;
   };
   cli: {
     locate(): Promise<CliInfo>;

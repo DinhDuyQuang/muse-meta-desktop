@@ -257,6 +257,10 @@ export const IconChat = (p: P) => base(p, <path d="M4 5h16v11H9l-5 4zM8 9h8M8 12
 export const IconHistory = (p: P) => base(p, <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7v5l3 2" />);
 /** Filter / sort menu. */
 export const IconFilter = (p: P) => base(p, <path d="M4 6h16M7 12h10M10 18h4" />);
+/** Thùng rác. */
+export const IconTrash = (p: P) => base(p, <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />);
+/** Khôi phục (undo arrow). */
+export const IconRestore = (p: P) => base(p, <path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />);
 
 // ---------- project icons (src/shared/project-icon.ts ids) ----------
 const IconTypeScript = (p: P) =>
