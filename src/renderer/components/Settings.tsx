@@ -3,6 +3,7 @@ import type { ActivityEntry, CliInfo, DesktopPrefs, DockerState, DockerStatus, O
 import { isMounted, toContainer } from '../../shared/path-map';
 import type { ReasoningEffort } from '../../shared/msp/msp';
 import { CLASS_LABEL } from '../../shared/method-policy';
+import { SOURCE_LABEL, VERSION_STATUS_LABEL, type VersionStatus } from '../../shared/capabilities';
 import { withProvider } from '../../shared/cli-settings';
 import { AUTO_KINDS, defaultAutoModel, type AutoKind, type AutoRule } from '../../shared/auto-model';
 import { act, muse, read } from '../api';
@@ -14,7 +15,7 @@ import { AccountSection } from './AccountSection';
 import { CliUpdateBox } from './CliUpdate';
 import { HooksTab, McpTab, PluginsTab, SkillsTab } from './Extensions';
 import { Modal } from './Modals';
-import { Field, Segmented, StatusChip, Switch } from './ui';
+import { Field, Segmented, StatusChip, Switch, type Tone } from './ui';
 import {
   IconCheck,
   IconContainer,
@@ -992,8 +993,12 @@ function RuntimeTab() {
   );
 }
 
+const COMPAT_TONE: Record<VersionStatus, Tone> = { tested: 'ok', supported: 'ok', newer: 'accent', tooOld: 'warn', unknown: 'neutral' };
+
 function DiagnosticsTab() {
   const host = useStore((s) => s.host);
+  const caps = useStore((s) => s.caps);
+  const disabled = useMemo(() => Object.entries(caps?.disabled ?? {}).sort(([a], [b]) => a.localeCompare(b)), [caps]);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [stderr, setStderr] = useState<string[]>([]);
   const load = () => {
@@ -1023,7 +1028,53 @@ function DiagnosticsTab() {
           <Field label="Schema">
             <code className="small">{host.init.schema.fingerprint.slice(0, 23)}…</code>
           </Field>
+          {caps && (
+            <Field label="Tương thích">
+              <div className="compat">
+                <StatusChip tone={COMPAT_TONE[caps.versionStatus]}>{VERSION_STATUS_LABEL[caps.versionStatus]}</StatusChip>
+                <span className="small muted">
+                  Tối thiểu {caps.minVersion} · đã kiểm thử {caps.testedVersion} · kiểu MSP của Desktop sinh từ {caps.schemaVersion}
+                </span>
+                {caps.versionStatus === 'tooOld' && (
+                  <span className="small warn" role="status">
+                    Muse CLI {caps.cliVersion} cũ hơn bản tối thiểu {caps.minVersion}: một số thao tác có thể lỗi. Cập nhật CLI trong Cài đặt ▸ CLI.
+                  </span>
+                )}
+              </div>
+            </Field>
+          )}
         </div>
+      )}
+      {host.status === 'ready' && caps && (
+        <>
+          <h3 className="settings-sub">Phương thức bị tắt</h3>
+          {disabled.length === 0 ? (
+            <p className="small muted">Mọi phương thức Desktop dùng đều khả dụng trên Muse CLI này.</p>
+          ) : (
+            <div className="activity">
+              <table className="table" aria-label="Phương thức bị tắt">
+                <thead>
+                  <tr>
+                    <th>Phương thức</th>
+                    <th>Nguồn</th>
+                    <th>Lý do</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {disabled.map(([method, off]) => (
+                    <tr key={method} data-method={method}>
+                      <td>
+                        <code>{method}</code>
+                      </td>
+                      <td className="small">{SOURCE_LABEL[off.source]}</td>
+                      <td className="small">{off.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
       )}
       <div className="row gap wrap">
         <button className="btn" onClick={() => void muse.host.restart()}>

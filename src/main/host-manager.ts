@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import type { InitializeResult } from '../shared/msp/msp';
 import type { ActivityEntry, CliInfo, DockerStatus, HostState, RpcOutcome } from '../shared/ipc';
 import { BLOCKED_METHODS, classify } from '../shared/method-policy';
+import { buildCapabilities, noteMethodNotFound, type CapabilitySnapshot } from '../shared/capabilities';
 import { locateCli, readReleaseInfo } from './cli-locator';
 import { MspClient, RpcError, type SpawnSpec } from './msp-client';
 import { getPrefs, setPrefs } from './prefs';
@@ -21,6 +22,14 @@ import { CONTAINER_HOME, containerName, dockerCli, dockerExe, dockerStatus } fro
 const clientInfo = () => ({ name: 'muse_desktop', title: 'Muse Desktop', version: app.getVersion() });
 const REQUESTED_CAPABILITIES = ['userShell', 'sessionListStream', 'sessionRename', 'feedback'];
 const MAX_ACTIVITY = 500;
+
+/** Verification only: methods to treat as unsupported (comma-separated; never set by the app itself). */
+function testDisabledMethods(): string[] {
+  return (process.env.MUSE_DESKTOP_TEST_DISABLE_METHODS || '')
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean);
+}
 
 function hostEnv(info: CliInfo, direct: boolean): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
@@ -76,9 +85,20 @@ export class HostManager extends EventEmitter {
   private starting: Promise<HostState> | null = null;
   private activityLog: ActivityEntry[] = [];
   private bootLog: string[] = [];
+  private caps: CapabilitySnapshot | null = null;
 
   getState(): HostState {
     return this.state;
+  }
+
+  /** What the connected CLI serves (null while no host is ready). */
+  get capabilities(): CapabilitySnapshot | null {
+    return this.caps;
+  }
+
+  private setCaps(c: CapabilitySnapshot | null): void {
+    this.caps = c;
+    this.emit('capabilities', c);
   }
 
   get activity(): ActivityEntry[] {
@@ -166,6 +186,7 @@ export class HostManager extends EventEmitter {
     client.on('exit', (code: number | null) => {
       if (this.client !== client) return;
       this.client = null;
+      this.setCaps(null);
       const log = [...client.stderr].slice(-40);
       if (this.state.status === 'ready' || this.state.status === 'starting') {
         this.setState({ status: 'error', message: `muse serve đã dừng (exit ${code ?? 'null'})`, log, cli });
@@ -185,6 +206,8 @@ export class HostManager extends EventEmitter {
       );
       client.notify('initialized');
       if (cli.source === 'docker') cli = { ...cli, version: init.serverInfo.version };
+      // Registry first, so a renderer that reads it on `ready` sees this host's.
+      this.setCaps(buildCapabilities({ cliVersion: init.serverInfo?.version, granted: init.grantedCapabilities, forceDisabled: testDisabledMethods() }));
       this.setState({ status: 'ready', init, cli, startedAt: Date.now() });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
@@ -200,6 +223,7 @@ export class HostManager extends EventEmitter {
     const c = this.client;
     this.client = null;
     if (c) await c.stop();
+    this.setCaps(null);
     this.setState({ status: 'idle' });
   }
 
@@ -252,6 +276,12 @@ export class HostManager extends EventEmitter {
     if (!client || this.state.status !== 'ready') {
       return { ok: false, error: { code: -2, message: 'Muse CLI host chưa sẵn sàng.', data: { kind: 'hostNotReady' } } };
     }
+    const off = this.caps?.disabled[method];
+    if (off) {
+      // Known unsupported on this host: answer without calling the CLI.
+      this.record({ at: t0, method, cls, ok: false, ms: 0, error: off.reason });
+      return { ok: false, error: { code: -32601, message: off.reason, data: { kind: 'methodUnavailable', source: off.source, ...(off.gate ? { gate: off.gate } : {}) } } };
+    }
     if (this.mounts) {
       const m = mapOutboundParams(method, params, this.mounts);
       if ('unmounted' in m) {
@@ -270,6 +300,11 @@ export class HostManager extends EventEmitter {
       const shape =
         e instanceof RpcError ? e.shape : { code: -3, message: e instanceof Error ? e.message : String(e), data: { kind: 'transport' } };
       this.record({ at: t0, method, cls, ok: false, ms: Date.now() - t0, error: shape.message });
+      // The host does not serve this method (missing, or its rollout gate is off): disable it for this host.
+      if (e instanceof RpcError && this.caps && this.client === client) {
+        const next = noteMethodNotFound(this.caps, method, shape);
+        if (next !== this.caps) this.setCaps(next);
+      }
       return { ok: false, error: shape };
     }
   }

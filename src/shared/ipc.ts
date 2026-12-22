@@ -1,6 +1,7 @@
 import type { InitializeResult } from './msp/msp';
 import type { MethodClass } from './method-policy';
 import type { AutoModelPrefs } from './auto-model';
+import type { CapabilitySnapshot } from './capabilities';
 
 /** How the desktop app found the Muse Code CLI on this machine. */
 export interface CliInfo {
@@ -387,6 +388,9 @@ export interface MuseApi {
     stop(): Promise<void>;
     stderr(): Promise<string[]>;
     onState(cb: (s: HostState) => void): () => void;
+    /** Methods the connected CLI serves, and why the others are off (src/shared/capabilities.ts). */
+    capabilities(): Promise<CapabilitySnapshot | null>;
+    onCapabilities(cb: (c: CapabilitySnapshot | null) => void): () => void;
   };
   msp: {
     call<T = unknown>(method: string, params?: unknown, opts?: { userGesture?: boolean; timeoutMs?: number }): Promise<RpcOutcome<T>>;

@@ -151,7 +151,7 @@ Typecheck (`npm run typecheck`) pass với `msp.d.ts` của 1.5.1, không cần 
 
 ## Việc cần làm ở các task sau
 
-- **Task 3:** thêm các method mới vào `METHOD_POLICY` theo bảng trên; coi `reasoningEffort: null` là mặc định; registry cập nhật khi gặp `-32601`, đọc `data.gate`; cổng phiên bản tối thiểu 1.4.28, đã kiểm thử 1.5.1. Không cần chuyển id `bundled:blender`.
+- **Task 3 (xong):** 6 method mới vào `METHOD_POLICY` đúng lớp trong bảng trên; `src/shared/capabilities.ts` ghi `METHOD_SINCE: 1.5.1` cho chúng (1.5.0 chưa khảo sát nên cổng là bản đã xác minh) và `METHOD_REQUIRES` (`session/userShell` → `userShell`, `session/rename` → `sessionRename`, `feedback/submit` → `feedback`, `bundledSkills/*` → `bundledSkills`); `reasoningEffort: null` là mặc định; registry cập nhật khi gặp `-32601`, ghi `data.gate`; cổng phiên bản tối thiểu 1.4.28, đã kiểm thử 1.5.1. Không chuyển id `bundled:blender`.
 - **Task 6:** dùng `SubscriptionUsage` như mục 10; xử lý "người đăng ký không có số liệu".
 - **Task 7:** dùng `run.workflow_trigger_mode` và phản hồi `-32601`/`data.gate` như mục 4.
 - **Task 12, 14, 29, 30, 42:** xem hệ quả ở các mục 1, 7, 11, 3, 9.

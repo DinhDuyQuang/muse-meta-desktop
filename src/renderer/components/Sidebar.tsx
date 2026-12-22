@@ -28,6 +28,8 @@ import {
   type Screen,
 } from '../store';
 import { collectWorkflows } from '../workflows';
+import { useCapability } from '../capabilities';
+import type { MethodSupport } from '../../shared/capabilities';
 import { Dropdown, type MenuItem } from './Menu';
 import { Logo } from './Logo';
 import { initials } from './ui';
@@ -36,12 +38,20 @@ import { IconChevron, IconDashboard, IconFiles, IconMore, IconPlus, IconRefresh,
 /** Stable empty value: a store selector must not return a fresh [] on every call. */
 const NO_WORKSPACES: string[] = [];
 
+/** Menu props of an item whose MSP method the connected CLI does not serve. */
+function unsupported(sup: MethodSupport): Pick<MenuItem, 'disabled' | 'hint' | 'title'> {
+  return sup.available ? {} : { disabled: true, hint: 'không hỗ trợ', title: sup.reason };
+}
+
 function SessionRow({ s, showWorkspace }: { s: Session; showWorkspace?: boolean }) {
   const activeId = useStore((st) => st.activeId);
   const onChat = useStore((st) => st.screen === 'chat');
   const open = useStore((st) => st.tabs.some((t) => t.sessionId === s.sessionId));
   const selection = useStore((st) => st.selection);
-  const canRename = useStore((st) => (st.host.status === 'ready' ? st.host.init.grantedCapabilities.includes('sessionRename') : false));
+  const hostReady = useStore((st) => st.host.status === 'ready');
+  const fork = useCapability('session/fork');
+  const side = useCapability('session/sideChat');
+  const rename = useCapability('session/rename');
   const pinned = useStore((st) => (st.prefs?.workspaces || []).some((w) => samePath(w, s.workspaceRoot)));
   const selecting = selection !== null;
   const checked = !!selection?.includes(s.sessionId);
@@ -51,12 +61,12 @@ function SessionRow({ s, showWorkspace }: { s: Session; showWorkspace?: boolean 
   const items: Array<MenuItem | 'sep'> = [
     { label: 'Mở trong tab', onClick: () => void openSession(s.sessionId) },
     { label: 'Mở trong terminal', hint: 'muse resume', onClick: () => void openInTerminal(s.sessionId) },
-    { label: 'Rẽ nhánh (fork)', onClick: () => void forkSession(s.sessionId) },
-    { label: 'Side chat', onClick: () => void sideChat(s.sessionId) },
+    { label: 'Rẽ nhánh (fork)', ...unsupported(fork), onClick: () => void forkSession(s.sessionId) },
+    { label: 'Side chat', ...unsupported(side), onClick: () => void sideChat(s.sessionId) },
     {
       label: 'Đổi tên…',
-      disabled: !canRename,
-      hint: canRename ? undefined : 'CLI chưa cấp quyền',
+      // Before the host is ready there is no grant to rename with.
+      ...(hostReady ? unsupported(rename) : { disabled: true, hint: 'CLI chưa sẵn sàng' }),
       onClick: () => setState({ modal: { kind: 'rename', sessionId: s.sessionId, current: s.name || '' } }),
     },
     'sep',

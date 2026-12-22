@@ -4,6 +4,8 @@ import { IconCheck } from './Icons';
 export interface MenuItem {
   label: string;
   hint?: string;
+  /** Tooltip, e.g. why the item is disabled. */
+  title?: string;
   onClick: () => void;
   disabled?: boolean;
   danger?: boolean;
@@ -65,6 +67,7 @@ export function Dropdown({
                 role="menuitem"
                 className={`dropdown-item ${it.danger ? 'danger' : ''} ${it.checked ? 'checked' : ''}`}
                 disabled={it.disabled}
+                title={it.title}
                 onClick={(e) => {
                   e.stopPropagation();
                   setOpen(false);

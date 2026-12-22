@@ -21,6 +21,7 @@ import type {
   UserInputRequestParams,
 } from '../shared/msp/msp';
 import type { CliFilesSnapshot, CliUpdateCheck, CliUpdateResult, DesktopPrefs, HostState, RpcErrorShape, RpcOutcome, VideoRef } from '../shared/ipc';
+import { methodSupport, type CapabilitySnapshot } from '../shared/capabilities';
 import { uuidv7 } from '../shared/uuid';
 import { act, muse, read } from './api';
 import { samePath } from './format';
@@ -136,6 +137,8 @@ const NO_IDS: string[] = [];
 
 export interface State {
   host: HostState;
+  /** What the connected CLI serves (main's capability registry); null while no host is ready. */
+  caps: CapabilitySnapshot | null;
   screen: Screen;
   /** Latest root sessions across every project (Dashboard), ids into `sessions`. */
   recentIds: string[];
@@ -188,6 +191,7 @@ export interface State {
 
 const initial: State = {
   host: { status: 'idle' },
+  caps: null,
   screen: 'dashboard',
   recentIds: NO_IDS,
   taskRows: NO_TASKS,
@@ -314,9 +318,12 @@ const KIND_TEXT: Record<string, string> = {
 
 export function errorText(e: RpcErrorShape): string {
   const kind = e.data?.kind;
+  // Refused by the capability registry in main: the message already is the reason.
+  if (kind === 'methodUnavailable') return e.message;
   const base = (kind && KIND_TEXT[kind]) || e.message;
   const reason = typeof e.data?.reason === 'string' ? ` (${e.data.reason})` : '';
-  return base + reason;
+  const gate = typeof e.data?.gate === 'string' && e.data.gate ? ` (tính năng "${e.data.gate}" đang tắt)` : '';
+  return base + reason + gate;
 }
 
 function fail(o: RpcOutcome, prefix?: string): void {
@@ -360,8 +367,14 @@ function appendDelta(item: Item, field: string | undefined, delta: string): Item
   return next as Item;
 }
 
-/** Apply one view/command-plane event to a session view. Returns the patch. */
-function foldEvent(v: SessionView, method: string, p: any): Partial<SessionView> {
+/**
+ * Apply one view/command-plane event to a session view. Returns the patch.
+ * Forward compatible: unknown methods and fields are ignored, a missing or
+ * malformed payload changes nothing. Exported for the unit tests.
+ */
+export function foldEvent(v: SessionView, method: string, p: any): Partial<SessionView> {
+  if (!p || typeof p !== 'object') return {};
+  if ((method === 'item/started' || method === 'item/updated' || method === 'item/completed') && (!p.item || typeof p.item.itemId !== 'string')) return {};
   if (p.viewCursor && typeof p.viewCursor === 'string') v = { ...v, viewCursor: p.viewCursor };
   const cur = p.viewCursor ? { viewCursor: p.viewCursor as string } : {};
   switch (method) {
@@ -400,7 +413,8 @@ function foldEvent(v: SessionView, method: string, p: any): Partial<SessionView>
     case 'session/modelChanged':
       return { ...cur, modelId: p.modelId, providerId: p.providerId };
     case 'session/reasoningEffortChanged':
-      return { ...cur, effort: p.reasoningEffort };
+      // CLI 1.5.x sends `null` when the effort was cleared: back to the default.
+      return { ...cur, effort: p.reasoningEffort ?? null };
     case 'session/approvalModeChanged':
       return { ...cur, approvalMode: p.mode };
     case 'session/permissionProfileChanged':
@@ -638,6 +652,7 @@ export async function bootstrap(): Promise<void> {
     }
   };
   muse.host.onState(onHost);
+  muse.host.onCapabilities((caps) => setState({ caps }));
   // A change between the first read and the subscription would be lost
   // (the Docker runtime's precheck can fail within milliseconds): read once more.
   const now = await muse.host.state();
@@ -660,6 +675,8 @@ export async function bootstrap(): Promise<void> {
 /** Everything here is read-only and local to the CLI host (no model call). */
 async function onHostReady(): Promise<void> {
   const prefs = state.prefs;
+  // Main builds the registry before reporting `ready`; its event may have gone out before we subscribed.
+  void muse.host.capabilities().then((caps) => setState({ caps }));
   const [usage, models, profiles] = await Promise.all([
     read<{ usage?: SubscriptionUsage }>('usage/read'),
     read<ModelListResult>('model/list', {}),
@@ -1431,9 +1448,9 @@ export async function runUserShell(cmd: string): Promise<void> {
   if (!id) id = await startNewSession();
   else if (!(await ensureLive(id))) return;
   if (!id) return;
-  const caps = state.host.status === 'ready' ? state.host.init.grantedCapabilities : [];
-  if (!caps.includes('userShell')) {
-    toast('Muse CLI không cấp quyền userShell cho kết nối này.', 'error');
+  const shell = methodSupport(state.caps, 'session/userShell');
+  if (!shell.available) {
+    toast(`Không chạy được lệnh: ${shell.reason}`, 'error');
     return;
   }
   fail(await act('session/userShell', { commandId: uuidv7(), sessionId: id, commandText: cmd }), 'Không chạy được lệnh');

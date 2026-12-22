@@ -58,6 +58,7 @@ function send(channel: string, ...args: unknown[]): void {
 }
 
 host.on('state', (s) => send('host:state', s));
+host.on('capabilities', (c) => send('host:capabilities', c));
 host.on('notification', (m, p) => {
   // Keep a display cache of the last usage observation (desktop prefs only).
   if (m === 'usage/changed') setPrefs({ lastUsage: p });
@@ -259,6 +260,7 @@ function registerIpc(): void {
   ipcMain.handle('host:restart', () => host.restart());
   ipcMain.handle('host:stop', () => host.stop());
   ipcMain.handle('host:stderr', () => host.stderr);
+  ipcMain.handle('host:capabilities', () => host.capabilities);
 
   ipcMain.handle('msp:call', (_e, method: unknown, params: unknown, opts: unknown) => {
     if (typeof method !== 'string') return { ok: false, error: { code: -1, message: 'bad method' } };

@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 3
-- **Trạng thái:** Task 2 xong, sẵn sàng bắt đầu Task 3
-- **Commit cuối:** Task 2 (xem bảng)
+- **Task hiện tại:** 4
+- **Trạng thái:** Task 3 xong, sẵn sàng bắt đầu Task 4
+- **Commit cuối:** Task 3 (xem bảng)
 
 ## Đang dở
 
@@ -28,7 +28,7 @@
 | 0 | Nhánh và tài liệu kế hoạch | 0 | done | (commit này) | — |
 | 1 | Hạ tầng kiểm thử | 0 | done | (commit "feat: Vitest + Playwright test infrastructure") | `npm test`: 7 file, 296 test pass (toàn bộ kiểm tra cũ của `check-units.mjs`); `npm run e2e`: 1 pass (host `ready`, `muse serve --provider echo`, `museHome` trong data home tạm); `npm run smoke`: pass (CLI 1.5.1); `npm run build`: pass |
 | 2 | Khảo sát CLI 1.5.0, ma trận tương thích | 0 | done | (commit "feat: CLI 1.5.1 compatibility survey and msp-diff") | `npm test`: 8 file, 309 test pass (13 test mới cho `msp-diff`); `npm run build`: pass; `npm run msp:diff`: 1.4.28 → 1.5.1, 9 breaking (Desktop không dùng), 94 additive, không mất method; khảo sát chỉ đọc + host echo, không lượt model nào |
-| 3 | Registry capability, chặn method không hỗ trợ | 0 | todo | | |
+| 3 | Registry capability, chặn method không hỗ trợ | 0 | done | (commit "feat: capability registry, block unsupported MSP methods") | `npm test`: 10 file, 333 test pass (24 test mới: registry + `foldEvent`); `npm run e2e`: 3 pass (2 mới trong `capabilities.spec.ts`); `npm run build`: pass; chỉ host echo, không lượt model nào |
 | 4 | Host ổn định (reconnect, heartbeat, redact) | 0 | todo | | |
 | 5 | Nền tảng bảo mật, an toàn extension | 0 | todo | | |
 | 6 | Usage đúng + UsageRing trong khung chat | 0 | todo | | |
@@ -97,4 +97,8 @@
 - **Khác kế hoạch (Task 2):** CLI có cơ chế instruction chính thức: `run.system_prompt_append` (cấp người dùng, `config-write`), `developerPrompt` trên `session/start|resume` và `session/setDeveloperPrompt` (mới, experimental). Task 30 dùng các cơ chế này thay vì chỉ chèn khối context. MSP không có method memory.
 - **Dữ kiện CLI (Task 2):** máy dev hiện không có số liệu usage (`muse usage --json` → `allowance: null`, `reason: "server_sent_no_usage"`; `usage/refresh` → `subscriptionActive: true`, không có `usage`). Fixture "có số liệu" của Task 6 dựng theo schema `SubscriptionUsage`.
 - **Dữ kiện CLI (Task 2):** `XDG_DATA_HOME` tạm chỉ cô lập `museHome`; host echo vẫn đọc settings và đăng nhập thật của người dùng. Method có trong schema vẫn có thể trả `-32601` (capability chưa cấp, gate rollout tắt kèm `data.gate`). `SessionReasoningEffortChangedParams.reasoningEffort` có thể là `null` (Task 3 xử lý).
+- Task 3: registry ở `src/shared/capabilities.ts` (thuần), dựng trong `HostManager` ngay trước khi báo `ready` từ `serverInfo.version` + `grantedCapabilities`, xoá khi host dừng; IPC `host:capabilities` + sự kiện cùng tên; renderer giữ `State.caps`, hook `useCapability` ở `src/renderer/capabilities.ts`. Method bị tắt bị main từ chối với `code -32601`, `data.kind: 'methodUnavailable'` mà không gọi CLI. Lý do tắt có 4 nguồn: phiên bản (`METHOD_SINCE`), quyền kết nối (`METHOD_REQUIRES`), CLI từ chối lúc chạy (`-32601`, kèm `data.gate`), hook kiểm thử `MUSE_DESKTOP_TEST_DISABLE_METHODS`.
+- Task 3: 6 method mới của 1.5.x gắn `since 1.5.1` (bản đã khảo sát, vì không có 1.5.0 để kiểm); không phần nào của Desktop gọi chúng ở Phase 0. Unit test đối chiếu `MspMethod` của `msp.d.ts` và fixture 1.4.28 nên sinh lại schema mà quên cập nhật registry sẽ làm test đỏ.
+- Task 3: nút áp dụng `useCapability`: menu session ở sidebar (Rẽ nhánh, Side chat, Đổi tên; hint "không hỗ trợ" + tooltip lý do), nút Gửi của hộp thoại phản hồi (lý do hiện thành chữ), lệnh `!` shell (toast lý do). Các nút khác vẫn nhận lý do qua toast lỗi vì main từ chối với đúng thông báo đó. Chẩn đoán hiện trạng thái tương thích, phiên bản tối thiểu/đã kiểm thử/schema và bảng "Phương thức bị tắt".
+- Task 3: `foldEvent` (export để test) bỏ qua payload rỗng/sai kiểu và event `item/*` không có `item.itemId`; field và event lạ tiếp tục bị bỏ qua như trước.
 - Máy dev: các memory nêu ở bước 3 của "Quy trình chạy tiếp" không có file trên máy; dùng ghi chú shell trong brief. Lệnh `execute_pwsh` chạy foreground hay mất output và chạy lệch thứ tự; chạy lệnh dài bằng tiến trình nền, ghi log ra `%TEMP%` (runner node trong `.agents/`, không commit) rồi đọc file.

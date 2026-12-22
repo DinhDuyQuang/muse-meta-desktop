@@ -43,6 +43,11 @@ export const METHOD_POLICY: Record<string, MethodClass> = {
   'view/unsubscribe': 'read',
   'item/readOutput': 'read',
   'worktree/list': 'read',
+  // CLI 1.5.x: bundled skill packages of a loaded session (needs the `bundledSkills` grant).
+  'bundledSkills/list': 'read',
+  'bundledSkills/readFile': 'read',
+  // CLI 1.5.x: configured plugin marketplaces and what they offer (a query).
+  'plugin/marketplaceList': 'read',
 
   // --- session (durable session record, no model call) ---------------------
   'session/start': 'session',
@@ -54,6 +59,12 @@ export const METHOD_POLICY: Record<string, MethodClass> = {
   'session/setReasoningEffort': 'session',
   'session/setApprovalMode': 'session',
   'session/setPermissionProfile': 'session',
+  // CLI 1.5.x: per-session developer text (journaled, applies from the next turn).
+  'session/setDeveloperPrompt': 'session',
+  // CLI 1.5.x: per-session model fallback policy.
+  'session/setModelFallback': 'session',
+  // CLI 1.5.x: rescans the session's skill sources (commandId-idempotent, skill-write ledger).
+  'skill/reload': 'session',
   'turn/interrupt': 'session',
   'turn/cancel': 'session',
   'turn/unqueue': 'session',

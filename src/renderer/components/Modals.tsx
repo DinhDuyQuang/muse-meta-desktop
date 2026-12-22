@@ -8,6 +8,7 @@ import { Profile } from './Profile';
 import { Segmented } from './ui';
 import { IconSearch, IconX } from './Icons';
 import { matchesAll } from '../format';
+import { useCapability } from '../capabilities';
 
 export function Modal({ title, children, onClose, wide, footer, className = '' }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean; footer?: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -145,7 +146,9 @@ function Recap() {
 function Feedback() {
   const m = useStore((s) => s.modal);
   const activeId = useStore((s) => s.activeId);
-  const caps = useStore((s) => (s.host.status === 'ready' ? s.host.init.grantedCapabilities : []));
+  const hostReady = useStore((s) => s.host.status === 'ready');
+  const support = useCapability('feedback/submit');
+  const blocked = !hostReady ? 'Muse CLI chưa sẵn sàng.' : support.available ? '' : support.reason;
   const [cls, setCls] = useState<'bug' | 'badResult' | 'goodResult' | 'other'>(m && m.kind === 'feedback' ? m.classification || 'other' : 'other');
   const [note, setNote] = useState('');
   const [withFiles, setWithFiles] = useState(false);
@@ -176,13 +179,17 @@ function Feedback() {
           <button className="btn" onClick={close}>
             Huỷ
           </button>
-          <button className="btn primary" disabled={busy || !note.trim() || !caps.includes('feedback')} onClick={() => void submit()}>
+          <button className="btn primary" disabled={busy || !note.trim() || !!blocked} title={blocked || undefined} onClick={() => void submit()}>
             Gửi
           </button>
         </>
       }
     >
-      {!caps.includes('feedback') && <p className="error-text small">Muse CLI không cấp quyền feedback cho kết nối này.</p>}
+      {blocked && (
+        <p className="error-text small" role="status">
+          {blocked}
+        </p>
+      )}
       <p className="small muted">Gửi qua Muse CLI (feedback/submit), dùng cùng cơ chế đồng ý và ẩn dữ liệu như /feedback trong TUI. Không dùng model.</p>
       <div className="field">
         <span>Loại</span>

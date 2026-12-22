@@ -15,6 +15,8 @@ const api: MuseApi = {
     stop: () => ipcRenderer.invoke('host:stop'),
     stderr: () => ipcRenderer.invoke('host:stderr'),
     onState: (cb) => on('host:state', cb),
+    capabilities: () => ipcRenderer.invoke('host:capabilities'),
+    onCapabilities: (cb) => on('host:capabilities', cb),
   },
   msp: {
     call: (method, params, opts) => ipcRenderer.invoke('msp:call', method, params, opts ?? {}),

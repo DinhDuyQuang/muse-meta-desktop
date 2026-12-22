@@ -354,3 +354,11 @@
   color: var(--fg);
   font-weight: 600;
 }
+
+/* Diagnostics: CLI compatibility (status chip + versions + warning, stacked). */
+.compat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
