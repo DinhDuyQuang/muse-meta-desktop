@@ -18,14 +18,15 @@ import {
   removeWorkspace,
   setExplorerOpen,
   setSelection,
+  openPopup,
   setState,
-  showScreen,
+  showHome,
   sideChat,
   toggleSelected,
   toggleWorkspace,
   useStore,
   wsKey,
-  type Screen,
+  type Popup,
 } from '../store';
 import { collectWorkflows } from '../workflows';
 import { useCapability } from '../capabilities';
@@ -33,7 +34,7 @@ import type { MethodSupport } from '../../shared/capabilities';
 import { Dropdown, type MenuItem } from './Menu';
 import { Logo } from './Logo';
 import { initials } from './ui';
-import { IconChevron, IconDashboard, IconFiles, IconMore, IconPlus, IconRefresh, IconSearch, IconSettings, IconTaskList, IconWorkflow } from './Icons';
+import { IconChevron, IconFiles, IconMore, IconPlus, IconRefresh, IconSearch, IconSettings, IconTaskList, IconWorkflow } from './Icons';
 
 /** Stable empty value: a store selector must not return a fresh [] on every call. */
 const NO_WORKSPACES: string[] = [];
@@ -45,7 +46,7 @@ function unsupported(sup: MethodSupport): Pick<MenuItem, 'disabled' | 'hint' | '
 
 function SessionRow({ s, showWorkspace }: { s: Session; showWorkspace?: boolean }) {
   const activeId = useStore((st) => st.activeId);
-  const onChat = useStore((st) => st.screen === 'chat');
+  const onChat = useStore((st) => st.activeView === 'chat');
   const open = useStore((st) => st.tabs.some((t) => t.sessionId === s.sessionId));
   const selection = useStore((st) => st.selection);
   const hostReady = useStore((st) => st.host.status === 'ready');
@@ -192,10 +193,11 @@ function SelectionBar() {
   );
 }
 
-function NavItem({ screen, label, icon, count }: { screen: Screen; label: string; icon: React.ReactNode; count?: number }) {
-  const on = useStore((s) => s.screen === screen);
+/** Opens a popup (Workflows, Tác vụ nền) on top of Home or the chat. */
+function NavItem({ popup, label, icon, count }: { popup: Exclude<Popup, null>; label: string; icon: React.ReactNode; count?: number }) {
+  const on = useStore((s) => s.popup === popup);
   return (
-    <button className={`nav-item ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} onClick={() => showScreen(screen)}>
+    <button className={`nav-item ${on ? 'on' : ''}`} aria-haspopup="dialog" aria-expanded={on} onClick={() => openPopup(popup)}>
       {icon}
       <span className="nav-label">{label}</span>
       {count ? (
@@ -209,7 +211,7 @@ function NavItem({ screen, label, icon, count }: { screen: Screen; label: string
 
 /** File Explorer lives on the right of the chat; this toggles it. */
 function ExplorerNavItem() {
-  const on = useStore((s) => s.screen === 'chat' && (s.prefs?.explorerOpen ?? true));
+  const on = useStore((s) => s.activeView === 'chat' && (s.prefs?.explorerOpen ?? true));
   return (
     <button
       className={`nav-item ${on ? 'on' : ''}`}
@@ -270,6 +272,7 @@ export function Sidebar() {
   const hostReady = useStore((s) => s.host.status === 'ready');
   const runningWorkflows = useStore((s) => collectWorkflows(s.views, s.sessions).filter((w) => w.active).length);
   const taskCount = useStore((s) => s.taskRows.length);
+  const onHome = useStore((s) => s.activeView === 'home');
   const [q, setQ] = useState('');
   const lastQ = useRef('');
 
@@ -285,21 +288,20 @@ export function Sidebar() {
 
   return (
     <aside className="sidebar" aria-label="Điều hướng, dự án và session">
-      <div className="brand">
+      <button className={`brand ${onHome ? 'on' : ''}`} onClick={showHome} aria-label="Muse Desktop: về Trang chủ" title="Trang chủ">
         <Logo size={34} />
         <span>Muse Desktop</span>
-      </div>
+      </button>
 
-      <nav className="nav" aria-label="Màn hình">
-        <NavItem screen="dashboard" label="Dashboard" icon={<IconDashboard size={18} />} />
-        <NavItem screen="workflows" label="Workflows" icon={<IconWorkflow size={18} />} count={runningWorkflows} />
-        <NavItem screen="tasks" label="Tác vụ nền" icon={<IconTaskList size={18} />} count={taskCount} />
+      <nav className="nav" aria-label="Lối tắt">
+        <NavItem popup="workflows" label="Workflows" icon={<IconWorkflow size={18} />} count={runningWorkflows} />
+        <NavItem popup="tasks" label="Tác vụ nền" icon={<IconTaskList size={18} />} count={taskCount} />
         <ExplorerNavItem />
       </nav>
 
       <div className="sidebar-tools">
-        <button className="btn block new-session" onClick={() => newDraft()} disabled={!hostReady || !workspaces.length} title="Session mới trong dự án hiện tại (Ctrl+T)">
-          <IconPlus /> Session mới
+        <button className="btn block new-session" onClick={() => newDraft()} disabled={!hostReady || !workspaces.length} title="Cuộc trò chuyện mới trong dự án hiện tại (Ctrl+T)">
+          <IconPlus /> Cuộc trò chuyện mới
           <kbd className="kbd-hint">Ctrl T</kbd>
         </button>
         <div className="search">

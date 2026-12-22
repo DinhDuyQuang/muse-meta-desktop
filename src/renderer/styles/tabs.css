@@ -40,8 +40,18 @@
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 
-.tab.dash {
-  padding-right: 12px;
+/* Home is not a tab: an icon button before the tabs, pressed while Home shows. */
+.tab-home {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-ctl);
+}
+
+.tab-home.on {
+  background: var(--surface);
+  color: var(--accent-ink, var(--fg));
+  box-shadow: var(--shadow);
 }
 
 .tab:hover:not(.active) {

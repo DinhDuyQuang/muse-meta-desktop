@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { getState, openExplorer, setExplorerOpen, useStore } from '../store';
+import { closePopup, getState, openExplorer, setExplorerOpen, useStore } from '../store';
 import { ExplorerPanel } from './FileExplorer';
 import { applyPalette, resolveTheme } from '../themes';
 import { Sidebar } from './Sidebar';
@@ -14,8 +14,9 @@ import { StartupScreen } from './StartupScreen';
 import { DbErrorScreen } from './DbErrorScreen';
 import { SandboxNotice } from './SandboxNotice';
 import { ReconnectBanner } from './ReconnectBanner';
-import { Dashboard } from './Dashboard';
-import { TasksScreen, WorkflowsScreen } from './Screens';
+import { Home } from './Dashboard';
+import { TasksView, WorkflowsView } from './Screens';
+import { Modal } from './Modals';
 
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 const subscribeDark = (cb: () => void) => {
@@ -49,7 +50,7 @@ function useExplorerShortcut() {
       if (!(e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'KeyE')) return;
       e.preventDefault();
       const s = getState();
-      if (s.screen !== 'chat') openExplorer();
+      if (s.activeView !== 'chat') openExplorer();
       else setExplorerOpen(!(s.prefs?.explorerOpen ?? true));
     };
     window.addEventListener('keydown', onKey);
@@ -57,9 +58,27 @@ function useExplorerShortcut() {
   }, []);
 }
 
+/** Workflows / Tác vụ nền on top of Home or the chat (the shared Dialog comes with Task 13). */
+function Popups() {
+  const popup = useStore((s) => s.popup);
+  if (popup === 'workflows')
+    return (
+      <Modal title="Workflows" wide onClose={closePopup} className="popup-modal">
+        <WorkflowsView />
+      </Modal>
+    );
+  if (popup === 'tasks')
+    return (
+      <Modal title="Tác vụ nền" wide onClose={closePopup} className="popup-modal">
+        <TasksView />
+      </Modal>
+    );
+  return null;
+}
+
 export function App() {
   const hostStatus = useStore((s) => s.host.status);
-  const screen = useStore((s) => s.screen);
+  const view = useStore((s) => s.activeView);
   const db = useStore((s) => s.db);
   const theme = useStore((s) => s.prefs?.theme ?? 'muse-light');
   const colorMode = useStore((s) => s.prefs?.colorMode ?? 'light');
@@ -88,10 +107,8 @@ export function App() {
           <>
             <TabBar />
             <ReconnectBanner />
-            {screen === 'dashboard' && <Dashboard />}
-            {screen === 'workflows' && <WorkflowsScreen />}
-            {screen === 'tasks' && <TasksScreen />}
-            {screen === 'chat' && <Chat />}
+            {view === 'home' ? <Home /> : <Chat />}
+            <Popups />
           </>
         ) : (
           <StartupScreen />

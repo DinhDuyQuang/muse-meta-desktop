@@ -2,18 +2,22 @@
 
 Muse Desktop là giao diện cửa sổ cho Muse Code CLI. Mọi việc thực thi (model, công cụ, file) vẫn do CLI làm; Desktop hiển thị và gửi lệnh của bạn. Thao tác nào có thể dùng model (tính vào hạn mức) đều cần bạn bấm, và các thao tác tốn hạn mức ngoài lượt chat thường đều hỏi xác nhận trước.
 
-## Dashboard
+## Trang chủ
 
-App luôn mở ở Dashboard (tab đầu tiên, không đóng được):
+App luôn mở ở Trang chủ, không mở lại tab của lần trước. Trang chủ không phải là tab và không có ô chat:
 
 - Lời chào và tóm tắt: số workflow đang chạy, số tác vụ nền, hạn mức tuần còn lại.
-- Ô bắt đầu nhanh: gõ yêu cầu, chọn dự án, model và mức suy luận, rồi bấm **Bắt đầu** để mở session mới và gửi luôn.
-- Ô KPI: cửa sổ 5 giờ và hạn mức tuần của cả tài khoản, workflow đang chạy, tác vụ nền.
-- Workflow đang chạy và Session gần đây của mọi dự án. Bấm một dòng để mở session.
+- Nút **Cuộc trò chuyện mới** mở một tab chat mới (giống nút cùng tên ở sidebar, hoặc `Ctrl+T`).
+- Ô hạn mức: cửa sổ 5 giờ và hạn mức tuần của cả tài khoản.
+- Lối tắt **Workflows** và **Tác vụ nền**: mở danh sách dạng popup (Esc hoặc nút Đóng để đóng).
+- **Trạng thái runtime:** phiên bản Muse CLI, chạy trên máy này hay Docker, sandbox, tự động cho phép; "Cài đặt" mở trang cài đặt runtime.
+- Cuộc trò chuyện gần đây của mọi dự án và workflow đang chạy. Bấm một dòng để mở.
+
+Tạo cuộc trò chuyện mới thì Trang chủ ẩn đi. Nút **Trang chủ** (biểu tượng ngôi nhà đầu thanh tab) hoặc logo Muse Desktop ở sidebar đưa bạn về Trang chủ mà không đóng tab nào. Đóng tab cuối cùng thì app tự về Trang chủ.
 
 ## Hạn mức (vòng tròn cạnh nút Gửi)
 
-Trong khung chat, vòng tròn cạnh nút Gửi hiện % đã dùng của khối gần chạm hạn mức nhất (cửa sổ 5 giờ hoặc tuần). Màu thường dưới 70 %, cảnh báo từ 70 %, nguy hiểm từ 90 %. Số liệu là của cả tài khoản (mọi session, mọi đoạn chat) và giống hệt số ở Dashboard.
+Trong khung chat, vòng tròn cạnh nút Gửi hiện % đã dùng của khối gần chạm hạn mức nhất (cửa sổ 5 giờ hoặc tuần). Màu thường dưới 70 %, cảnh báo từ 70 %, nguy hiểm từ 90 %. Số liệu là của cả tài khoản (mọi session, mọi đoạn chat) và giống hệt số ở Trang chủ.
 
 - Di chuột lên vòng tròn để xem nhanh; bấm vào (hoặc gõ `/usage`) để ghim popover. Esc, bấm ra ngoài hoặc bấm lại vòng tròn để đóng.
 - Popover có khối 5 giờ và tuần (thanh %, giờ đặt lại theo múi giờ của bạn, kèm UTC±hh:mm), thời điểm lấy số liệu và nút **Làm mới**. Desktop tự làm mới mỗi 5 phút bằng `usage/refresh`, không dùng model.
@@ -51,7 +55,7 @@ Cài đặt ▸ **Chẩn đoán**:
 
 ## Workflows
 
-Sidebar ▸ **Workflows** (hoặc "Xem tất cả" trên Dashboard) liệt kê mọi workflow trong các session đang mở trên Desktop (tab đang mở hoặc session đã xem). Lọc theo Đang chạy / Tạm dừng / Đã xong / Tất cả. Mỗi thẻ có trạng thái, thanh tiến độ, danh sách bước (tên, trạng thái, model, thời gian, lý do lỗi) và subagent của workflow.
+Sidebar ▸ **Workflows** (hoặc lối tắt Workflows, "Xem tất cả" trên Trang chủ) mở popup liệt kê mọi workflow trong các session đang mở trên Desktop (tab đang mở hoặc session đã xem). Lọc theo Đang chạy / Tạm dừng / Đã xong / Tất cả. Mỗi thẻ có trạng thái, thanh tiến độ, danh sách bước (tên, trạng thái, model, thời gian, lý do lỗi) và subagent của workflow.
 
 | Nút | Lệnh MSP | Dùng model? |
 |---|---|---|
@@ -65,11 +69,11 @@ Các lệnh chỉ là "đã nhận"; trạng thái mới hiện khi Muse CLI c�
 
 - Tạm dừng và Huỷ nạp session mà không để Muse CLI tự chạy tiếp lượt bị gián đoạn, nên không dùng model.
 - Run của session chưa nạp (ví dụ sau khi Muse CLI khởi động lại) có nhãn **Chưa nạp**. Run không có id riêng không có nút điều khiển.
-- Khi Muse CLI tắt workflow, màn hình này hiện thông báo và lý do; xem thêm ở Cài đặt ▸ Chẩn đoán ▸ Workflows.
+- Khi Muse CLI tắt workflow, popup này hiện thông báo và lý do; xem thêm ở Cài đặt ▸ Chẩn đoán ▸ Workflows.
 
 ## File Explorer và tag file vào chat
 
-File Explorer là một sidebar bên phải khung chat. Nó luôn hiện file của dự án thuộc tab đang mở: chọn một dự án rồi bấm **Session mới**, File Explorer hiện ngay thư mục của dự án đó. Đổi tab sang dự án khác thì File Explorer đổi theo, và giữ nguyên các thư mục đang mở của từng dự án.
+File Explorer là một sidebar bên phải khung chat. Nó luôn hiện file của dự án thuộc tab đang mở: chọn một dự án rồi bấm **Cuộc trò chuyện mới**, File Explorer hiện ngay thư mục của dự án đó. Đổi tab sang dự án khác thì File Explorer đổi theo, và giữ nguyên các thư mục đang mở của từng dự án.
 
 - **Bật/tắt:** nút thư mục ở góc phải header, mục **File Explorer** ở sidebar trái, hoặc `Ctrl+Shift+E`. Kéo cạnh trái để đổi độ rộng (220–560 px). Trạng thái bật/tắt và độ rộng được lưu (`explorerOpen`, `explorerWidth` trong `userSettings.json`).
 - **Tìm file/đường dẫn:** ô tìm ở đầu File Explorer tìm trong toàn bộ dự án, không chỉ các thư mục đang mở. Gõ một phần tên hoặc đường dẫn (`main/index`, `src\renderer`, `index ts`); mỗi từ phải có trong đường dẫn, tên file khớp được xếp trước. Nếu không có kết quả, Desktop thử khớp các ký tự theo thứ tự (`flexp` tìm được `FileExplorer.tsx`). Kết quả là thư mục thì bấm vào để mở nó trong cây. `↓` đi xuống danh sách, `Esc` xoá ô tìm.

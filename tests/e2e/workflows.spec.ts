@@ -45,11 +45,13 @@ test('workflow methods the CLI does not serve make the engine unavailable, with 
   for (const m of WORKFLOW_METHODS) await expect(section.locator(`[data-method="${m}"]`)).toContainText('Kiểm thử');
   await page.keyboard.press('Escape');
 
-  // The Workflows screen says why, and shows no run (Desktop never makes one up).
+  // The Workflows popup says why, and shows no run (Desktop never makes one up).
   await page.locator('.nav-item', { hasText: 'Workflows' }).click();
-  const notice = page.locator('.wf-notice');
+  const popup = page.getByRole('dialog', { name: 'Workflows' });
+  await expect(popup).toBeVisible();
+  const notice = popup.locator('.wf-notice');
   await expect(notice).toHaveAttribute('data-state', 'unavailable');
   await expect(notice).toContainText('Workflow không khả dụng');
-  await expect(page.locator('.wf-run')).toHaveCount(0);
-  await expect(page.getByText('Chưa có workflow nào trong các session đang mở.')).toBeVisible();
+  await expect(popup.locator('.wf-run')).toHaveCount(0);
+  await expect(popup.getByText('Chưa có workflow nào trong các session đang mở.')).toBeVisible();
 });

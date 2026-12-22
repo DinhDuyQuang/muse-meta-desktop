@@ -34,10 +34,12 @@ test('a killed muse serve mid-turn comes back by itself, and the prompt is neith
   expect(before, 'pid of muse serve').not.toBeNull();
   const states = await recordStates(page);
 
-  // An echo turn from the Dashboard box (no model, no quota).
+  // An echo turn from a new chat (no model, no quota).
   const prompt = `kiểm thử kết nối lại ${Date.now()}`;
-  await page.getByRole('textbox', { name: 'Yêu cầu cho session mới' }).fill(prompt);
-  await page.getByRole('textbox', { name: 'Yêu cầu cho session mới' }).press('Enter');
+  await page.locator('.new-session').click();
+  const box = page.getByRole('textbox', { name: 'Soạn tin nhắn' });
+  await box.fill(prompt);
+  await box.press('Enter');
   // Kill as soon as turn/start went out (answered or not).
   await expect.poll(async () => (await activity(page)).some((a) => a.method === 'turn/start'), { intervals: [20], timeout: 20_000 }).toBe(true);
   killPid(before!);

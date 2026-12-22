@@ -250,3 +250,5 @@ export const IconRetry = (p: P) => base(p, <path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 
 export const IconEdit = (p: P) => base(p, <path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />);
 export const IconLogout = (p: P) => base(p, <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10" />);
 export const IconArrowRight = (p: P) => base(p, <path d="M5 12h14M13 6l6 6-6 6" />);
+export const IconHome = (p: P) => base(p, <path d="M3 11l9-7 9 7M5 9.5V20h5v-6h4v6h5V9.5" />);
+export const IconChat = (p: P) => base(p, <path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5" />);

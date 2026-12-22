@@ -10,12 +10,24 @@
   gap: 12px;
 }
 
+/* The brand is the way back to Home. */
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
   font: 600 1.14em var(--display);
   padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  border-radius: var(--r-ctl);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.brand:hover {
+  background: var(--hover);
 }
 
 .brand .logo {

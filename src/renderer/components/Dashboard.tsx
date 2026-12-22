@@ -1,113 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ReasoningEffort, Session } from '../../shared/msp/msp';
-import { EFFORTS } from '../commands';
-import { baseName, greeting, profileName, relTime, samePath, sessionTitle, untilTime } from '../format';
-import { draftDefaults, openSession, pickProject, quickStart, showScreen, useStore } from '../store';
+import type { ReactNode } from 'react';
+import type { Session } from '../../shared/msp/msp';
+import { baseName, greeting, profileName, relTime, sessionTitle, untilTime } from '../format';
+import { newDraft, openPopup, openSession, pickProject, setState, useStore } from '../store';
 import { clockLabel, fmtPercent, userTimeZone, type UsageBlock } from '../usage-model';
 import { collectWorkflows, type WorkflowRun } from '../workflows';
-import { Dropdown } from './Menu';
-import { IconArrowRight, IconCpu, IconFolder, IconSpark } from './Icons';
+import { IconArrowRight, IconContainer, IconMonitor, IconPlus, IconTaskList, IconWorkflow } from './Icons';
 import { Kpi } from './ui';
 import { useUsageModel } from './UsageRing';
 
 const NO_IDS: string[] = [];
-
-function QuickStart() {
-  const workspaces = useStore((s) => s.prefs?.workspaces ?? NO_IDS);
-  const project = useStore((s) => s.project);
-  const models = useStore((s) => s.models);
-  const prefsModel = useStore((s) => s.prefs?.defaultModel);
-  const prefsEffort = useStore((s) => s.prefs?.defaultEffort);
-  const [text, setText] = useState('');
-  const [ws, setWs] = useState('');
-  const [modelId, setModelId] = useState<string | undefined>(undefined);
-  const [effort, setEffort] = useState<ReasoningEffort | undefined>(undefined);
-  const [busy, setBusy] = useState(false);
-  const ta = useRef<HTMLTextAreaElement>(null);
-
-  const defaults = draftDefaults();
-  const target = ws || (project && workspaces.some((w) => samePath(w, project)) ? project : workspaces[0] || project || '');
-  const model = modelId ?? defaults.modelId ?? prefsModel;
-  const row = models?.models.find((m) => m.modelId === model);
-  // `variants` is an array, or an "unknown capability" object on some catalogs.
-  const variants: ReasoningEffort[] = Array.isArray(row?.variants) ? (row!.variants as ReasoningEffort[]) : [...EFFORTS];
-  const eff = effort ?? defaults.effort ?? (prefsEffort as ReasoningEffort | undefined);
-
-  useEffect(() => {
-    const el = ta.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = Math.min(180, el.scrollHeight) + 'px';
-  }, [text]);
-
-  const start = async () => {
-    if (busy) return;
-    if (!target) return void pickProject();
-    setBusy(true);
-    try {
-      if (await quickStart(text, target, modelId, effort)) setText('');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="quick-start">
-      <textarea
-        ref={ta}
-        rows={1}
-        value={text}
-        placeholder="Bạn muốn Muse làm gì hôm nay?"
-        aria-label="Yêu cầu cho session mới"
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            void start();
-          }
-        }}
-      />
-      <div className="quick-start-bar">
-        <Dropdown
-          title="Dự án cho session mới"
-          trigger={
-            <span className="chip">
-              <IconFolder size={13} /> {target ? baseName(target) : 'Chọn dự án'}
-            </span>
-          }
-          items={[
-            { header: 'Dự án' },
-            ...workspaces.map((w) => ({ label: baseName(w), hint: w, checked: samePath(w, target), onClick: () => setWs(w) })),
-            'sep' as const,
-            { label: 'Thêm dự án…', onClick: () => void pickProject() },
-          ]}
-        />
-        <Dropdown
-          title="Model cho session mới"
-          trigger={
-            <span className="chip">
-              <IconCpu size={13} /> {row?.displayLabel || model || 'model mặc định'}
-            </span>
-          }
-          items={[{ header: 'Model' }, ...(models?.models ?? []).map((m) => ({ label: m.displayLabel, hint: m.isDefault ? 'mặc định' : m.releaseDate || undefined, checked: m.modelId === model, onClick: () => setModelId(m.modelId) }))]}
-        />
-        <Dropdown
-          title="Mức suy luận"
-          trigger={
-            <span className="chip">
-              <IconSpark size={13} /> {eff || 'effort mặc định'}
-            </span>
-          }
-          items={[{ header: 'Mức suy luận' }, ...variants.map((v) => ({ label: v, checked: v === eff, onClick: () => setEffort(v) }))]}
-        />
-        <div className="grow" />
-        <button className="btn primary" onClick={() => void start()} disabled={busy} title="Mở session mới trong dự án đã chọn và gửi yêu cầu (Enter)">
-          Bắt đầu
-        </button>
-      </div>
-    </div>
-  );
-}
 
 function StepBars({ run }: { run: WorkflowRun }) {
   if (!run.total) return <div className="steps empty" aria-hidden="true" />;
@@ -125,7 +26,7 @@ function WorkflowsCard({ runs }: { runs: WorkflowRun[] }) {
     <section className="ui-card list-card">
       <header className="ui-card-head">
         <h3>Workflow đang chạy</h3>
-        <button className="link-btn" onClick={() => showScreen('workflows')}>
+        <button className="link-btn" onClick={() => openPopup('workflows')}>
           Xem tất cả <IconArrowRight size={13} />
         </button>
       </header>
@@ -156,11 +57,11 @@ function RecentCard() {
   return (
     <section className="ui-card list-card">
       <header className="ui-card-head">
-        <h3>Session gần đây</h3>
+        <h3>Cuộc trò chuyện gần đây</h3>
         <span className="muted small">Tất cả dự án</span>
       </header>
       {rows.length === 0 ? (
-        <p className="empty-text">{hostReady ? 'Chưa có session nào. Gõ yêu cầu ở trên để bắt đầu.' : 'Đang kết nối Muse CLI…'}</p>
+        <p className="empty-text">{hostReady ? 'Chưa có cuộc trò chuyện nào. Bấm "Cuộc trò chuyện mới" để bắt đầu.' : 'Đang kết nối Muse CLI…'}</p>
       ) : (
         rows.map((s) => (
           <button key={s.sessionId} className="list-row" onClick={() => void openSession(s.sessionId)}>
@@ -178,12 +79,66 @@ function RecentCard() {
   );
 }
 
-export function Dashboard() {
+/** A Home shortcut that opens a popup (Workflows, Tác vụ nền). */
+function ShortcutCard({ title, count, value, hint, icon, onOpen }: { title: string; count: number; value: ReactNode; hint: string; icon: ReactNode; onOpen: () => void }) {
+  return (
+    <button className="ui-card kpi shortcut" onClick={onOpen} aria-haspopup="dialog" title={`Mở ${title}`}>
+      <div className={`ring badge ${count ? '' : 'tone-neutral'}`} aria-hidden="true">
+        <span>{count ? count : icon}</span>
+      </div>
+      <div className="kpi-text">
+        <div className="kpi-title">{title}</div>
+        <div className="kpi-value">{value}</div>
+        <div className="kpi-hint">{hint}</div>
+      </div>
+      <IconArrowRight size={16} className="shortcut-go" />
+    </button>
+  );
+}
+
+/** What Muse CLI runs with right now; changes go through Settings. */
+function RuntimeCard() {
+  const host = useStore((s) => s.host);
+  const flags = useStore((s) => s.prefs?.hostFlags);
+  const auto = useStore((s) => !!s.prefs?.autoApprove);
+  const ready = host.status === 'ready';
+  const docker = ready && host.cli.source === 'docker';
+  const rows: Array<[string, string, 'ok' | 'warn' | '']> = [
+    ['Muse CLI', ready ? host.init.serverInfo.version : host.status === 'reconnecting' ? 'đang kết nối lại…' : 'chưa sẵn sàng', ready ? 'ok' : 'warn'],
+    ['Chạy ở', docker ? `Docker (${host.cli.container || 'container'})` : 'máy này', ''],
+    ['Sandbox', flags?.disableSandbox ? 'tắt' : 'bật', flags?.disableSandbox ? 'warn' : 'ok'],
+    ['Tự động cho phép', auto ? 'bật' : 'tắt', auto ? 'warn' : ''],
+  ];
+  return (
+    <section className="ui-card runtime-card" aria-labelledby="home-runtime">
+      <header className="ui-card-head">
+        <h3 id="home-runtime">
+          {docker ? <IconContainer size={15} /> : <IconMonitor size={15} />} Trạng thái runtime
+        </h3>
+        <button className="link-btn" onClick={() => setState({ modal: { kind: 'settings', tab: 'runtime' } })}>
+          Cài đặt <IconArrowRight size={13} />
+        </button>
+      </header>
+      <dl className="runtime-list">
+        {rows.map(([k, v, tone]) => (
+          <div key={k} className="runtime-row">
+            <dt>{k}</dt>
+            <dd className={tone ? `tone-${tone}` : undefined}>{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+/** Home (NAV-01): what the app opens on. Not a tab, no chat input. */
+export function Home() {
   const displayName = useStore((s) => s.prefs?.displayName ?? '');
   const account = useStore((s) => s.account);
   const runsAll = useStore((s) => collectWorkflows(s.views, s.sessions));
   const tasks = useStore((s) => s.taskRows);
   const workspaces = useStore((s) => s.prefs?.workspaces ?? NO_IDS);
+  const hostReady = useStore((s) => s.host.status === 'ready');
   // Same selector as the UsageRing; it also re-renders every 30 s (countdowns, greeting).
   const usage = useUsageModel();
 
@@ -204,26 +159,25 @@ export function Dashboard() {
     b ? (b.rolledOver ? `Đã đặt lại lúc ${clockLabel(b.resetsAtMs, tz)}` : `Đặt lại ${clockLabel(b.resetsAtMs, tz)} (sau ${untilTime(b.resetsAtMs)})${old}`) : 'Chưa có số liệu hạn mức';
 
   return (
-    <div className="screen dashboard">
+    <div className="screen home">
       <div className="screen-inner">
-        <div className="greet">
-          <h1>
-            {greeting()}, {name}
-          </h1>
-          <p className="sub">{summary}</p>
-        </div>
-
-        {workspaces.length === 0 ? (
-          <div className="quick-start empty">
-            <span className="muted">Thêm một thư mục dự án để bắt đầu session đầu tiên.</span>
-            <div className="grow" />
-            <button className="btn primary" onClick={() => void pickProject()}>
-              Thêm dự án…
-            </button>
+        <div className="home-hero">
+          <div className="greet">
+            <h1>
+              {greeting()}, {name}
+            </h1>
+            <p className="sub">{summary}</p>
           </div>
-        ) : (
-          <QuickStart />
-        )}
+          {workspaces.length === 0 ? (
+            <button className="btn primary home-new" onClick={() => void pickProject()}>
+              <IconPlus /> Thêm dự án…
+            </button>
+          ) : (
+            <button className="btn primary home-new" onClick={() => newDraft()} disabled={!hostReady} title="Mở một cuộc trò chuyện mới (Ctrl+T)">
+              <IconPlus /> Cuộc trò chuyện mới
+            </button>
+          )}
+        </div>
 
         <div className="bento">
           <Kpi
@@ -241,24 +195,30 @@ export function Dashboard() {
             value={week ? `${fmtPercent(week.remainingPercent)} còn lại` : '—'}
             hint={hint(usage.weekly)}
           />
-          <Kpi
-            title="Workflow đang chạy"
-            badge={runs.length}
+          <ShortcutCard
+            title="Workflows"
+            count={runs.length}
+            icon={<IconWorkflow size={22} />}
             value={steps.total ? `${steps.done}/${steps.total} bước` : runs.length ? 'đang chạy' : 'Không có'}
             hint={runs.length ? `trên ${runProjects || 1} dự án` : 'Trong các session đang mở'}
+            onOpen={() => openPopup('workflows')}
           />
-          <Kpi
+          <ShortcutCard
             title="Tác vụ nền"
-            tone="neutral"
-            badge={tasks.length}
+            count={tasks.length}
+            icon={<IconTaskList size={22} />}
             value={tasks.length ? <span className="kpi-clip">{tasks.slice(0, 2).map((t) => t.detail || t.label).join(', ')}</span> : 'Không có'}
             hint={tasks.length && tasks[0].startedAt ? `bắt đầu ${relTime(tasks[0].startedAt)}` : 'Lệnh chạy nền, mọi session'}
+            onOpen={() => openPopup('tasks')}
           />
         </div>
 
         <div className="cols">
-          <WorkflowsCard runs={runs} />
           <RecentCard />
+          <div className="home-side">
+            <RuntimeCard />
+            <WorkflowsCard runs={runs} />
+          </div>
         </div>
       </div>
     </div>

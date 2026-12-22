@@ -200,7 +200,8 @@ const EMPTY: Record<RunFilter, string> = {
   all: 'Chưa có workflow nào trong các session đang mở.',
 };
 
-export function WorkflowsScreen() {
+/** Workflows popup body (opened from the sidebar or Home; the popup carries the title). */
+export function WorkflowsView() {
   const views = useStore((s) => s.views);
   const sessions = useStore((s) => s.sessions);
   const [filter, setFilter] = useState<RunFilter>('all');
@@ -210,14 +211,9 @@ export function WorkflowsScreen() {
   const count = (f: RunFilter) => filterRuns(runs, f).length;
 
   return (
-    <div className="screen workflows">
-      <div className="screen-inner narrow">
+    <div className="workflows">
+      <div>
         <div className="screen-head">
-          <span className="screen-icon" aria-hidden="true">
-            <IconWorkflow size={20} />
-          </span>
-          <h1>Workflows</h1>
-          <div className="grow" />
           <Segmented<RunFilter>
             label="Lọc workflow"
             value={filter}

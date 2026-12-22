@@ -1,29 +1,28 @@
 import { useEffect, useState } from 'react';
 import { baseName, sessionTitle } from '../format';
-import { activateTab, closeOtherTabs, closeTab, cycleTab, getState, moveTab, newDraft, setState, showScreen, useStore, type Tab } from '../store';
-import { IconContainer, IconDashboard, IconPlus, IconX } from './Icons';
+import { activateTab, closeOtherTabs, closeTab, cycleTab, getState, moveTab, newDraft, setState, showHome, useStore, type Tab } from '../store';
+import { IconContainer, IconHome, IconPlus, IconX } from './Icons';
 import { StatusChip } from './ui';
 
-/** The fixed first tab: not draggable, not closable. */
-function DashboardTab() {
-  const active = useStore((s) => s.screen === 'dashboard');
+/** Home is not a tab (NAV-01): a button before the tabs, pressed while Home shows. */
+function HomeButton() {
+  const on = useStore((s) => s.activeView === 'home');
   return (
-    <div role="tab" aria-selected={active} tabIndex={active ? 0 : -1} className={`tab dash ${active ? 'active' : ''}`} title="Dashboard" onClick={() => showScreen('dashboard')} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && showScreen('dashboard')}>
-      <IconDashboard size={14} />
-      <span className="tab-title">Dashboard</span>
-    </div>
+    <button className={`icon-btn tab-home ${on ? 'on' : ''}`} aria-label="Trang chủ" aria-pressed={on} title="Trang chủ" onClick={showHome}>
+      <IconHome size={16} />
+    </button>
   );
 }
 
 function TabItem({ tab, index, onMenu }: { tab: Tab; index: number; onMenu: (key: string, x: number, y: number) => void }) {
-  const active = useStore((s) => s.screen === 'chat' && s.activeTab === tab.key);
+  const active = useStore((s) => s.activeView === 'chat' && s.activeTab === tab.key);
   const row = useStore((s) => (tab.sessionId ? s.sessions.find((x) => x.sessionId === tab.sessionId) : undefined));
   const view = useStore((s) => (tab.sessionId ? s.views[tab.sessionId] : undefined));
   const multiWs = useStore((s) => new Set(s.tabs.map((t) => t.workspace.toLowerCase())).size > 1);
   const [dragOver, setDragOver] = useState(false);
 
   const firstPrompt = view ? view.order.map((k) => view.items[k]).find((i) => i?.kind === 'userMessage')?.text : undefined;
-  const title = tab.sessionId ? sessionTitle(row?.name || row?.title || row?.firstUserPrompt ? row : { firstUserPrompt: firstPrompt }) : 'Session mới';
+  const title = tab.sessionId ? sessionTitle(row?.name || row?.title || row?.firstUserPrompt ? row : { firstUserPrompt: firstPrompt }) : 'Cuộc trò chuyện mới';
   const running = !!view?.activeTurnId || row?.status === 'running';
   const attention = Object.keys(view?.approvals || {}).length + Object.keys(view?.inputs || {}).length > 0;
 
@@ -116,7 +115,7 @@ function TabMenu({ menu, onClose }: { menu: { key: string; x: number; y: number 
           <div className="dropdown-sep" />
           <button className="dropdown-item" role="menuitem" onClick={run(() => newDraft(tab.workspace))}>
             <span className="check" />
-            <span className="label">Session mới trong {baseName(tab.workspace)}</span>
+            <span className="label">Cuộc trò chuyện mới trong {baseName(tab.workspace)}</span>
           </button>
         </>
       )}
@@ -155,16 +154,16 @@ export function TabBar() {
   // Ctrl+T new tab, Ctrl+W close, Ctrl+Tab / Ctrl+Shift+Tab cycle, Ctrl+1..9 jump.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.altKey || getState().modal) return;
+      if (!e.ctrlKey || e.altKey || getState().modal || getState().popup) return;
       const k = e.key.toLowerCase();
       if (k === 't' && !e.shiftKey) {
         e.preventDefault();
         newDraft();
       } else if (k === 'w') {
         e.preventDefault();
-        // The Dashboard tab cannot be closed; Ctrl+W only closes a session tab being shown.
+        // Ctrl+W only closes the tab whose chat is shown (never from Home).
         const a = getState().activeTab;
-        if (a && getState().screen === 'chat') closeTab(a);
+        if (a && getState().activeView === 'chat') closeTab(a);
       } else if (e.key === 'Tab') {
         e.preventDefault();
         cycleTab(e.shiftKey ? -1 : 1);
@@ -183,8 +182,8 @@ export function TabBar() {
 
   return (
     <div className="tabbar">
-      <div className="tabs-scroll" role="tablist" aria-label="Dashboard và session đang mở">
-        <DashboardTab />
+      <HomeButton />
+      <div className="tabs-scroll" role="tablist" aria-label="Cuộc trò chuyện đang mở">
         {tabs.map((t, i) => (
           <TabItem key={t.key} tab={t} index={i} onMenu={(key, x, y) => setMenu({ key, x, y })} />
         ))}

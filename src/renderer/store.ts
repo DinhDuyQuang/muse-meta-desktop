@@ -34,6 +34,7 @@ import type { AutoKind } from '../shared/auto-model';
 import { classify as classifyInput, pick as pickAuto } from './auto-model';
 import { classifyRefresh, type UsageCheck } from './usage-model';
 import { afterRead, pageGap, spliceGap, type GapPage, type ViewEvent } from './view-gap';
+import { afterClose, afterOpen, normalize, showHome as homeNav, type ActiveView, type Nav } from './nav';
 
 // ---------------------------------------------------------------------------
 // State
@@ -86,8 +87,8 @@ export interface Toast {
 
 /** Right Sidebar panels. The allowance lives in the UsageRing popover next to the composer. */
 export type Panel = null | 'status' | 'tasks';
-/** What the main area shows. The app always opens on the Dashboard. */
-export type Screen = 'dashboard' | 'chat' | 'workflows' | 'tasks';
+/** Workflows and Tác vụ nền open on top of Home or the chat (they are not screens). */
+export type Popup = null | 'workflows' | 'tasks';
 export type ModalState =
   | null
   | { kind: 'settings'; tab?: string }
@@ -177,8 +178,10 @@ export interface State {
   host: HostState;
   /** What the connected CLI serves (main's capability registry); null while no host is ready. */
   caps: CapabilitySnapshot | null;
-  screen: Screen;
-  /** Latest root sessions across every project (Dashboard), ids into `sessions`. */
+  /** Home or the chat of the active tab (nav.ts). The app always opens on Home, with no tab. */
+  activeView: ActiveView;
+  popup: Popup;
+  /** Latest root sessions across every project (Home), ids into `sessions`. */
   recentIds: string[];
   /** Background tasks of every open session (see tasks.ts). */
   taskRows: TaskRow[];
@@ -235,7 +238,8 @@ export interface State {
 const initial: State = {
   host: { status: 'idle' },
   caps: null,
-  screen: 'dashboard',
+  activeView: 'home',
+  popup: null,
   recentIds: NO_IDS,
   taskRows: NO_TASKS,
   taskError: '',
@@ -718,8 +722,9 @@ async function fillGap(sessionId: string, after: string, next: string): Promise<
 
 export async function bootstrap(): Promise<void> {
   const [prefs, cliFiles, host, db] = await Promise.all([muse.prefs.get(), muse.cli.files(), muse.host.state(), muse.db.status()]);
-  setState({ prefs, cliFiles, host, db });
-  restoreTabs(prefs);
+  // NAV-01: always Home with no tab. The `openTabs`/`activeTabIndex` values a
+  // previous version saved are neither read nor written (they stay in state.json).
+  setState({ prefs, cliFiles, host, db, tabs: [], activeTab: null, activeView: 'home' });
   const onHost = (h: HostState) => {
     const wasReady = state.host.status === 'ready';
     const wasReconnecting = state.host.status === 'reconnecting';
@@ -786,8 +791,6 @@ async function onHostReady(): Promise<void> {
   // still lists the session until the next host start rebuilds its index.
   await refreshSessions();
   void loadRecentSessions();
-  // Restored tabs open read-only (session/read): no lease, no durable record.
-  for (const t of state.tabs) if (t.sessionId && !state.views[t.sessionId]) void loadView(t.sessionId);
   // After a reconnect/restart, views already shown are re-read from the new host (still read-only):
   // they show what the CLI actually recorded, e.g. whether a prompt sent while the host went down landed.
   if (again) for (const id of Object.keys(state.views)) void loadView(id, true);
@@ -1047,34 +1050,47 @@ export async function removeWorkspace(dir: string): Promise<void> {
 let tabSeq = 1;
 const newKey = () => `t${Date.now().toString(36)}${tabSeq++}`;
 
-function persistTabs(): void {
-  const s = state;
-  if (!s.prefs) return;
-  const openTabs = s.tabs.map((t) => (t.sessionId ? { kind: 'session' as const, sessionId: t.sessionId, workspace: t.workspace } : { kind: 'draft' as const, workspace: t.workspace }));
-  const activeTabIndex = Math.max(0, s.tabs.findIndex((t) => t.key === s.activeTab));
-  void muse.prefs.set({ openTabs, activeTabIndex }).then((prefs) => setState({ prefs }));
-}
-
-/** Mirrors the facts of tab `key` into activeId/project/draft without changing the screen. */
+/** Mirrors the facts of tab `key` into activeId/project/draft without changing the view. */
 function selectTab(key: string | null): void {
   const tab = key ? state.tabs.find((t) => t.key === key) : undefined;
   const project = tab?.workspace || '';
   const changedWs = project !== state.project;
   setState({ activeTab: tab?.key ?? null, activeId: tab?.sessionId ?? null, project, draft: tab?.draft ?? {}, ...(changedWs ? { projectBranch: null } : {}) });
   if (changedWs && project) void muse.fs.gitBranch(project).then((b) => state.project === project && setState({ projectBranch: b }));
-  persistTabs();
+}
+
+const navOf = (s: State): Nav => ({ activeView: s.activeView, activeTab: s.activeTab });
+
+/** Applies a navigation result (nav.ts): selects its tab and shows its view. */
+function applyNav(next: Nav): void {
+  const fixed = normalize(next, state.tabs);
+  if (fixed.activeTab !== state.activeTab) selectTab(fixed.activeTab);
+  const toHome = fixed.activeView === 'home' && state.activeView !== 'home';
+  setState({ activeView: fixed.activeView });
+  if (toHome) void loadRecentSessions();
 }
 
 /** Makes `key` the active tab and shows the chat. */
 export function activateTab(key: string | null): void {
+  if (!key) return applyNav(normalize(navOf(state), state.tabs));
   selectTab(key);
-  setState({ screen: 'chat' });
+  applyNav(afterOpen(navOf(state), key));
+  // Opening a chat from the Workflows / Tác vụ nền popup shows that chat.
+  if (state.popup) setState({ popup: null });
 }
 
-/** Switches the main area (Dashboard, chat, Workflows, Tác vụ nền, File Explorer). */
-export function showScreen(screen: Screen): void {
-  setState({ screen });
-  if (screen === 'dashboard') void loadRecentSessions();
+/** Shows Home; open tabs stay open (NAV-02). */
+export function showHome(): void {
+  applyNav(homeNav(navOf(state)));
+}
+
+/** Opens Workflows or Tác vụ nền on top of the current view. */
+export function openPopup(kind: Exclude<Popup, null>): void {
+  setState({ popup: kind });
+}
+
+export function closePopup(): void {
+  setState({ popup: null });
 }
 
 function updateActiveTab(patch: Partial<Tab>): void {
@@ -1084,18 +1100,7 @@ function updateActiveTab(patch: Partial<Tab>): void {
   selectTab(key);
 }
 
-/** Restores the saved tabs (read-only until the user acts); the app still opens on the Dashboard. */
-function restoreTabs(prefs: DesktopPrefs): void {
-  const tabs: Tab[] = (prefs.openTabs || [])
-    .filter((t) => t && typeof t.workspace === 'string')
-    .map((t) => ({ key: newKey(), sessionId: t.kind === 'session' && t.sessionId ? t.sessionId : null, workspace: t.workspace, draft: {} }));
-  if (!tabs.length && prefs.lastProject) tabs.push({ key: newKey(), sessionId: null, workspace: prefs.lastProject, draft: {} });
-  setState({ tabs });
-  selectTab(tabs[Math.min(prefs.activeTabIndex || 0, tabs.length - 1)]?.key ?? null);
-  setState({ screen: 'dashboard' });
-}
-
-/** Latest root sessions of every project for the Dashboard (one read-only `session/list`). */
+/** Latest root sessions of every project for Home (one read-only `session/list`). */
 export async function loadRecentSessions(): Promise<void> {
   if (state.host.status !== 'ready') return;
   const r = await read<{ sessions: Session[] }>('session/list', { limit: 12 });
@@ -1104,28 +1109,6 @@ export async function loadRecentSessions(): Promise<void> {
   mergeRows(rows);
   const ids = rows.map((x) => x.sessionId);
   if (ids.join() !== state.recentIds.join()) setState({ recentIds: ids.length ? ids : NO_IDS });
-}
-
-/**
- * Dashboard "Bắt đầu": a draft tab in `workspace` with the chosen model and
- * effort, then the prompt is sent (runs from the Start click).
- */
-export async function quickStart(text: string, workspace: string, modelId?: string, effort?: ReasoningEffort): Promise<boolean> {
-  if (!workspace) {
-    toast('Hãy thêm một thư mục dự án trước.', 'error');
-    return false;
-  }
-  newDraft(workspace);
-  const draft: Draft = { ...state.draft };
-  if (modelId) draft.modelId = modelId;
-  if (effort) draft.effort = effort;
-  updateActiveTab({ draft });
-  setState({ screen: 'chat' });
-  if (!text.trim()) return true;
-  const ok = await sendPrompt(text.trim(), []);
-  // The Dashboard box is gone once the chat shows: keep the prompt in the chat composer instead.
-  if (!ok) seedComposer(text.trim());
-  return ok;
 }
 
 /** Opens a new draft tab ("Session mới") in a workspace (defaults to the active one). */
@@ -1187,19 +1170,17 @@ function openTabFor(sessionId: string, workspace: string): void {
  * running in the CLI, and its view stays cached so reopening shows it again.
  */
 export function closeTab(key: string): void {
-  const i = state.tabs.findIndex((t) => t.key === key);
-  if (i < 0) return;
-  const tabs = state.tabs.filter((t) => t.key !== key);
-  setState({ tabs });
-  if (state.activeTab === key) selectTab((tabs[i] || tabs[i - 1])?.key ?? null);
-  else persistTabs();
-  // Last tab closed while chatting: back to the Dashboard.
-  if (!tabs.length && state.screen === 'chat') showScreen('dashboard');
+  const before = state.tabs;
+  if (!before.some((t) => t.key === key)) return;
+  // Next tab = right neighbour, else left; the last tab closed shows Home (NAV-02).
+  const next = afterClose(navOf(state), before, key);
+  setState({ tabs: before.filter((t) => t.key !== key) });
+  applyNav(next);
 }
 
 export function closeOtherTabs(key: string): void {
   setState((s) => ({ tabs: s.tabs.filter((t) => t.key === key) }));
-  selectTab(key);
+  applyNav({ activeView: state.activeView, activeTab: key });
 }
 
 export function moveTab(from: string, to: string): void {
@@ -1212,7 +1193,6 @@ export function moveTab(from: string, to: string): void {
     tabs.splice(b, 0, t);
     return { tabs };
   });
-  persistTabs();
 }
 
 export function cycleTab(dir: 1 | -1): void {
