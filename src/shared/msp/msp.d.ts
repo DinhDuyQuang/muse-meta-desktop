@@ -1,3 +1,4 @@
+// Muse CLI: 1.5.1-R11278.1 (muse schema generate-ts --experimental, via npm run gen:msp)
 // Muse Session Protocol (MSP) v1 TypeScript declarations.
 // EXPERIMENTAL surface — includes experimentalApi-gated types
 // (calls fail `experimentalRequired` without the opt-in);
@@ -442,18 +443,13 @@ export interface ApprovalRequestParams {
   currentRequirementId: ApprovalRequirementRef;
   /** The `toolCall` view item waiting on this approval. */
   itemId: string;
-  /** `true` when the automated LLM judge saw this request first and handed it to a person without deciding. A display hint only. The host sends it as `false` when it re-issues the request after a restart or on `session/resume`; a re-send for a later stage keeps it. */
+  /** `true` when the automated LLM judge saw this request first and handed it to a person: it could not decide, or it decided but its decision was not applied (spec 8609 FR-132856-2). A display hint only. The host sends it as `false` when it re-issues the request after a restart or on `session/resume`; a re-send for a later stage keeps it. */
   judgeEscalated: boolean;
-  /**
-   * The name of the node the action would run on (spec 96166 FR-046, ADR 96166 D5 item 7). **Experimental** (`approval/requested.node`). Absent means the action would run on the host's own machine: every action in a session that never had a remote node, and an action bound for the host's own machine in a session that has had one. Never `local`, and absence never means the default node.
-   * @experimental
-   */
-  node?: string;
   /** `true` when this approval guards a write to a protected file. Only allow-once and reject choices are offered, and a decision is accepted only while at least one client is subscribed to the session. */
   protectedWrite: boolean;
   /** The tool call's arguments as a string, usually JSON. With `toolName`, it lets a client show a subject whose `kind` it does not recognize. */
   rawArgs: string;
-  /** The judge's escalation reason as one bounded display line (ADR 8609 D3: first sentence, whitespace controls folded, other control and format scalars stripped, 100 extended grapheme clusters max). Present only on a request released by a valid structured `escalate` with a non-blank judge rationale; absent on every other approval. A display hint only, like `judge_escalated`: it never authorizes anything. */
+  /** The judge's escalation reason as one bounded display line (ADR 8609 D3: first sentence, whitespace controls folded, other control and format scalars stripped, 100 extended grapheme clusters max). Present only on a request released by a valid structured `escalate`, or by a `refuse` whose decision was not applied (spec 8609 FR-132856-2), with a non-blank judge rationale; absent on every other approval. A display hint only, like `judge_escalated`: it never authorizes anything. */
   reviewerReason?: string;
   /** The owning session. For a subagent's approval shown on the parent, this is the parent session. */
   sessionId: string;
@@ -707,7 +703,7 @@ export type BackgroundState = "backgrounded" | (string & {});
  * @experimental
  */
 export interface BackgroundStatus {
-  /** The result JSON text committed at the yield, which the backgrounded row body renders; a shell call's later emissions carry it verbatim (ADR 98547 D1). The flip gate requires non-empty detail (the fold always sets it); a state-only member leaves the row alone. */
+  /** The result text the backgrounded row body renders (ADR 98547 D1). While a shell call is open, its flip and every later emission carry the result JSON text committed at the yield. Its final `item/completed` and settled history carry the committed run-stream result instead, which a `PostToolUse` hook may have rewritten to plain text, unless that result was cut to the budget or arrived after the call ended. The flip gate requires non-empty detail (the fold always sets it); a state-only member leaves the row alone. */
   detail?: string;
   /** The item's background presentation state. */
   state: BackgroundState;
@@ -824,8 +820,108 @@ export interface BranchState {
   workspaceRoot: string;
 }
 
-/** A grantable capability name. Open: the experimental-only `rawLog` entry joins the stable domain as an additive open-enum extension when it graduates — closed would make that a retype. Experimental values (`experimentalApi` opt-in only): `peerMessaging`, `rawLog`, `rawLogPhysical`, `journal`, `daemonVacate`, `launchContext`, `runningHooks`, `pluginReplyCalls`, `computerUseLiveView`, `skillProvider`, `sessionMcpCallPolicy`. */
-export type CapabilityName = "userShell" | "sessionMcp" | "sessionListStream" | "feedback" | "computerUseSetup" | "computerUseHostSetup" | "sessionRename" | "peerMessaging" | "rawLog" | "rawLogPhysical" | "journal" | "daemonVacate" | "launchContext" | "runningHooks" | "pluginReplyCalls" | "computerUseLiveView" | "skillProvider" | "sessionMcpCallPolicy" | (string & {});
+/**
+ * One bundled skill package in a session's cut. No executable bit exists anywhere in the entry, so scripts run through their interpreter.
+ * @experimental
+ */
+export interface BundledSkillEntry {
+  /** The declared argument hint, at most 256 characters; absent on the same terms as `title`. */
+  argumentHint?: string;
+  /** The frontmatter description with the hosted loader directives already neutralized by the host, 1 to 1,024 characters. Every `bundled:<token>` goes too, including one naming another skill: it becomes the token itself, whether the skill it names is in this session's cut or not (FR-148437-2). Bodies stay byte-exact under their digests; only this catalog text is rewritten. */
+  description: string;
+  /** Every file, sorted by path, `SKILL.md` always among them. Absent when the client named this `packageDigest` in `knownPackageDigests` — the cheap same-digest answer. At most 2048 items. */
+  files?: BundledSkillFile[];
+  /** Whether the model may load it. */
+  modelInvocable: boolean;
+  /** The frontmatter name the catalog shows. */
+  name: string;
+  /** `sha256:<64 lowercase hex>` over the whole package. A read carries it back, and the host refuses a mismatch rather than serving different bytes. */
+  packageDigest: string;
+  /** The compiled plugin that contributes the skill. */
+  pluginId: string;
+  /** The skill's id within that plugin. */
+  skillId: string;
+  /** The declared human-readable name, at most 128 characters; absent when the skill declares none or declares a longer one. */
+  title?: string;
+  /** Whether the person may load it by name. */
+  userInvocable: boolean;
+}
+
+/**
+ * One file in a bundled skill package.
+ * @experimental
+ */
+export interface BundledSkillFile {
+  /** `sha256:<64 lowercase hex>` of the file's bytes. */
+  digest: string;
+  /** The package-relative path, at most 240 ASCII bytes. It's the only spelling a read accepts. */
+  path: string;
+  /** The file's size in bytes. Range 0–524288 inclusive. */
+  size: number;
+}
+
+/**
+ * `bundledSkills/list` params: the bundled packages one loaded session's frozen cut admitted.
+ * @experimental
+ */
+export interface BundledSkillsListParams {
+  /** Package digests the client already holds, at most 256, each `sha256:` plus 64 lowercase hex. A row whose `packageDigest` the client named here drops its `files`; omitted means it holds none. At most 256 items. */
+  knownPackageDigests?: string[];
+  /** The session whose frozen cut answers. */
+  sessionId: string;
+}
+
+/**
+ * `bundledSkills/list` result: every package in the cut, sorted by `(pluginId, skillId)`. There's no paging; a listing past the whole-response bound refuses instead.
+ * @experimental
+ */
+export interface BundledSkillsListResult {
+  /** The session's bundled skills, at most 256. At most 256 items. */
+  skills: BundledSkillEntry[];
+}
+
+/**
+ * `bundledSkills/readFile` params: one exact file from one package in the session's cut, pinned by the digest the client imported.
+ * @experimental
+ */
+export interface BundledSkillsReadFileParams {
+  /** The imported package digest; a mismatch refuses. */
+  packageDigest: string;
+  /** A listed path, exactly as listed. The host normalizes nothing, so an unlisted spelling is simply a miss. */
+  path: string;
+  /** The listed row's plugin. */
+  pluginId: string;
+  /** The session whose frozen cut answers. */
+  sessionId: string;
+  /** The listed row's skill. */
+  skillId: string;
+}
+
+/**
+ * `bundledSkills/readFile` result: the whole file, which the package caps already bound. Ranges and script materialization belong to the client's door tool, where its result cap lives. Exactly one of `text` or `blob` is present.
+ * @experimental
+ */
+export interface BundledSkillsReadFileResult {
+  /** The file's bytes, base64, when they aren't UTF-8. */
+  blob?: string;
+  /** `sha256:<64 lowercase hex>` of the file's bytes. */
+  digest: string;
+  /** Echoes the pinned package digest. */
+  packageDigest: string;
+  /** Echoes the file's listed path. */
+  path: string;
+  /** Echoes the package's plugin. */
+  pluginId: string;
+  /** The file's size in bytes. Range 0–524288 inclusive. */
+  size: number;
+  /** Echoes the package's skill. */
+  skillId: string;
+  /** The file as UTF-8 text; exactly one of `text` or `blob`. */
+  text?: string;
+}
+
+/** A grantable capability name. Open: the experimental-only `rawLog` entry joins the stable domain as an additive open-enum extension when it graduates — closed would make that a retype. Experimental values (`experimentalApi` opt-in only): `peerMessaging`, `rawLog`, `rawLogPhysical`, `journal`, `daemonVacate`, `launchContext`, `runningHooks`, `pluginReplyCalls`, `computerUseLiveView`, `skillProvider`, `sessionMcpCallPolicy`, `feedbackSolicitation`, `bundledSkills`. */
+export type CapabilityName = "userShell" | "sessionMcp" | "sessionListStream" | "feedback" | "computerUseSetup" | "computerUseHostSetup" | "sessionRename" | "peerMessaging" | "rawLog" | "rawLogPhysical" | "journal" | "daemonVacate" | "launchContext" | "runningHooks" | "pluginReplyCalls" | "computerUseLiveView" | "skillProvider" | "sessionMcpCallPolicy" | "feedbackSolicitation" | "bundledSkills" | (string & {});
 
 /** A served checkpoint-prune boundary (spec 13929 amendment FR-50042-1; ADR 50042 D3): `through_item_id` names the last first-opened item that opened strictly before the boundary checkpoint event. */
 export interface CheckpointBoundary {
@@ -1051,8 +1147,8 @@ export type CommandAckStatus = "accepted" | "noop";
 /** The SS3.1.2 ack `status`: `accepted` for every admitted command. `session/compact` is the one method that may additionally answer `noop` ([`crate::method::runtime::CompactStatus`]); no other command uses another status (tdd SS3.1.2). */
 export type CommandStatus = "accepted" | (string & {});
 
-/** `session/compact`'s ack status (tdd SS3.7): the one method that may answer `noop` in addition to the SS3.1.2 `accepted`. A noop is a success, not an error, and it is durably settled like any other outcome. Experimental values (`experimentalApi` opt-in only): `queued`. */
-export type CompactStatus = "accepted" | "noop" | "queued" | (string & {});
+/** `session/compact`'s ack status (tdd SS3.7): the one method that may answer `noop` in addition to the SS3.1.2 `accepted`. A noop is a success, not an error, and it is durably settled like any other outcome. Experimental values (`experimentalApi` opt-in only): `queued`, `steered`. */
+export type CompactStatus = "accepted" | "noop" | "queued" | "steered" | (string & {});
 
 /** Compaction outcome (tdd SS4.5.10, the SS3.7 vocabulary). Open. */
 export type CompactionOutcome = "compacted" | "noop" | "failed" | "cancelled" | (string & {});
@@ -1336,6 +1432,25 @@ export interface ContinuePausedSource {
 }
 
 /**
+ * One `crashCancelledCalls` entry on `session/resume` (ADR 99562 D1): a call a crash cut off, whose outcome is unknown — it may have run.  The protocol defines two kind-discriminated entry shapes (`{kind: "tool", name}` / `{kind: "userShell", commandText}`). This type is one flat object with both members optional, as for `PendingRequestPointer`, because the v1 model names no object-variant union; the serialized JSON is the same, but the published schema also accepts `{"kind":"tool","commandText":…}` and an entry carrying neither member. A host never serves either. A client skips an entry it cannot name — a kind it does not know, or one missing its kind's member — and still shows the rest.
+ * @experimental
+ */
+export interface CrashCancelledCall {
+  /** Present on a `userShell` entry: the recorded command the person typed, verbatim and without the leading `!`. */
+  commandText?: string;
+  /** Which kind of call the crash cut off. */
+  kind: CrashCancelledCallKind;
+  /** Present on a `tool` entry: the name the notice shows for the call. */
+  name?: string;
+}
+
+/**
+ * The `crashCancelledCalls` discriminator. Open enum, values `tool` and `userShell`.
+ * @experimental
+ */
+export type CrashCancelledCallKind = "tool" | "userShell" | (string & {});
+
+/**
  * `cronQuarantine` on `session/resume` (ADR 72647 D1): this resume's own load opened the session cron store and quarantined a corrupt database.
  * @experimental
  */
@@ -1486,6 +1601,11 @@ export interface EffectiveApprovalModeState {
 
 /** The latest effective-model fact in the snapshot (tdd SS4.9.1). */
 export interface EffectiveModel {
+  /**
+   * Experimental: the fallback cause beside `source: "policy"`; absent when none is proven.
+   * @experimental
+   */
+  fallback?: ModelFallbackCause;
   /** The selected model. */
   modelId: string;
   /** The selected provider; `null` when the selection names none. */
@@ -1576,6 +1696,11 @@ export interface ErrorData {
    */
   failureKind?: string;
   /**
+   * The fork validation kind behind a rewind publication failure, on the `attempt.error` a `session/rewindRead` result carries for a failed attempt whose publication the materializer refused (ADR 50280 D-122765-fork-validation-kind, #122765): the SS2.5.7 branch-validation code word, the same vocabulary `session/fork` serves as `data.reason` (`write_failed`, `invalid_cut`, ...). Beside the row's own `reason` (`rewind_publication_failed` or `rewind_publication_mismatch`), never in its place. Absent when the failure had no fork validation kind (the publication never ran) and on every other error. An unknown word (a newer host) is shown, never branched on.
+   * @experimental
+   */
+  forkValidationError?: string;
+  /**
    * The gate that is off, on the `methodNotFound` refusal of a verb that follows a host gate (tdd SS3.43, ADR 94273 D5), so a client can tell it from an old host's `methodNotFound`, which has no `gate`.
    * @experimental
    */
@@ -1609,6 +1734,11 @@ export interface ErrorData {
    * @experimental
    */
   nextAvailable?: RecordPosition;
+  /**
+   * The words that tell the user what to do next, on a branch refusal that no lost record can cause (#144827): a `session/fork` or `session/sideChat` error, and the `attempt.error` of a `session/rewindRead` result whose publication the materializer refused so. The value is the refused turn's own text: "This chat cannot take another turn because its saved history is out of order. To continue, fork the original chat again." Absent on every other error, never null or empty. A client shows the words after its own refusal text and never branches on them. The host leaves it out for a connection without `experimentalApi`.
+   * @experimental
+   */
+  nextStep?: string;
   /** The requested `outputRef.id`, on the same `item/readOutput` arms. */
   outputRef?: string;
   /**
@@ -1703,6 +1833,27 @@ export interface ExternalWaitView {
 
 /** `feedback/submit` classification (tdd SS3.25): the four TUI classes in camelCase wire spelling. **Closed**: a client-selected param vocabulary (#22785 E2). */
 export type FeedbackClassification = "bug" | "badResult" | "goodResult" | "other";
+
+/**
+ * `feedback/solicited` occasion (ADR 135550 D1, FR-135550-12, experimental): the boundary the ask rides. **Open**: a server-produced vocabulary, so a client that does not know a value ignores the notification.
+ * @experimental
+ */
+export type FeedbackSolicitationOccasion = "turnSettle" | "compactionWait" | (string & {});
+
+/**
+ * `feedback/solicited` params (ADR 135550 D1, FR-135550-12, experimental): the host asks an attached client to suggest its own feedback flow. Outside the view stream: no `viewCursor`, no `sourceRange`, no acknowledgement, and no replay or restatement on resume. Delivered only to connections holding the `feedbackSolicitation` capability.
+ * @experimental
+ */
+export interface FeedbackSolicitedParams {
+  /** The host-owned one-line copy. Clients render it as plain text. */
+  message: string;
+  /** The boundary the ask rides. */
+  occasion: FeedbackSolicitationOccasion;
+  /** The root session the ask is about. */
+  sessionId: string;
+  /** The host-minted opaque id of this ask, for client deduplication only. */
+  solicitationId: string;
+}
 
 /** `feedback/submit` result `outcome` (tdd SS3.25): how one confirmed submit resolved, mirroring the TUI `FeedbackSubmitOutcome` taxonomy. **Open**: a server-produced result vocabulary (#22785 E2) — an older client reading a newer value it does not know follows the open-enum tolerance rule instead of rejecting it. */
 export type FeedbackSubmitOutcome = "uploaded" | "recorded" | "acceptedWithoutReceipt" | "trackingFailed" | "trackingUncertain" | "dark" | "disabled" | "noCredential" | "authRejected" | "rateLimited" | "failed" | (string & {});
@@ -1874,14 +2025,16 @@ export interface HookCatalogEntry {
  * @experimental
  */
 export interface HookDeclaration {
-  /** The agent's hook event for the plugin event, as `hook/list` spells it: only `sessionStart`, `userPromptSubmit`, `preToolUse`, `postToolUse` and `stop` are hook events of a plugin. */
+  /** The agent's hook event for the plugin event, as `hook/list` spells it: only `sessionStart`, `userPromptSubmit`, `preToolUse`, `postToolUse`, `preCompact`, `postCompact` and `stop` are hook events of a plugin (FR-135621-8). */
   event: HookEventName;
   /** The hook's `contributes.hooks[].id`. */
   hookId: string;
-  /** A tool name pattern, only for `preToolUse` and `postToolUse`. */
+  /** A tool name pattern for `preToolUse` and `postToolUse`, or a compaction trigger for `preCompact` and `postCompact`: `soft`, `hard` or `manual`, where `auto` matches `soft` and `hard` (FR-135621-8). */
   matcher?: string;
   /** The plugin's ID. */
   pluginId: string;
+  /** Text the host shows the person while the hook runs, never the model (FR-135621-8). A plain string with no length bound here: the host sanitizes it as a command hook's `statusMessage`, cuts a longer one to 1,000 characters, and reads blank text as no status. */
+  statusMessage?: string;
   /** The hook's deadline in milliseconds; 2,000 when absent. Range 1–10000 inclusive. */
   timeoutMs?: number;
 }
@@ -1956,6 +2109,8 @@ export interface HookRequestResult {
   prompt?: string;
   /** Why, for `deny`, `ask` and `block`. */
   reason?: string;
+  /** A note the host shows only to the person, in a `preCompact` or `postCompact` answer (FR-135621-9). A plain string with no length bound here: the host sanitizes and redacts it and cuts a longer one inside 1,000 characters with a truncation marker as the warning. The host reader refuses it in every other answer. */
+  systemMessage?: string;
 }
 
 /** `hookRun` durable outcome (tdd SS4.5.11). Open: new outcomes are additive, and clients MUST render unknown values generically. */
@@ -2176,11 +2331,6 @@ export interface Item {
   monitorId?: string;
   /** `scheduledFire`: the next scheduled epoch in milliseconds; absent on a final delivery (tdd SS4.5.17; ADR 45446 D2). */
   nextFireAtMs?: number;
-  /**
-   * `toolCall`: the name of the remote node this call is dispatched to (spec 96166 FR-046, ADR 96166 D5 item 7). **Experimental** (`Item.node`). Present once a dispatch to that node is recorded for the call. Absent while none is: a call on the host's own machine (in a session that never had a remote node this keeps today's bytes), or a remote call that is not dispatched yet, or was refused or failed before its dispatch; its approval request, when one was made, names the node. Never `local`, and absence never means the default node.
-   * @experimental
-   */
-  node?: string;
   /** `systemNotice`: an optional open machine code for what happened, minted per origin by the slice that adds its producer; omitted for `monitor` and for `hook` (tdd SS4.5.23). */
   noticeKind?: string;
   /** `systemNotice`: the producing family, so a client routes a notice without parsing its text (tdd SS4.5.23). Absent means the server named no origin: render generically, never infer one. */
@@ -2303,6 +2453,8 @@ export interface Item {
   subagentId?: string;
   /** `compaction`: opaque provenance string naming the compaction boundary. Also a compaction-anchored read anchor, accepted by `session/resume` and `view/page`. Still opaque — clients relay it, never parse it. */
   summarizedThrough?: string;
+  /** `compaction`: completed items only — the provider-reported usage of the compaction's summary call(s), copied from the installed record's `summarizer_usage` in the `session/tokenUsage` `usage` shape (tdd SS4.6.5), with `cacheWriteTokens`/`cacheReadTokens` only when the record saved that split. Absent when no summary call reported usage. */
+  summarizerUsage?: TokenUsage;
   /** `reasoning`: one entry per summary part; part *n* streams via `item/delta` field `"summary.n"` (part boundary = index change). */
   summary?: string[];
   /** `reminderChild`: the linked task id. Unresolved `bodyCompletion` items also set it (FR-87062-1: the diagnostic names the task whose join did not hold). */
@@ -2342,6 +2494,11 @@ export interface Item {
   visibleOutput?: string;
   /** `agentMessage`: the Monitor source descriptions for the wake turn's first answer (ADR 62265 D1, #62265) — stripped, bounded, one entry per arming drain in drain order. Absent (or empty) means untagged: the row renders the ordinary untagged shape. The client scrubs per part before joining. */
   wakeSourceDescriptions?: string[];
+  /**
+   * `toolCall`: `true` on a `monitor` call whose start result was handed over while its watch was running, from that open `item/updated` on, its `item/completed` and history snapshots included. **Experimental** (`Item.watchStarted`). Absent otherwise; absence alone never means a refused start (amendment 142630).
+   * @experimental
+   */
+  watchStarted?: boolean;
   /** `toolCall`: the task's Work ID, verbatim: the registered ManagedBash id (`work.v2.managed_bash.sha256.…`), or, on a `cancelled` monitor stopped by hand, the id its stop carries (`work.v2.monitor.sha256.…`); absent otherwise (tdd SS4.5.5, ADR 50041 D20, D30). Stable from day one: no `x-msp-stability` marker. The host serves it at the later of the task terminal and the inbox admission (D21); absence keeps the client's v1 derivation. */
   workId?: string;
   /** `subagent`/`workflow`: the owning durable workflow run id (opaque string — not a UUID family). */
@@ -2715,8 +2872,12 @@ export type JsonRpcVersion = "2.0";
 export interface LastTurn {
   /** Copied when the `turn/completed` carried it: runtime `failed` terminals do, host-death `failed` terminals do not (ADR 36635 D2). */
   error?: TurnError;
+  /** Copied verbatim when the `turn/completed` carried it (tdd SS2.5.2, ADR 118178 D1): how the run's last model response stopped, an open string. Absent exactly where that event carried none; absent means unknown, never `stop`. */
+  finishReason?: string;
   /** Copied when the `turn/completed` carried it; a synthesized host-death `failed` terminal carries only this (`crash`, `crash_inferred`, or `incomplete`). Free display text: clients never branch on it. */
   reason?: string;
+  /** Copied verbatim when the `turn/completed` carried it (ADR 118178 D1): the provider safety filter's refusal details, present exactly when that event's `finishReason` is `content_filter` and its record carried one. */
+  refusal?: TokenUsageRefusal;
   /** The turn's terminal (tdd SS4.5.1; open enum). */
   terminal: TurnTerminal;
   /** The turn's id, as on its `turn/completed`; clients deduplicate a live `turn/completed` against this member by it (ADR 36635 D2). */
@@ -3444,6 +3605,41 @@ export interface ModelDescribedReasoningEffort {
 }
 
 /**
+ * Why the model changed by policy: the model a refusal switched away from. The provider never changes, so it is the event's `providerId`.
+ * @experimental
+ */
+export interface ModelFallbackCause {
+  /** The model the session switched away from. */
+  fromModelId: string;
+  /** What triggered the switch. */
+  trigger: ModelFallbackTrigger;
+}
+
+/**
+ * The fallback policy: the current model's exact `modelId` maps to the model a refusal switches to on the same provider and profile. `{"models":{}}` is set but empty and switches nothing.
+ * @experimental
+ */
+export interface ModelFallbackPolicy {
+  /** Keyed by the exact current `modelId`; no alias, wildcard or shorthand. */
+  models: Record<string, ModelFallbackTarget>;
+}
+
+/**
+ * The model one policy entry falls back to. Provider and profile are always the current ones, resolved as `session/setModel` resolves a selection that omits them.
+ * @experimental
+ */
+export interface ModelFallbackTarget {
+  /** The fallback model's exact ID. */
+  modelId: string;
+}
+
+/**
+ * What triggered a fallback switch. Open: a newer host's word decodes to `Unknown` and re-encodes verbatim (tdd SS1.9).
+ * @experimental
+ */
+export type ModelFallbackTrigger = "refused" | (string & {});
+
+/**
  * `modelIdRefusal` on `session/resume` (ADR 24046 D7): the host refused this resume's `modelId`, so the session opened on its recorded model.
  * @experimental
  */
@@ -4143,8 +4339,36 @@ export interface PluginApproveResult {
   status: CommandStatus;
 }
 
+/**
+ * One plugin a marketplace offers. **Experimental** (`plugin/marketplaceList`).
+ * @experimental
+ */
+export interface PluginAvailableEntry {
+  /** The catalog entry's default-install flag. */
+  default: boolean;
+  /** The package's digest. */
+  digest: string;
+  /** The marketplace that offers it. */
+  marketplace: string;
+  /** The plugin's name. */
+  name: string;
+  /** Where the package comes from. */
+  source: string;
+  /** The catalog entry's status (open, from the snapshot). */
+  status: string;
+  /** How the package is fetched (open, from the snapshot). */
+  transport: string;
+  /** The offered version. */
+  version: string;
+}
+
 /** One installed plugin record (tdd SS3.26.2). */
 export interface PluginCatalogEntry {
+  /**
+   * What the host's plugin manager shows for the row; present only when the call asked for it. **Experimental** (`plugin/list.detail`).
+   * @experimental
+   */
+  detail?: PluginDetail;
   /** The record's own install switch; non-enabled rows are included as `false`, never dropped. */
   enabled: boolean;
   /** The installed plugin's identifier. */
@@ -4172,6 +4396,34 @@ export interface PluginChangedParams {
   source: PluginSource;
   /** The installed record's version. */
   version: string;
+}
+
+/**
+ * One hook a plugin declares. **Experimental** (`plugin/list.detail`).
+ * @experimental
+ */
+export interface PluginContributedHook {
+  /** Its event, in the `hook/list` vocabulary (tdd SS3.26.1). */
+  event: HookEventName;
+  /** The hook id. */
+  id: string;
+}
+
+/**
+ * The ids an installed plugin's validated package declares, each list in manifest order. **Experimental** (`plugin/list.detail`).
+ * @experimental
+ */
+export interface PluginContributes {
+  /** The command ids. */
+  commands: string[];
+  /** The hooks, each with its event. */
+  hooks: PluginContributedHook[];
+  /** The MCP server ids. */
+  mcpServers: string[];
+  /** The reminder ids. */
+  reminders: string[];
+  /** The skill ids. */
+  skills: string[];
 }
 
 /**
@@ -4320,6 +4572,66 @@ export interface PluginDataUnsubscribeParams {
 export interface PluginDataUnsubscribeResult {
 }
 
+/**
+ * What the host's `/plugins` manager shows for one installed plugin, computed as the TUI computes it (the compiled product, the managed roster and the settings' runtime-capability review). **Experimental** (`plugin/list.detail`).
+ * @experimental
+ */
+export interface PluginDetail {
+  /** The folder that holds the installed copy. */
+  cachePath: string;
+  /** What the plugin contributes; absent when the package did not validate. */
+  contributes?: PluginContributes;
+  /** The default-install pass installed it on this host (ADR 38649 D6). */
+  defaultInstalled: boolean;
+  /** The manifest's description. */
+  description: string;
+  /** The plugin's diagnostics. */
+  diagnostics: PluginDiagnosticEntry[];
+  /** The manifest's display name; absent when it names none. */
+  displayName?: string;
+  /** When it was installed, as the store recorded it (RFC 3339). */
+  installedAt: string;
+  /** An enterprise-managed row (spec 13168 D3). */
+  managed: boolean;
+  /** The manifest family the package was read as. */
+  manifestFamily: PluginManifestFamily;
+  /** The installed manifest's digest. */
+  manifestSha256: string;
+  /** The installed package's digest. */
+  packageSha256: string;
+  /** Its runtime capabilities that await review in the host's settings. */
+  reviewNeeded: number;
+  /** The folder it was installed from. */
+  sourcePath: string;
+  /** Where the install trusts the plugin from. */
+  trust: PluginTrust;
+  /** When it was last updated, the same; absent before the first update. */
+  updatedAt?: string;
+  /** No diagnostic of the plugin is an error. */
+  valid: boolean;
+}
+
+/**
+ * One plugin diagnostic. **Experimental** (`plugin/list.detail`).
+ * @experimental
+ */
+export interface PluginDiagnosticEntry {
+  /** The diagnostic code (open, server-produced). */
+  code: string;
+  /** The diagnostic's text. */
+  message: string;
+  /** The file it names, when it names one. */
+  path?: string;
+  /** How bad it is. */
+  severity: PluginDiagnosticSeverity;
+}
+
+/**
+ * A diagnostic's severity. Open (server-produced). **Experimental** (`plugin/list.detail`).
+ * @experimental
+ */
+export type PluginDiagnosticSeverity = "error" | "warning" | (string & {});
+
 /** The `plugin/install` local-path arm (tdd SS3.29.1). */
 export interface PluginInstallLocalPathTarget {
   /** The host folder to install from; absolute recommended, relative resolves against the host working directory. */
@@ -4365,8 +4677,18 @@ export interface PluginInstallResult {
   commandId: string;
   /** The installed record's own switch. */
   enabled: boolean;
+  /**
+   * The marketplace the call fetched before it installed (today only `official`, tdd SS3.29.1); absent when it fetched none. **Experimental** (`plugin/install.receipt`).
+   * @experimental
+   */
+  fetchedMarketplace?: string;
   /** The installed record's identifier. */
   id: string;
+  /**
+   * The notice of a cached copy the install kept because a running session uses it (ADR 32100 D5), on its own; `warning` holds it too (spec 13929, FR-94273-16). **Experimental** (`plugin/install.receipt`).
+   * @experimental
+   */
+  keptInUseNotice?: string;
   /** The installed-list provenance vocabulary (tdd SS3.26.2). */
   source: PluginSource;
   /** The ack status. */
@@ -4395,15 +4717,31 @@ export interface PluginInstallTarget {
 
 /** `plugin/list` params (tdd SS3.26.2). Per-session params; rows are the installed plugin records. */
 export interface PluginListParams {
+  /**
+   * Asks for each row's `detail` and the answer's `managedRosterInForce` (spec 13929, FR-94273-14); absent means `false`, today's answer. **Experimental** (`plugin/list.detail`).
+   * @experimental
+   */
+  detail?: boolean;
   /** The target session. */
   sessionId: string;
 }
 
 /** `plugin/list` result (tdd SS3.26.2): one row per installed plugin record; the spec promises the set, not an order. */
 export interface PluginListResult {
+  /**
+   * An enterprise roster is in force, so only managed rows come back; present only when the call asked for `detail`. **Experimental** (`plugin/list.detail`).
+   * @experimental
+   */
+  managedRosterInForce?: boolean;
   /** The installed plugin rows. */
   plugins: PluginCatalogEntry[];
 }
+
+/**
+ * The manifest family a package was read as. Open (server-produced). **Experimental** (`plugin/list.detail`).
+ * @experimental
+ */
+export type PluginManifestFamily = "muse" | "codex" | "claude" | "agent" | (string & {});
 
 /** `plugin/marketplaceAdd` params (tdd SS3.29.2). Per-session params plus a client-generated `commandId` (UUIDv7). */
 export interface PluginMarketplaceAddParams {
@@ -4432,6 +4770,66 @@ export interface PluginMarketplaceChangedParams {
   sessionId: string;
   /** The stored record's skipped count; omitted on `removed`, never fabricated. */
   skippedCount?: number;
+}
+
+/**
+ * One configured marketplace, as `plugin/marketplaceUpdate` answers its record, plus when the store last updated it. **Experimental** (`plugin/marketplaceList`).
+ * @experimental
+ */
+export interface PluginMarketplaceEntry {
+  /** `false` only for the built-in `official` marketplace before its first fetch. */
+  fetched: boolean;
+  /** When the store last updated it (RFC 3339); absent while `fetched` is `false`. */
+  lastUpdatedAt?: string;
+  /** The configured marketplace name. */
+  name: string;
+  /** The plugins the store offers. */
+  pluginCount: number;
+  /** Entries the store could not offer, with the reason each was skipped; empty when nothing was skipped. */
+  skipped: PluginMarketplaceSkippedEntry[];
+  /** The normalized stored source. */
+  source: PluginMarketplaceSourceShape;
+}
+
+/**
+ * `plugin/marketplaceList` params. **Experimental** (`plugin/marketplaceList`).
+ * @experimental
+ */
+export interface PluginMarketplaceListParams {
+  /** The calling session; without it the host reads the person's user-scope store. */
+  sessionId?: string;
+}
+
+/**
+ * `plugin/marketplaceList` result: both lists are empty while an enterprise managed roster is in force. **Experimental** (`plugin/marketplaceList`).
+ * @experimental
+ */
+export interface PluginMarketplaceListResult {
+  /** Each plugin those marketplaces offer. */
+  available: PluginAvailableEntry[];
+  /** Each configured marketplace. */
+  marketplaces: PluginMarketplaceEntry[];
+  /** Each read that failed; the other rows still answer. */
+  warnings: PluginMarketplaceReadWarning[];
+}
+
+/**
+ * The list a failed read feeds. Open (server-produced). **Experimental** (`plugin/marketplaceList`).
+ * @experimental
+ */
+export type PluginMarketplaceReadArea = "marketplaces" | "discover" | (string & {});
+
+/**
+ * One read that failed. **Experimental** (`plugin/marketplaceList`).
+ * @experimental
+ */
+export interface PluginMarketplaceReadWarning {
+  /** Which list the failed read feeds. */
+  area: PluginMarketplaceReadArea;
+  /** The marketplace whose record or snapshot failed; absent when the whole list failed. */
+  marketplace?: string;
+  /** Why the read failed. */
+  reason: string;
 }
 
 /** The stored marketplace record both add and update answer (tdd SS3.29.2, SS3.29.3): the SS3.1.2 ack envelope plus the record. */
@@ -4614,6 +5012,12 @@ export interface PluginSetEnabledResult {
 
 /** A plugin row's source provenance (tdd SS3.26.2, ADR 33398 D7 item 3): camelCase of `PluginSourceProvenance`. Open (server-produced result vocabulary, the #22785 enum-openness rule): a future provenance is additive. */
 export type PluginSource = "curated" | "marketplaceUserAdded" | "foreignImport" | "nativeLocal" | "package" | (string & {});
+
+/**
+ * Where an install trusts a plugin from. Open (server-produced). **Experimental** (`plugin/list.detail`).
+ * @experimental
+ */
+export type PluginTrust = "userLocal" | "projectTrusted" | (string & {});
 
 /**
  * Why a points page is empty (D7, closed).
@@ -4881,6 +5285,12 @@ export interface ReplayHint {
   rowKinds: string[];
 }
 
+/**
+ * Whether a `turn/start` or `turn/steer` input needs an agent reply (owner D318, #122762). Client-spelled, so closed: an unknown value is invalid params.
+ * @experimental
+ */
+export type ReplyExpectation = "expected" | "optional";
+
 /** A request frame, either direction (SS1.2 §2.1). */
 export interface Request {
   /** Client-chosen id, unique among that client's in-flight requests. */
@@ -5070,6 +5480,11 @@ export interface RewindParams {
   childSessionId: string;
   /** The attempt id (a new id for an explicit Stop retry). */
   commandId: string;
+  /**
+   * What the rewind does with a retained input image of the copied prefix whose file is missing or corrupt: `session/resume.missingInputAssets`'s values (ADR 78319 D1; extended to rewind by owner D419). Omitted means `report`, as for `session/fork`: the rewind publishes, the child keeps the image's asset reference and renders its marker when it is read (a fork's seed holds the marker instead), and the child's `session/rewindAttach` lists the image in `unavailableInputAssets`. `fail` refuses the rewind, as every rewind did before (owner D419). An explicit retry ignores this member. Explicit `null` is invalid params. **Experimental** (`session/rewind.missingInputAssets`).
+   * @experimental
+   */
+  missingInputAssets?: MissingInputAssets;
   /** The publication this attempt coordinates. */
   publicationCommandId: string;
   /** The opaque selection locator. Required for a new publication; an explicit retry omits it. Omit-only. */
@@ -5422,7 +5837,7 @@ export interface Session {
   /** The winning metadata fold's workspace root; `null` when that record omits it — absent is never fabricated (tdd SS2.4). */
   workspaceRoot: string | null;
   /**
-   * The worktree this session runs in — path and origin only (the branch stays in `branch`). **Experimental** (`Session.worktree`; stripped per-connection for unopted callers). Omitted when the session runs in no worktree.
+   * The worktree this session runs in — path and origin, plus `cwd` when the run's TUI named its launch folder (the branch stays in `branch`). **Experimental** (`Session.worktree`; stripped per-connection for unopted callers). Omitted when the session runs in no worktree.
    * @experimental
    */
   worktree?: SessionWorktree;
@@ -5516,9 +5931,9 @@ export interface SessionClearExternalWaitResult {
  */
 export type SessionClientRecord = { record: ClientCommandInvokedRecord; recordType: "commandInvoked"; } | { record: ClientVoiceCaptureObservedRecord; recordType: "voiceCaptureObserved"; } | { record: ClientFeedbackSubmittedRecord; recordType: "feedbackSubmitted"; } | { record: ClientLoginCompletedRecord; recordType: "loginCompleted"; } | { record: ClientPaymentBannerShownRecord; recordType: "paymentBannerShown"; } | { record: ClientPaymentUnresolvedAtPollCapRecord; recordType: "paymentUnresolvedAtPollCap"; } | { record: ClientSubscriptionEntrypointImpressionRecord; recordType: "subscriptionEntrypointImpression"; };
 
-/** `session/closed` params (tdd SS2.6.2; enrolled by #33065): a loaded session was unloaded from this host, broadcast to every initialized connection. After it, the session is `notLoaded`; the log remains on disk and `session/resume` reloads it. A crash emits nothing — only the orderly unload paths do (idle unload, host shutdown and a released `session/leave`), and each writes the durable `SessionEnd` record first. */
+/** `session/closed` params (tdd SS2.6.2; enrolled by #33065): a loaded session was unloaded from this host, broadcast to every initialized connection. After it, the session is `notLoaded`; the log remains on disk and `session/resume` reloads it. A crash emits nothing — only the orderly unload paths do (idle unload, host shutdown and a released `session/leave`), and each writes the durable `SessionEnd` record first. The one exception is a journal fail-stop (`journalError`, #107860): the session's writer can no longer write, so that close writes no `SessionEnd`, and the next open infers a crash end from the store. A turn still running or queued when its session closes has ended: no `turn/completed` follows for it. */
 export interface SessionClosedParams {
-  /** Which orderly unload path fired. */
+  /** Which unload path fired. */
   reason: SessionClosedReason;
   /** The unloaded session. */
   sessionId: string;
@@ -5527,14 +5942,14 @@ export interface SessionClosedParams {
 }
 
 /** The SS2.6.2 closed-reason vocabulary. Server-produced and published OPEN by owner ruling — the #33065 menu-B pick (PR #33201 comment 5638727249, recorded in the enrollment decision record), which settles that this notification reason enum publishes open rather than resting on E2's result-vocabulary rule by analogy. A crash is deliberately not a reason, because a crash emits no notification at all. Experimental values (`experimentalApi` opt-in only): `vacated`. */
-export type SessionClosedReason = "idle" | "hostShutdown" | "leave" | "vacated" | (string & {});
+export type SessionClosedReason = "idle" | "hostShutdown" | "leave" | "vacated" | "journalError" | (string & {});
 
 /** `session/compact` params (tdd SS3.7): manually compact the session's conversation context — the `/compact` gesture. Compaction runs asynchronously; the ack is admission only. */
 export interface SessionCompactParams {
   /** The SS3.1.1 idempotency handle (UUIDv7). */
   commandId: string;
   /**
-   * What to do when the session's run is active: `queue` waits for the run to end and compacts before any queued turn; `steer` and `replace` are named for later slices and answer the typed refusal `if_busy_unsupported` until this host serves them. Omitted, a busy session keeps the `run_active` refusal: only an explicit mode opts in, and no capability gates it (owner D263). A connection without `experimentalApi` gets `experimentalRequired` if it spells the member. **Experimental** (`session/compact.ifBusy`, owner D251/D256).
+   * What to do when the session's run is active: `queue` waits for the run to end and compacts before any queued turn; `steer` runs one manual compaction at the run's next model-call boundary (answered `steered`); `replace` interrupts the run at once and compacts when it ends, before any queued turn, as `queue` does. A host that does not serve a named mode answers the typed refusal `if_busy_unsupported`. Omitted, a busy session keeps the `run_active` refusal: only an explicit mode opts in, and no capability gates it (owner D263). A connection without `experimentalApi` gets `experimentalRequired` if it spells the member. **Experimental** (`session/compact.ifBusy`, owner D251/D256).
    * @experimental
    */
   ifBusy?: IfBusy;
@@ -5571,10 +5986,15 @@ export interface SessionConfig {
    * @experimental
    */
   allowedBuiltInTools?: string[];
-  /** Developer instructions for this session only (ADR 32029 D38, stable from switch piece F2), on `session/start` and `session/resume`. The text is trimmed. A nonblank value replaces the settings-derived developer instructions; an omitted member is no override and keeps the full developer context. Explicit `null` and blank text are the explicit clear (the Rust value is an empty string): no override, and on a host that serves developer instructions they also turn off the session's suppressible developer context (the agent catalog and the memory snapshot). Any other type fails the decode. A host that does not serve developer instructions ignores a valid member. */
+  /** Developer instructions for this session only (ADR 32029 D38, stable from switch piece F2), on `session/start` and `session/resume`. The text is trimmed. A nonblank value replaces the settings-derived developer instructions; an omitted member is no override. Explicit `null` and blank text are the explicit clear (the Rust value is an empty string): no override, and nothing else; the session keeps its full developer context. To turn developer-context blocks off, use the `prompt.surfaces` settings. Any other type fails the decode. A host that does not serve developer instructions ignores a valid member. */
   developerPrompt?: string | null;
   /**
-   * Experimental (#76374): this session's tool-output byte budget, as `muse exec --max-tool-output-bytes` sets it for a headless run. `0` means no limit; a positive value must be at least 9. The budget applies only on a host whose default-off `tool_output_budget` gate serves it (ADR 76374 D2): there, each model-visible tool result, from workspace and MCP tools alike, is bounded at this many bytes from the runtime's construction. Other hosts accept a valid value and ignore it.
+   * Experimental (#148437, FR-148437-4): whether developer prompts from plugins that contribute a bundled skill to this session's cut may compose. It governs only those plugins, so style guidance and every other prompt are untouched. `true` composes them and `false` suppresses them; omitted takes the agent profile's default, which suppresses on `ac_orch` and keeps today's behavior elsewhere. A warm resume that flips the value reloads the session, an omitted member keeps the loaded value, and children the host spawns itself take the profile default. Nothing persists it.
+   * @experimental
+   */
+  hostedPluginDeveloperPrompts?: boolean;
+  /**
+   * Experimental (#76374): this session's tool-output byte budget, as `muse exec --max-tool-output-bytes` sets it for a headless run. `0` means no limit; a positive value must be at least 9. The budget applies only on a host whose default-off `tool_output_budget` gate serves it (ADR 76374 D2): there, each model-visible tool result, from workspace and MCP tools alike, is bounded at this many bytes from the runtime's construction. Below the host's default limit (32 KiB), a `bash` or `bash_input` result's raw output is cut to this many bytes, but its JSON wrapper and escaping may take the result up to that default. Other hosts accept a valid value and ignore it.
    * @experimental
    */
   maxToolOutputBytes?: number;
@@ -5585,6 +6005,11 @@ export interface SessionConfig {
    * @experimental
    */
   modelEndpointTransportOverride?: SessionModelEndpointTransportOverride;
+  /**
+   * Experimental: the per-model fallback policy for `session/start`, `session/resume` and `session/fork`. Omitted defers to the next source. An opted-in host that does not apply it ignores it, malformed forms and explicit `null` included; an unopted connection keeps `experimentalRequired`.
+   * @experimental
+   */
+  modelFallback?: ModelFallbackPolicy;
   /**
    * Experimental (spec 70824 FR-020): a flat settings patch composing for this session's loads only. Secret-shaped keys fail the decode.
    * @experimental
@@ -5623,6 +6048,12 @@ export interface SessionDeclareExternalWaitResult {
   /** The live declaration's reason, as declared (truncated by the host runtime). Omitted when the host declared without one. */
   reason?: string;
 }
+
+/**
+ * How `developerPrompt` changes the session's developer text (owner D323). Open: only `replace` exists now and more modes may follow, so a word this build does not know decodes to `Unknown` and the host refuses it for meaning (`commandRejected` reason `developer_prompt_mode_unsupported`), never as a decode failure (tdd SS1.9).
+ * @experimental
+ */
+export type SessionDeveloperPromptMode = "replace" | (string & {});
 
 /**
  * `session/driveChanged` params (tdd SS2.16; spec 39851 amendment #58706 FR-58706-7; ADR 58706-drive-handover D3): the session's drive holder changed. A command-plane broadcast on the `session/statusChanged` pattern — delivered to every connection on the host, subscribed or not; a connection's `optOutNotificationMethods` suppresses it — so the previous holder and every observer learn who drives now. Not a view event: no `viewCursor`, no `sourceRange` (it reflects live registry state, no durable record). The embedded single-connection host never emits it (ADR 58706-drive-handover D6). **Experimental tier** (served on the experimental bundle; the hand-over record's slices ride #58706).
@@ -5674,8 +6105,12 @@ export interface SessionEndpointProviderOverride {
 export interface SessionEndpointProviders {
   /** The session's own Anthropic endpoint, which serves its Claude models; it inherits nothing from the top level and needs a `baseUrl`. Absent: the host's Anthropic route. */
   anthropic?: SessionEndpointProviderOverride;
+  /** The session's own Google endpoint, which serves its Gemini models (#135178); like `anthropic`, it inherits nothing from the top level and needs a `baseUrl`. Absent: the host's Google route. */
+  google?: SessionEndpointProviderOverride;
   /** Merged field by field over the top-level fields for the session's Meta endpoint. */
   meta?: SessionEndpointProviderOverride;
+  /** The session's own OpenAI endpoint, which serves its GPT models (#138122); like `anthropic`, it inherits nothing from the top level and needs a `baseUrl`. Absent: the host's OpenAI route. Present: it replaces the host's OpenAI route for this session, so the top-level `allowOpenai` has no effect on this session's `openai` provider. */
+  openai?: SessionEndpointProviderOverride;
 }
 
 /**
@@ -5716,7 +6151,12 @@ export interface SessionForkParams {
   /** Skip inline history in the result and page it later — same as `session/resume` (tdd SS2.5.3). */
   excludeItems?: boolean;
   /**
-   * The new session's model (owner D243, M4.6): the same member and rule as `session/resume.modelId`, applied by the load that creates the fork. Nothing is recorded when the fork already runs that model; a model the host refuses, a blank one included, leaves the fork on the model it inherited and the result names it in `modelIdRefusal`. A retry of the same `commandId` reattaches the fork it created and ignores this member. Omitted keeps the inherited model. Explicit `null` is invalid params. **Experimental** (`session/fork.modelId`).
+   * What the fork does with a retained input image of its source whose file is missing or corrupt: `session/resume.missingInputAssets`'s values (ADR 78319 D1; extended to forks by owner D419). Omitted means `report`, unlike resume: the fork puts the image's marker in its place, lists it in `unavailableInputAssets`, and opens. `fail` refuses the fork, as every fork did before (owner D419). A retry of the same `commandId` reattaches the fork it created and ignores this member. Explicit `null` is invalid params. **Experimental** (`session/fork.missingInputAssets`).
+   * @experimental
+   */
+  missingInputAssets?: MissingInputAssets;
+  /**
+   * The new session's model (owner D243, M4.6): the same member and rule as `session/resume.modelId`, applied by the load that creates the fork. Nothing is recorded when the fork already runs that model; a model the host refuses, a blank one included, leaves the fork on the model it inherited and the result names it in `modelIdRefusal`. A retry of the same `commandId` reattaches the fork it created and ignores this member. Omitted, the inherited model resolves as an omitted `session/resume.modelId` resolves the retained one. Explicit `null` is invalid params. **Experimental** (`session/fork.modelId`).
    * @experimental
    */
   modelId?: string;
@@ -5737,6 +6177,11 @@ export interface SessionForkResult {
   pendingRequests: PendingRequestPointer[];
   /** The new fork session, carrying `forkedFrom` provenance. */
   session: Session;
+  /**
+   * The retained input images of the source this fork's `report` seed replaced with a marker (owner D419; `session/resume`'s entry shape, ADR 78319 D1), one entry per distinct digest: first the images of the copied turns in turn order, then any other the seed met. **Experimental** (`session/fork.unavailableInputAssets`; stripped for unopted connections); absent when nothing was replaced, never an empty array.
+   * @experimental
+   */
+  unavailableInputAssets?: UnavailableInputAsset[];
   /** The new session's view head. */
   viewCursor: string;
   /**
@@ -5877,6 +6322,8 @@ export interface SessionListParams {
   filter?: SessionListFilter;
   /** Page size; default 50, max 200 — the schema publishes the cap. Maximum 200. */
   limit?: number;
+  /** The order of the listing (#101957). `updated`, the default, lists sessions by last activity, newest first. `created` lists them by creation time, newest first. A cursor is valid only under the sort that minted it. */
+  sort?: SessionListSort;
   /** Only sessions with log activity after this RFC3339 instant. */
   updatedAfter?: string;
   /** Only sessions whose metadata workspace root equals this path. */
@@ -5887,8 +6334,12 @@ export interface SessionListParams {
 export interface SessionListResult {
   /** The canonical filter the server applied, present exactly when the request carried `filter` (#42035, spec 207 FR-42035-1). The probe is per-predicate PRESENCE (ADR 42035 D6): a client that requires filtering checks that every predicate it sent comes back as a member here, and treats a missing member as unsupported. Value equality is the wrong test — canonicalization trims, lowercases, NFC-normalizes, dedupes and sorts, so the echoed values often differ from the sent ones on a correctly filtered page. */
   appliedFilter?: SessionListFilter;
+  /** The sort that the host applied (#101957). Present exactly when the request carried `sort`. */
+  appliedSort?: SessionListSort;
   /** The next page's cursor; `null` on the last page. */
   nextCursor: string | null;
+  /** Whether other workspaces have sessions (#101956). Only the first page of a walk (workspaceRoot, no cursor) carries otherWorkspacesHaveSessions; the client keeps that answer. `true` when the `workspaceRoot` filter leaves out at least one session that the same request without `workspaceRoot` would list; `false` when it leaves out none. */
+  otherWorkspacesHaveSessions?: boolean;
   /** The page of stored sessions. */
   sessions: Session[];
 }
@@ -5898,6 +6349,9 @@ export interface SessionListSessionIdFilter {
   /** 1–200 session UUIDs, counted before deduplication. */
   anyOf: string[];
 }
+
+/** The order of a `session/list` listing (#101957, ADR 101957 D1). The format names exactly two values, so the set is closed. */
+export type SessionListSort = "updated" | "created";
 
 /** A served session field `session/list` text search reads (#42035 FR-42035-3). The client selects it, so the set is closed. */
 export type SessionListTextField = "name" | "title";
@@ -5917,7 +6371,7 @@ export interface SessionListTextFilter {
  * @experimental
  */
 export interface SessionLoadWarning {
-  /** Machine code. `setting_ignored`: this host composes no `config.settingsOverrides`, so the named keys were ignored. `selection_unavailable`: the session's selection names items it cannot have; the session started without them (`items`). `mcp_automatic_yield_config_ignored` (experimental, ADR 122761 D1, owner D290): a session MCP server spells `automaticYieldAfterSec` where automatic yield is off, so the time is ignored; value-free, at most one per load, only with `sessionMcpCallPolicy` granted. */
+  /** Machine code. `setting_ignored`: this host composes no `config.settingsOverrides`, so the named keys were ignored. `selection_unavailable`: the session's selection names items it cannot have; the session started without them (`items`). `mcp_automatic_yield_config_ignored` (experimental, ADR 122761 D1, owner D290): a session MCP server spells `automaticYieldAfterSec` where automatic yield is off, so the time is ignored; value-free, at most one per load, only with `sessionMcpCallPolicy` granted. `approval_mode_ceiling` (experimental, ADR 94800 amendment #134184): on a host that caps the approval mode at the permission profile's approval level, the start asked for a mode that level does not allow (above it, or different in kind), so the session runs at another mode (`requestedMode`, `mode`, `profileId`); `session/start` only, at most one. */
   code: string;
   /** For `selection_unavailable`: each selected item with the reason it is unavailable. */
   items?: SessionLoadWarningItem[];
@@ -5925,6 +6379,12 @@ export interface SessionLoadWarning {
   keys?: string[];
   /** Human-readable text. */
   message: string;
+  /** For `approval_mode_ceiling`: the approval mode the session runs at. */
+  mode?: ApprovalMode;
+  /** For `approval_mode_ceiling`: the session's permission profile id, `null` for a profile with no id (present either way). */
+  profileId?: string | null;
+  /** For `approval_mode_ceiling`: the approval mode the start asked for. */
+  requestedMode?: ApprovalMode;
 }
 
 /**
@@ -5979,6 +6439,11 @@ export type SessionMcpStdioFraming = "auto" | "contentLength" | "lineDelimitedJs
 
 /** `session/modelChanged` params (tdd SS4.6.1): a durable model-selection record landed (tdd SS3.8). */
 export interface SessionModelChangedParams {
+  /**
+   * Experimental: the fallback cause beside `source: "policy"`; absent when none is proven.
+   * @experimental
+   */
+  fallback?: ModelFallbackCause;
   /** The selected model. */
   modelId: string;
   /** The selected provider; `null` when the selection names none. */
@@ -6018,6 +6483,21 @@ export interface SessionModelEndpointTransportOverride {
   providers?: SessionEndpointProviders;
   /** An explicit HTTP proxy URL. Diagnostics never echo it. */
   proxy?: string;
+}
+
+/**
+ * `session/modelFallbackChanged` params: the standard view-event envelope whose source range covers the retained policy record, plus the policy.
+ * @experimental
+ */
+export interface SessionModelFallbackChangedParams {
+  /** The session's policy from now on. */
+  policy: ModelFallbackPolicy;
+  /** The session whose policy changed. */
+  sessionId: string;
+  /** The retained policy record. */
+  sourceRange: SourceRange;
+  /** The view cursor after this event. */
+  viewCursor: string;
 }
 
 /** `session/modelRouteUnserved` params (#25603, ADR 25603 D1, spec 5469 Amendment 16): an accepted `login.credential_update` installed a provider that cannot serve the session's STANDING model route. Disclosure only — the standing selection is unchanged (no `session/modelChanged` fires) and the repair path is a routable `session/setModel`. Folded from the durable `runtime.provider_reconfigure.standing_route_unserved` record; additive — clients that predate it skip the unknown method. */
@@ -6165,10 +6645,10 @@ export interface SessionReadResult {
   worktree?: RuntimeWorktree;
 }
 
-/** `session/reasoningEffortChanged` params (tdd SS4.6.9, ADR 31255 D1): a durable reasoning-effort reconfigure record landed (tdd SS3.21). Replace wholesale, latest wins; the snapshot carries the latest value (SS4.9.1). */
+/** `session/reasoningEffortChanged` params (tdd SS4.6.9, ADR 31255 D1): a durable reasoning-effort reconfigure or clear record landed (tdd SS3.21). Replace wholesale, latest wins; the snapshot carries the latest value (SS4.9.1). */
 export interface SessionReasoningEffortChangedParams {
-  /** The new session default: the same closed eight-string tier vocabulary as `turn/start`. */
-  reasoningEffort: ReasoningEffort;
+  /** The new session default: the same closed eight-string tier vocabulary as `turn/start`; `null` when the default was cleared, so the host's configured default applies again (#143891, owner D331). */
+  reasoningEffort: ReasoningEffort | null;
   /** The owning session. */
   sessionId: string;
   /** What drove the change. */
@@ -6334,12 +6814,17 @@ export interface SessionResumeParams {
   continuePausedSource?: ContinuePausedSource | null;
   /** A view cursor previously observed by this client — or an observed `summarizedThrough` compaction anchor. When it names an event the server still holds, the server returns only the suffix and `history.mode` is `none`. A cursor the server minted that names no event yet, such as the empty start cursor of a session that had no events, is treated as no cursor: the server serves what a resume without a cursor would. A cursor older than the earliest event the server still holds gets a snapshot, or `-32040` `viewTruncated` when none fits. A cursor this session's view never minted is refused with `-32011` `notFound`, reason `missingAnchor`, and a compaction anchor naming a boundary the server has pruned is refused with `-32042` `boundaryPruned`. Omitted and explicit `null` both mean "no cursor". */
   cursor?: string | null;
+  /**
+   * The folder the client was launched in (owner D352, spec 17483 FR-121689-1), as on `session/start`: when this load runs the session in a worktree, the host hides it from the session's sandbox unless the session's folder is that folder or lies inside it, in place of the recorded root. With `workspaceRoot` and no `worktree` ask it must name the same folder. Explicit `null` is invalid params. **Experimental, served only by the per-run host a TUI run starts, to the TUI that started it** (`session/resume.cwd`).
+   * @experimental
+   */
+  cwd?: string;
   /** Return only session metadata and live resume state; page history separately with `view/page`. Default `false` (tdd SS2.5.2). */
   excludeItems?: boolean;
   /** History mode preference, default `auto`. A PREFERENCE, not a budget override: when the requested mode does not fit the history budget the server downgrades it and `history.mode` reports what was actually served (tdd SS2.5.2). Ignored when `cursor` or `excludeItems` makes it moot. */
   history?: HistoryPreference;
   /**
-   * The SS1.10 trust ask for the session this resume loads (ADR 73001 D6): `session/start.limits`'s shape, of which a resume names only `workspaceTrusted`. Naming another axis is invalid params: a resumed session keeps its stored sandbox, write and shell limits. The ask takes the place of the session's stored trust choice, made or not, for that load only: the host saves no trust choice, so a later load reads the stored one again; the host's ceiling bounds it as it bounds a stored one (`tightenedAxes` names a clamp). Only the resume that loads the session reads it; an attach ignores it. **Experimental, served only by the per-run host a TUI run starts** (`session/resume.limits`; unopted callers are refused `-32602`, as are opted callers on every other host, where a session resumes with its saved trust choice, a fork or side-chat child included (ADR 69811 D2 (c) as amended by #83669)). Explicit `null` is invalid params.
+   * The SS1.10 trust ask for the session this resume loads (ADR 73001 D6): `session/start.limits`'s shape, of which a resume names only `workspaceTrusted`. Naming another axis is invalid params: a resumed session keeps its stored sandbox, write and shell limits. The ask takes the place of the session's stored trust choice, made or not, for that load only: the host saves no trust choice, so a later load reads the stored one again; the host's ceiling bounds it as it bounds a stored one (`tightenedAxes` names a clamp). Only the resume that loads the session reads it; an attach ignores it. On the per-run host a TUI run starts, a load that keeps a session in its recorded set (`workspaceRoot` without `workspaceRoots`; ADR 37313 D13, ADR 101101 D1) applies a `true` ask only when the folder the request names is the folder where the load prepares the session's workspace tools, project-local configuration and project MCP servers, or the worktree the resume's `worktree` ask sets up in place of the recorded set's first folder (FR-95570-2), compared with symlinks resolved; otherwise it composes the session untrusted and names `workspaceTrusted` in `tightenedAxes`, since the ask is the trust of the folder the request names (ADR 113989 D1). **Experimental, served only by the per-run host a TUI run starts** (`session/resume.limits`; unopted callers are refused `-32602`, as are opted callers on every other host, where a session resumes with its saved trust choice, a fork or side-chat child included (ADR 69811 D2 (c) as amended by #83669)). Explicit `null` is invalid params.
    * @experimental
    */
   limits?: SessionLimitsChoice;
@@ -6357,7 +6842,7 @@ export interface SessionResumeParams {
   /** The session to load. */
   sessionId: string;
   /**
-   * Relocate the resumed session to this folder (#95860, ADR 37313 D11). Same rules as `session/start.workspaceRoot`: absolute, existing, and when `workspaceRoots` is also present it names the same folder as `workspaceRoots[0]` (canonical forms). The session's durable identity does not change; Project Trust is evaluated for the relocated folder. Omitted: the recorded root, as today. **Experimental** (`session/resume.workspaceRoot`).
+   * Relocate the resumed session to this folder (#95860, ADR 37313 D11). Same rules as `session/start.workspaceRoot`: absolute, existing, and when `workspaceRoots` is also present it names the same folder as `workspaceRoots[0]` (canonical forms). The session's durable identity does not change; Project Trust is evaluated for the relocated folder. Without `workspaceRoots`, on the per-run host a TUI run starts (the host that takes `session/resume.limits`), it moves no session that records a set, and moves one that records none for that load only, though a worktree the resume's `worktree` ask sets up there stays recorded (ADR 101101 D1). Omitted: the recorded root, as today. **Experimental** (`session/resume.workspaceRoot`).
    * @experimental
    */
   workspaceRoot?: string;
@@ -6391,12 +6876,17 @@ export interface SessionResumeResult {
    */
   appliedBuiltInTools?: string[];
   /**
-   * The auto-recover outcome of this resume's own load (amendment 26387/68619, G-23). **Experimental** (`session/resume.autoRecovery`; stripped for unopted connections); absent unless the load ran with the `resume_auto_recover` gate on (whatever the session's `recoveryMode`, G-37), so a gate-off host's result is unchanged.
+   * The auto-recover outcome of this resume's own load (amendment 26387/68619, G-23). **Experimental** (`session/resume.autoRecovery`; stripped for unopted connections); absent unless the load ran with the `resume_auto_recover` gate on (whatever the session's `recoveryMode`, G-37), so a gate-off host's result is unchanged. A resume that attaches to a session this host has loaded already does no load, so its result carries no `autoRecovery` member at all.
    * @experimental
    */
   autoRecovery?: AutoRecovery;
   /** The recallable blocked prompt's refill text (ADR 50074 D2). **Additive-optional**; absence means no blocked prompt to recall (an unblocked session, or a pre-feature host). Data only, never a rendered row: clients seed cold recall from it (C-p refills `text`) and MUST NOT display it as history. */
   blockedPrompt?: BlockedPrompt;
+  /**
+   * The calls a crash cut off that this resume's own load cancelled or settled (tdd SS2.5.2, ADR 99562 D1), in the order the notice lists them. **Experimental** (`session/resume.crashCancelledCalls`; stripped for unopted connections). Present only when that load held the crash verdict, the host's `crash_resume_notice` gate is on, and something was cancelled — never an empty array. Absence asserts nothing (an attach to a loaded session, a clean prior end, nothing in flight, the gate off, or an older host). Clients show the cancelled-calls notice once from it, joined to `abnormalEnd`'s notice when both arrive and standing alone when they don't: a `crash` or `incomplete` end carries this member with no `abnormalEnd`.
+   * @experimental
+   */
+  crashCancelledCalls?: CrashCancelledCall[];
   /**
    * The cron quarantine this resume's own load adopted (tdd SS2.5.2, ADR 72647 D1). **Experimental** (`session/resume.cronQuarantine`; stripped for unopted connections); absence asserts nothing (an attach to a loaded session, a healthy or missing store, or an older host). Clients show the gate-off warning row once from it.
    * @experimental
@@ -6428,7 +6918,7 @@ export interface SessionResumeResult {
   /** The loaded session. */
   session: Session;
   /**
-   * The SS1.10 axes this resume tightened (tdd SS1.10 Q3; ADR 39851-ss1-10 D2 Q3; ADR 59770 D4): when the stored choice exceeds the restarted host's narrower ceiling, the resume clamps to fit, carries the tightened `currentLimits` on the session, and names each tightened axis here. **Experimental, same-user socket only** (`session/resume.tightenedAxes`; stripped per-connection for unopted callers). Absent when nothing tightened — never an empty array.
+   * The SS1.10 axes this resume tightened (tdd SS1.10 Q3; ADR 39851-ss1-10 D2 Q3; ADR 59770 D4): when the stored choice exceeds the restarted host's narrower ceiling, the resume clamps to fit, carries the tightened `currentLimits` on the session, and names each tightened axis here. On the per-run host a TUI run starts, the resume also names `workspaceTrusted` here when a load that keeps a session in its recorded set does not apply the request's `true` trust ask because the folder the request names is neither the folder where the load prepares the session's project-local configuration nor the worktree the resume's `worktree` ask sets up (`session/resume.limits`, ADR 113989 D1). **Experimental, same-user socket only** (`session/resume.tightenedAxes`; stripped per-connection for unopted callers). Absent when nothing tightened — never an empty array.
    * @experimental
    */
   tightenedAxes?: string[];
@@ -6518,6 +7008,45 @@ export interface SessionSetApprovalRulesResult {
   status: CommandStatus;
 }
 
+/**
+ * `session/setDeveloperPrompt` params (owner D323, AC-16). Same `commandId` idempotency as the other session setters (SS3.1.1): a replay with the same text answers `accepted` again and writes nothing; the same id with other text is `commandRejected` reason `command_id_conflict`. Blank text is a clear and replays like text; an absent or `null` `developerPrompt` writes nothing, so its replay is trivially accepted (owner D341).
+ * @experimental
+ */
+export interface SessionSetDeveloperPromptParams {
+  /** The SS3.1.1 idempotency handle (UUIDv7). */
+  commandId: string;
+  /** The full developer text, trimmed like `SessionConfig.developerPrompt`. Blank after trimming clears the session's developer text from the next turn; the host's own developer context stays (owner D341/D343). Absent or `null` changes nothing: the call is accepted and writes nothing (owner D341). */
+  developerPrompt?: string | null;
+  /** How the text applies; only `replace` is known. */
+  mode: SessionDeveloperPromptMode;
+  /** The target session; it must be loaded on this host. */
+  sessionId: string;
+}
+
+/**
+ * `session/setDeveloperPrompt` result (owner D323, AC-16): the SS3.1.2 ack. The text is durable on ack and applies to turns admitted after it.
+ * @experimental
+ */
+export interface SessionSetDeveloperPromptResult {
+  /** Echoes the client's id. */
+  commandId: string;
+  /** Admission status. */
+  status: CommandStatus;
+}
+
+/**
+ * `session/setModelFallback` params: replace this session's policy.
+ * @experimental
+ */
+export interface SessionSetModelFallbackParams {
+  /** Client-minted UUIDv7 command id (SS3.1.1). */
+  commandId: string;
+  /** The new policy. */
+  policy: ModelFallbackPolicy;
+  /** The target session. */
+  sessionId: string;
+}
+
 /** `session/setModel` params (tdd SS3.8): the model-picker gesture. The selection is durable and applies to subsequent model calls. */
 export interface SessionSetModelParams {
   /** The SS3.1.1 idempotency handle (UUIDv7). */
@@ -6568,8 +7097,8 @@ export interface SessionSetPermissionProfileResult {
 export interface SessionSetReasoningEffortParams {
   /** The SS3.1.1 idempotency handle (UUIDv7). */
   commandId: string;
-  /** The new session default: the closed eight-string tier vocabulary `turn/start` carries (SS3.2), spelled identically. Invalid tiers are invalid params. A default of `max` rides provider requests verbatim, never clamped (ADR 28621 D8, ADR 31131 D1). */
-  reasoningEffort: ReasoningEffort;
+  /** The new session default: the closed eight-string tier vocabulary `turn/start` carries (SS3.2), spelled identically. Invalid tiers are invalid params. A default of `max` rides provider requests verbatim, never clamped (ADR 28621 D8, ADR 31131 D1). Explicit `null` unsets the session default, so the host's configured default applies again (#143891, owner D415). The member is required: omitting it is invalid params, as before. */
+  reasoningEffort: ReasoningEffort | null;
   /** The target session. */
   sessionId: string;
 }
@@ -6624,30 +7153,6 @@ export interface SessionSpawnedBy {
   thread?: string;
 }
 
-/**
- * One node a `session/start` names: where the session's tool calls run. The host validates the three strings; this shape only carries them.
- * @experimental
- */
-export interface SessionStartNode {
-  /** The node's name in this session's roster. */
-  name: string;
-  /** The absolute workspace root on the node. */
-  root: string;
-  /** The SSH target, `[user@]host[:port]`. */
-  target: string;
-}
-
-/**
- * The roster a session started with, echoed on the `session/start` result. A client that named nodes and reads no echo sends no turn: the host did not attach them, or no longer holds the roster it started with.
- * @experimental
- */
-export interface SessionStartNodeRoster {
-  /** The name of the node a call runs on when it names none. */
-  defaultNode: string;
-  /** The attached nodes, in the order the start named them. */
-  nodes: SessionStartRosterNode[];
-}
-
 /** `session/start` params (tdd SS2.5.1). */
 export interface SessionStartParams {
   /** The session's starting approval mode; server default when omitted or explicit `null` — both spellings select the default (#23468). Select, never create — the value names a mode the host's configuration already defines (tdd SS2.5.1, SS5.12). This is the only surface that declares a non-interactive run's policy (tdd SS5.11, D-008). */
@@ -6664,10 +7169,10 @@ export interface SessionStartParams {
   /** Reserved for future per-session overrides; only its `mcpServers` member is admitted. */
   config?: SessionConfig;
   /**
-   * Retired (ADR 127854 D1): a host refuses any value, `null` included, as invalid params (`-32602`) and leaves no session. **Experimental** (`session/start.defaultNode`).
+   * The folder the client was launched in (owner D352, spec 17483 FR-121689-1): absolute and existing. With a `worktree` ask it names the launch folder in the source checkout: the host runs the session in its place in the worktree and hides it from the session's sandbox unless the session's folder is that folder or lies inside it, as the TUI with its switches off does; it stands in for an omitted `workspaceRoot`. Without a `worktree` ask it must name the folder `workspaceRoot` names (canonical forms), or the request is invalid params. Explicit `null` is invalid params. **Experimental, served only by the per-run host a TUI run starts, to the TUI that started it** (`session/start.cwd`; unopted callers are refused `-32602`, as is every other client).
    * @experimental
    */
-  defaultNode?: string;
+  cwd?: string;
   /**
    * The SS1.10 per-session restriction (tdd SS1.10; ADR 39851-ss1-10 D2 Q1; ADR 59770 D4): the axes this session chooses, each at or below the host ceiling. **Experimental, socket-only** (`session/start.limits`; unopted callers are refused `-32602`, as are opted callers on hosts with no limits regime). Absent means the default on every axis — the daemon default for trust (untrusted, except trusted under `--trust-workspace --listen`, ADR 59770 D4a), the daemon's own posture for the sandbox axes (the ceiling, unless `--allow-session-posture` widens the ceiling above it). A choice wider than the ceiling on any axis refuses the start `-32028 limitsAboveMax` naming every too-wide axis and the ceiling kind (`error.data.ceilingKind`: the daemon default or managed policy). An equal or tighter choice is what the session runs and reports, with two exceptions refused `-32602`: on a daemon whose default sandbox is off, a start naming `sandboxEnabled: true` without `sandboxNetwork`, or a network restriction (`restricted` or `proxy-only`) without naming `sandboxEnabled`, until #63513 settles how a session turns the sandbox on there, and a network restriction beside an explicit `sandboxEnabled: false`, which never turns it on and stays refused while #76053 is open: drop the restriction, since a sandbox-off session has no network to restrict (`data.reason: "tighterSandboxUnserved"` for all three); and under `--trust-workspace --listen` without `--allow-session-posture`, an explicit `workspaceTrusted: false`, naming the axis. Elsewhere a network restriction beside `sandboxEnabled: false` restricts nothing: with the sandbox off the network is not sandboxed (`sandboxNetwork` reports `enabled`).
    * @experimental
@@ -6675,11 +7180,6 @@ export interface SessionStartParams {
   limits?: SessionLimitsChoice;
   /** Initial model; server default when omitted. */
   modelId?: string;
-  /**
-   * Retired (ADR 127854 D1): a host refuses any value, `null` included, as invalid params (`-32602`) and leaves no session. **Experimental** (`session/start.nodes`). Omitted means the session runs on the host's own machine.
-   * @experimental
-   */
-  nodes?: SessionStartNode[];
   /** The new session's initial permission profile (amendment 42624 FR-42624-1, ADR 42197 D2): a profile id the host catalog already admits — the rows `permissionProfile/list` serves without `sessionId`. Select, never create. Omitted means today's behavior: the host's configured default under native admission, unchanged. An id the catalog does not carry, or one it serves unavailable, refuses the start `commandRejected` (-32030; `permission_profile_unknown` / `permission_profile_unavailable`) before any durable byte, and an ephemeral host refuses any id (`permission_profile_ephemeral_fixed`). `session/fork` does not admit the member; `session/resume` admits it as the launch pick (FR-42624-1, #50054). Explicit `null` is invalid params: the set of members that tolerate `null` is closed and excludes this one, exactly as it excludes `workspaceRoots`. */
   permissionProfile?: string;
   /** The `/new` predecessor link (spec 207 amendment 50054, FR-50054-1): the outgoing session this start succeeds. Any syntactically valid session UUID; there is no existence check, so a link to a session that is gone still commits. Omitted means a true root. Explicit `null` is invalid params. */
@@ -6720,11 +7220,6 @@ export interface SessionStartResult {
    * @experimental
    */
   appliedBuiltInTools?: string[];
-  /**
-   * Retired (ADR 127854 D1): never present; a start that names nodes is refused as invalid params and leaves no session. **Experimental** (`session/start.nodeRoster`).
-   * @experimental
-   */
-  nodeRoster?: SessionStartNodeRoster;
   /** The new session. */
   session: Session;
   /** The session view head after the start fold; the connection is subscribed and receives every view event after this cursor. A deduplicated retry returns this same result (tdd SS2.5.1). */
@@ -6734,21 +7229,6 @@ export interface SessionStartResult {
    * @experimental
    */
   warnings?: SessionLoadWarning[];
-}
-
-/**
- * One attached node of a [`SessionStartNodeRoster`].
- * @experimental
- */
-export interface SessionStartRosterNode {
-  /** The node's name. */
-  name: string;
-  /** The target as `ssh` resolved it: `user@host:port`. */
-  resolvedTarget: string;
-  /** The workspace root as the start gave it. */
-  root: string;
-  /** The target as the start gave it. */
-  target: string;
 }
 
 /** `session/started` params (tdd SS2.6.1; enrolled by #33065): a session became newly loaded on this host via `session/start`, `session/fork`, or `session/sideChat` (never `session/resume` — Appendix C, OQ-F), broadcast to every initialized connection.  The one member is the same `$defs/Session` object the `session/start`/`session/fork` results carry, so the broadcast and the result describe one fact through one type — the host builds the broadcast payload as a `$defs/Session` — the fresh-start arm reuses the result's `session` member, the start-replay arm builds the live attach snapshot — and the emission is parity-gated against this type at the producer (`session-server` prod-assembly capture) and over the committed transcript corpus (conformance `session_lifecycle_enrollment`). */
@@ -6812,6 +7292,8 @@ export interface SessionTokenUsageParams {
   promptTokens: number;
   /** The provider safety filter's refusal details (tdd SS4.6.5): present exactly when `finishReason` is `content_filter` on a completion recorded by a host build that records this member (since #117500). An older completion serves none: absent means unknown, never "no output". Additive-optional: absent on every other completion. */
   refusal?: TokenUsageRefusal;
+  /** The serving model ID reported by the HTTP provider on this response (for example Responses `response.model`, Anthropic `message.model`, or Gemini `modelVersion`), trimmed; absent when blank. Distinct from `modelId` (the requested/catalog model used for billing and pricing), so alias routes such as `muse-next` preserve both what was requested and which underlying model answered. Absent on older records and when the provider reported no model; never back-filled from `modelId`. */
+  reportedModelId?: string;
   /** The owning session. */
   sessionId: string;
   /** The durable records this event folded from. */
@@ -6858,10 +7340,12 @@ export interface SessionViewHealthChangedParams {
 }
 
 /**
- * The Session `worktree` member (FR-31776-4, D9): path and origin only — the branch stays in the existing `branch` member (INV-31776-2).
+ * The Session `worktree` member (FR-31776-4, D9): path and origin, plus the folder the session runs in when the run's TUI named its launch folder (owner D352) — the branch stays in the existing `branch` member (INV-31776-2).
  * @experimental
  */
 export interface SessionWorktree {
+  /** The folder in the worktree the session runs in (owner D352): the start's or resume's folder mapped into it. Present only for the TUI that started the run's per-run host when it named `cwd` on that start or resume; omitted otherwise. */
+  cwd?: string;
   /** Whether the host created or attached it. */
   origin: WorktreeOrigin;
   /** Canonical worktree path the session runs in. */
@@ -7018,10 +7502,20 @@ export interface SkillChangedParams {
 
 /** The four receipt-list lengths (tdd SS3.30.2): a client renders counts without walking lists. */
 export interface SkillImportCounts {
+  /**
+   * How many `skipped` ids were already imported in the user scope; the rest are in-run duplicates. A part of `skipped`, not a list length. **Experimental** (`SkillImportCounts.alreadyImported`, owner D378).
+   * @experimental
+   */
+  alreadyImported?: number;
   /** `failed.len()`. */
   failed: number;
   /** `installed.len()`. */
   installed: number;
+  /**
+   * Candidates that failed validation; they are in no list, so unlike the four members above this is not a list length. **Experimental** (`SkillImportCounts.invalid`, owner D378).
+   * @experimental
+   */
+  invalid?: number;
   /** `quarantined.len()`. */
   quarantined: number;
   /** `skipped.len()`. */
@@ -7054,6 +7548,11 @@ export interface SkillImportParams {
 export interface SkillImportQuarantine {
   /** The candidate's id. */
   id: string;
+  /**
+   * The absolute host path of the directory the import kept this candidate in. **Experimental** (`SkillImportQuarantine.path`, owner D378); absent on a preview's rows, which write nothing.
+   * @experimental
+   */
+  path?: string;
   /** The quarantine reasons. */
   reasons: string[];
 }
@@ -7109,6 +7608,8 @@ export type SkillProviderActivation = "model" | "userOnly" | "alwaysInline" | (s
  * @experimental
  */
 export interface SkillProviderCapability {
+  /** The client's own tool that loads a provider skill by its `msp:<name>` id, named as the session's tool list names it (an MCP tool is `mcp__<server>__<tool>`; ADR 85664). While set, the provider catalog names it in place of `read_skill`. 1 to 128 ASCII letters, digits, `_`, `.` or `-`; a string of any other shape counts as absent, and the echo leaves it out. */
+  loaderTool?: string;
   /** The wire version; only `1` is defined. */
   version: number;
 }
@@ -7271,6 +7772,30 @@ export interface SkillProviderUpdatedResult {
   resync?: boolean;
 }
 
+/**
+ * `skill/reload` params (spec 13929 amendment 138088-skill-reload, #138088): rescan the session's skill directories and plugin skill sources. Experimental (owner decision D371): the stable bundle strips this.
+ * @experimental
+ */
+export interface SkillReloadParams {
+  /** The SS3.1.1 idempotency handle (UUIDv7). */
+  commandId: string;
+  /** The target session. */
+  sessionId: string;
+}
+
+/**
+ * `skill/reload` result (spec 13929 amendment 138088-skill-reload, #138088): the ack envelope plus whether the reload's detection found a change. Experimental (owner decision D371): the stable bundle strips this.
+ * @experimental
+ */
+export interface SkillReloadResult {
+  /** Whether the detection after the rescan found a difference from the session's baseline, so a subscribed caller also got `skill/changed`. */
+  changed: boolean;
+  /** Echoes the client's id. */
+  commandId: string;
+  /** Admission status. */
+  status: CommandStatus;
+}
+
 /** `skill/setActivation` params (tdd SS3.30.1, #45433): turn one skill on or off in any scope through the single `SkillsService::set_activation` seam. */
 export interface SkillSetActivationParams {
   /** The activation to apply. */
@@ -7328,6 +7853,11 @@ export interface SnapshotState {
   goal: Goal | null;
   /** Every item, in first-opened order, each at its latest revision at the snapshot cursor. One schema per kind, shared with the notification item object — which is what makes snapshot+suffix a pure splice (tdd SS4.9.1). */
   items: Item[];
+  /**
+   * Experimental: the session's model-fallback policy, `{"models":{}}` when it has none; absent while the host does not apply model fallback, so its presence tells a client the setter is served.
+   * @experimental
+   */
+  modelFallback?: ModelFallbackPolicy;
   /** The retained Monitor admissions at this cursor (tdd SS4.9.1, FR-56492-7 as amended by #76729): every admission still awaiting delivery, plus per task the newest 200 non-blank stdout lines and the newest other admission, delivered or not, each with its drain and void stamps; a pending cut of the history ladder (tdd SS2.5.2, ADR 56492 D4) carries only the entries still awaiting delivery. A current host always sends it (empty when no monitor admitted anything); absent means an older host. */
   monitorInbox?: MonitorInboxSnapshotEntry[];
   /** The settled canonical session name; `null` when the session was never named (#27598, tdd SS4.9.1 / SS2.14). Folds the same durable `session/nameChanged` record `Session.name` reports. */
@@ -7824,7 +8354,7 @@ export interface TokenUsage {
   reasoningTokens: number;
 }
 
-/** `session/tokenUsage.refusal`: what the provider's safety filter said when it stopped this completion, so a client can word the refusal the way the user saw it. */
+/** A completion's `refusal`, on `session/tokenUsage` and copied to `turn/completed` and `lastTurn` for the turn's last completion: what the provider's safety filter said when it stopped this completion, so a client can word the refusal the way the user saw it. */
 export interface TokenUsageRefusal {
   /** The filter's policy category, verbatim (open vocabulary, for example `bio`); absent when the provider named none. */
   category?: string;
@@ -7878,6 +8408,12 @@ export interface TurnCancelResult {
   turnId: string;
 }
 
+/**
+ * Where a `turn/start` input came from (D388 item 2). Client-spelled, so closed: an unknown value is invalid params.
+ * @experimental
+ */
+export type TurnClientOrigin = "composer";
+
 /** `turn/completed` params (tdd SS4.5.1): the run's durable terminal record landed. */
 export interface TurnCompletedParams {
   /**
@@ -7889,8 +8425,12 @@ export interface TurnCompletedParams {
   durationMs?: number;
   /** Present when `terminal` is `"failed"`, except on a synthesized host-death terminal, which carries `reason` instead (tdd SS4.5.1, ADR 36635 D2): mid-turn failures reach the client here — never as a JSON-RPC error. */
   error?: TurnError;
+  /** How the run's last model response stopped (tdd SS4.5.1, ADR 118178 D1): an open string, today `stop`, `length`, `content_filter`, `tool_calls` or `other`, from the last `ModelCompleted` record for the run that this view folded, on the first `turn/completed` the fold mints for the run, host-death included, whether or not the completion reported usage. Absent when the view folded none, the last one reported none, or that record sits below the fold's origin or in pre-feature saved state; absent means unknown, never `stop`. An unknown word is inert and the terminal stands. This copy is the turn-authoritative one; `session/tokenUsage` stays per-completion. */
+  finishReason?: string;
   /** The runtime's free-text terminal reason, verbatim. Display and diagnostics only; never branch on it. */
   reason?: string;
+  /** The provider safety filter's refusal details (tdd SS4.5.1, ADR 118178 D1): present exactly when `finishReason` is `content_filter` and that same `ModelCompleted` record carries one, so a completion recorded before the refusal member serves the reason alone. */
+  refusal?: TokenUsageRefusal;
   /** The owning session. */
   sessionId: string;
   /** The durable records this event folded from. */
@@ -7938,6 +8478,12 @@ export interface TurnForegroundCompletedParams {
   viewCursor: string;
 }
 
+/**
+ * Where a `text` part's text came from (ADR 144666 D1). Open: the host owns the meaning, and a value it does not know acts as `person`, so nothing a person wrote is ever summarized away by mistake.
+ * @experimental
+ */
+export type TurnInputOrigin = "person" | "delivery" | (string & {});
+
 /** One ordered content part of a turn submission (tdd SS3.2). File mentions are text, not a part type: write `@relative/path` in a text part. A structured `mention` part is reserved and currently rejected, and an unknown part type is `invalidParams` (tdd SS3.1.2, SS3.2) — which is what closes [`TurnInputPartType`].  Modelled as a discriminated flat object rather than a Rust `enum`, the convention [`crate::view::approval::ApprovalSubject`] already established for a wire union in this crate: the v1 schema model names no object-variant union shape and fails closed on one. The serialized JSON is the same either way; what a flat object cannot express is "`mediaType` is required exactly when `type` is `image`". `height` may only appear together with `width`. `width` may only appear together with `height`. */
 export interface TurnInputPart {
   /** Free-text skill arguments, optional on a `skill` part — the wire twin of what the TUI accepts after the shortcut token (tdd SS3.22.3). */
@@ -7953,6 +8499,11 @@ export interface TurnInputPart {
   height?: number;
   /** Media type, required on an `image` part. */
   mediaType?: string;
+  /**
+   * Where the text of a `text` part came from (ADR 144666 D1): `person` (text the person wrote, the meaning when absent) or `delivery` (a platform delivery the client relays, such as a task notice, a scheduled prompt or a message from another session). Other part types ignore it. Open: an unknown value is accepted and treated as `person`. A submission whose every text part says `delivery` stays a direct submission, but compaction summarizes it instead of keeping it word for word, and the local trim may drop it. **Experimental** (`TurnInputPart.origin`).
+   * @experimental
+   */
+  origin?: TurnInputOrigin;
   /** The skill to invoke, required on a `skill` part (tdd SS3.2, SS3.22.3; ADR 32471 D4): a bare or plugin-qualified shortcut token from `skill/list`. The HOST resolves and expands; an unknown selector is the typed `-32032 skillNotFound` request error. */
   selector?: string;
   /** The picked copy's source, optional on a `skill` part: one of the catalog rows' `source` values. When present the host resolves the exact `(selector, source)` row; when absent it resolves the selector, bare or plugin-qualified, against the session's skill catalog, as the TUI shortcut does. Closed: an unknown value is `invalidParams`, never a fall-through. */
@@ -8096,6 +8647,11 @@ export type TurnStartDisposition = "started" | "queued" | "steered" | (string & 
 
 /** `turn/start` params (tdd SS3.2).  `turn/start.providerRequestOptions` is deliberately absent: **RULED (#22785 E3, owner, 2026-08-26) to stay off the published schema.** The schema is the contract, and a free-form-object node kind is revisited only if the experimental field graduates. */
 export interface TurnStartParams {
+  /**
+   * Where the client took this input from. `composer` marks a plain Main-chat composer submit, so the host resets solicitation streaks as the in-process composer does (#18948, spec 7975 SOLICIT-TEST-005) and treats the turn's media as already positioned by the composer. Provenance only: it grants nothing. Omitted means not the composer. Explicit `null` is invalid params. Experimental (owner D388 item 2 acked this member for the single value `composer`).
+   * @experimental
+   */
+  clientOrigin?: TurnClientOrigin;
   /** The SS3.1.1 idempotency handle (UUIDv7). The fresh turn's `turnId` derives from it (tdd SS3.1.4). */
   commandId: string;
   /** Presentation form of the prompt for transcripts. Durable; carried on the resulting user-message view item. Never model-visible (tdd SS3.2). */
@@ -8106,6 +8662,11 @@ export interface TurnStartParams {
   input: TurnInputPart[];
   /** Reasoning tier sampled at submission for this turn. */
   reasoningEffort?: ReasoningEffort;
+  /**
+   * Whether the input needs an agent reply (owner D318, #122762). Omitted means `expected`, today's behaviour. `optional` lets the turn end without a reply: the input wakes the agent quietly, and a held call is still released as for any steer. Explicit `null` is invalid params. Experimental.
+   * @experimental
+   */
+  reply?: ReplyExpectation;
   /** The target session. */
   sessionId: string;
   /**
@@ -8162,6 +8723,11 @@ export interface TurnSteerParams {
   input: TurnInputPart[];
   /** Reasoning tier for the model calls this steer's input reaches. Applies forward, never backward; absent means unspecified, not "reset" (tdd SS3.3, D-024). */
   reasoningEffort?: ReasoningEffort;
+  /**
+   * Whether the input needs an agent reply (owner D318, #122762); see `TurnStartParams::reply`. Experimental.
+   * @experimental
+   */
+  reply?: ReplyExpectation;
   /** The target session. */
   sessionId: string;
   /**
@@ -8807,9 +9373,9 @@ export type WorktreeOrigin = "created" | "attached" | (string & {});
 export type WorktreeStartRequest = { /** The base to create from; omitted means `HEAD`. */ baseRef?: string; mode: "create"; } | { mode: "existing"; /** The caller-provided worktree path to validate. */ path: string; };
 
 /** Every wire method in this schema (SS1.9 index). */
-export type MspMethod = "initialize" | "subagent/sendMessage" | "subagent/followupTask" | "subagent/interrupt" | "subagent/stop" | "subagent/resume" | "subagent/reopen" | "subagent/close" | "subagent/readResult" | "subagent/list" | "subagent/workStop" | "session/start" | "session/resume" | "session/fork" | "session/requestDrive" | "session/releaseDrive" | "session/declareExternalWait" | "session/clearExternalWait" | "session/leave" | "session/list" | "session/read" | "session/rewindRead" | "session/rewindPoints" | "session/rewindReadInput" | "session/rewind" | "session/rewindAttach" | "session/sideChat" | "turn/start" | "turn/steer" | "turn/interrupt" | "turn/cancel" | "turn/unqueue" | "session/compact" | "session/setModel" | "session/rename" | "session/setReasoningEffort" | "session/userShell" | "session/promptHint" | "session/reportStartupPhases" | "session/reportClientRecords" | "session/readLimits" | "host/readLimits" | "host/shutdown" | "model/list" | "skill/list" | "schedule/list" | "skill/setActivation" | "skill/import" | "hook/list" | "hook/declare" | "skillProvider/updated" | "plugin/list" | "plugin/install" | "plugin/remove" | "plugin/setEnabled" | "plugin/approve" | "plugin/marketplaceAdd" | "plugin/marketplaceUpdate" | "plugin/marketplaceRemove" | "pluginData/read" | "pluginData/subscribe" | "pluginData/unsubscribe" | "task/background" | "task/stop" | "task/stopAll" | "task/list" | "task/readTail" | "goal/set" | "goal/edit" | "goal/clear" | "goal/pause" | "goal/resume" | "workflow/cancel" | "workflow/childControl" | "workflow/pause" | "workflow/resume" | "media/upload" | "view/subscribe" | "view/unsubscribe" | "view/page" | "item/readOutput" | "approval/decide" | "approval/listPending" | "session/setApprovalMode" | "session/setPermissionProfile" | "permissionProfile/list" | "userInput/answer" | "userInput/cancel" | "userInput/clarify" | "userInput/interrupt" | "account/read" | "account/loginStart" | "account/loginCancel" | "account/logout" | "mcpServer/oauthLogin" | "mcpServer/oauthLoginCancel" | "mcpServer/oauthLogout" | "mcpServer/list" | "mcpServer/readInventory" | "mcpServer/readDisplayCatalog" | "mcpServer/readStartupNotices" | "mcpServer/reconnect" | "usage/read" | "usage/refresh" | "serve/isIdle" | "feedback/submit" | "recap/request" | "recap/cancel" | "model/complete" | "model/cancel" | "log/streams" | "log/page" | "log/subscribe" | "log/unsubscribe" | "log/physicalSubscribe" | "log/physicalUnsubscribe" | "log/physicalFiles" | "projection/list" | "projection/read" | "journal/admissionContext" | "journal/commitBatch" | "journal/observeOriginal" | "journal/readPage" | "computerUseSettings/read" | "computerUseSettings/update" | "computerUseSetup/read" | "computerUseSetup/start" | "computerUseSetup/check" | "computerUse/preview/subscribe" | "computerUse/preview/unsubscribe" | "worktree/list" | "settings/read" | "settings/readSchema" | "settings/writeValue" | "settings/writeMany" | "peer/list" | "admission/decide" | "admission/listPending" | "peer/settlements";
+export type MspMethod = "initialize" | "subagent/sendMessage" | "subagent/followupTask" | "subagent/interrupt" | "subagent/stop" | "subagent/resume" | "subagent/reopen" | "subagent/close" | "subagent/readResult" | "subagent/list" | "subagent/workStop" | "session/start" | "session/resume" | "session/fork" | "session/requestDrive" | "session/releaseDrive" | "session/declareExternalWait" | "session/clearExternalWait" | "session/leave" | "session/list" | "session/read" | "session/rewindRead" | "session/rewindPoints" | "session/rewindReadInput" | "session/rewind" | "session/rewindAttach" | "session/sideChat" | "turn/start" | "turn/steer" | "turn/interrupt" | "turn/cancel" | "turn/unqueue" | "session/compact" | "session/setModel" | "session/setModelFallback" | "session/rename" | "session/setReasoningEffort" | "session/setDeveloperPrompt" | "session/userShell" | "session/promptHint" | "session/reportStartupPhases" | "session/reportClientRecords" | "session/readLimits" | "host/readLimits" | "host/shutdown" | "model/list" | "skill/list" | "schedule/list" | "skill/setActivation" | "skill/import" | "skill/reload" | "hook/list" | "hook/declare" | "skillProvider/updated" | "bundledSkills/list" | "bundledSkills/readFile" | "plugin/list" | "plugin/install" | "plugin/remove" | "plugin/setEnabled" | "plugin/approve" | "plugin/marketplaceAdd" | "plugin/marketplaceUpdate" | "plugin/marketplaceRemove" | "plugin/marketplaceList" | "pluginData/read" | "pluginData/subscribe" | "pluginData/unsubscribe" | "task/background" | "task/stop" | "task/stopAll" | "task/list" | "task/readTail" | "goal/set" | "goal/edit" | "goal/clear" | "goal/pause" | "goal/resume" | "workflow/cancel" | "workflow/childControl" | "workflow/pause" | "workflow/resume" | "media/upload" | "view/subscribe" | "view/unsubscribe" | "view/page" | "item/readOutput" | "approval/decide" | "approval/listPending" | "session/setApprovalMode" | "session/setPermissionProfile" | "permissionProfile/list" | "userInput/answer" | "userInput/cancel" | "userInput/clarify" | "userInput/interrupt" | "account/read" | "account/loginStart" | "account/loginCancel" | "account/logout" | "mcpServer/oauthLogin" | "mcpServer/oauthLoginCancel" | "mcpServer/oauthLogout" | "mcpServer/list" | "mcpServer/readInventory" | "mcpServer/readDisplayCatalog" | "mcpServer/readStartupNotices" | "mcpServer/reconnect" | "usage/read" | "usage/refresh" | "serve/isIdle" | "feedback/submit" | "recap/request" | "recap/cancel" | "model/complete" | "model/cancel" | "log/streams" | "log/page" | "log/subscribe" | "log/unsubscribe" | "log/physicalSubscribe" | "log/physicalUnsubscribe" | "log/physicalFiles" | "projection/list" | "projection/read" | "journal/admissionContext" | "journal/commitBatch" | "journal/observeOriginal" | "journal/readPage" | "computerUseSettings/read" | "computerUseSettings/update" | "computerUseSetup/read" | "computerUseSetup/start" | "computerUseSetup/check" | "computerUse/preview/subscribe" | "computerUse/preview/unsubscribe" | "worktree/list" | "settings/read" | "settings/readSchema" | "settings/writeValue" | "settings/writeMany" | "peer/list" | "admission/decide" | "admission/listPending" | "peer/settlements";
 /** Every wire notification in this schema (SS1.9 index). */
-export type MspNotification = "initialized" | "session/started" | "session/closed" | "session/leaveCompleted" | "skill/changed" | "turn/started" | "turn/completed" | "turn/retracted" | "turn/retryScheduled" | "turn/modelRetryScheduled" | "turn/modelAttemptStarted" | "turn/unqueued" | "turn/foregroundCompleted" | "item/started" | "item/updated" | "item/delta" | "item/completed" | "turn/toolBatchSubmitted" | "view/gap" | "approval/requested" | "approval/updated" | "approval/reviewing" | "approval/resolved" | "userInput/requested" | "userInput/settled" | "userInput/engaged" | "session/modelChanged" | "session/reasoningEffortChanged" | "session/statusChanged" | "session/driveChanged" | "session/rulesChanged" | "session/goalChanged" | "session/todoListChanged" | "session/branchChanged" | "session/tokenUsage" | "session/contextUsage" | "session/approvalModeChanged" | "session/permissionProfileChanged" | "recap/completed" | "model/completed" | "session/modelRouteUnserved" | "session/nameChanged" | "session/viewHealthChanged" | "session/eventLogDegraded" | "session/logFlushDegraded" | "session/runningHooksChanged" | "session/listChanged" | "session/activationChanged" | "account/changed" | "account/loginCompleted" | "mcpServer/oauthLoginCompleted" | "mcpServer/forfeited" | "usage/changed" | "computerUseSetup/changed" | "cua/lockChanged" | "computerUse/activity" | "computerUse/preview/frame" | "plugin/changed" | "plugin/removed" | "plugin/marketplaceChanged" | "pluginData/changed" | "plugin/replyCallStarted" | "plugin/replyCallEnded" | "log/record" | "log/gap" | "log/physicalLine" | "log/physicalReset" | "admission/requested" | "admission/resolved" | "peer/settlementsChanged" | "monitor/inboxItemAdmitted" | "monitor/inboxItemDrained" | "journal/confirmThrough" | "monitor/inboxItemVoided" | "peer/inboxItemDrained" | "backgroundTerminal/inboxItemDrained";
+export type MspNotification = "initialized" | "session/started" | "session/closed" | "session/leaveCompleted" | "skill/changed" | "turn/started" | "turn/completed" | "turn/retracted" | "turn/retryScheduled" | "turn/modelRetryScheduled" | "turn/modelAttemptStarted" | "turn/unqueued" | "turn/foregroundCompleted" | "item/started" | "item/updated" | "item/delta" | "item/completed" | "turn/toolBatchSubmitted" | "view/gap" | "approval/requested" | "approval/updated" | "approval/reviewing" | "approval/resolved" | "userInput/requested" | "userInput/settled" | "userInput/engaged" | "session/modelChanged" | "session/modelFallbackChanged" | "session/reasoningEffortChanged" | "session/statusChanged" | "session/driveChanged" | "session/rulesChanged" | "session/goalChanged" | "session/todoListChanged" | "session/branchChanged" | "session/tokenUsage" | "session/contextUsage" | "session/approvalModeChanged" | "session/permissionProfileChanged" | "recap/completed" | "model/completed" | "session/modelRouteUnserved" | "session/nameChanged" | "session/viewHealthChanged" | "session/eventLogDegraded" | "session/logFlushDegraded" | "session/runningHooksChanged" | "session/listChanged" | "session/activationChanged" | "account/changed" | "account/loginCompleted" | "mcpServer/oauthLoginCompleted" | "mcpServer/forfeited" | "usage/changed" | "computerUseSetup/changed" | "cua/lockChanged" | "computerUse/activity" | "computerUse/preview/frame" | "plugin/changed" | "plugin/removed" | "plugin/marketplaceChanged" | "pluginData/changed" | "plugin/replyCallStarted" | "plugin/replyCallEnded" | "log/record" | "log/gap" | "log/physicalLine" | "log/physicalReset" | "feedback/solicited" | "admission/requested" | "admission/resolved" | "peer/settlementsChanged" | "monitor/inboxItemAdmitted" | "monitor/inboxItemDrained" | "journal/confirmThrough" | "monitor/inboxItemVoided" | "peer/inboxItemDrained" | "backgroundTerminal/inboxItemDrained";
 /** Every server-initiated wire request in this schema (SS5.3/SS5.10.1 index). */
 export type MspServerRequest = "approval/request" | "userInput/request" | "admission/request" | "hook/request" | "skillProvider/list" | "skillProvider/get" | "skillProvider/readResource";
 /** Every error `data.kind` in this schema's error table (SS1.6) — each code's primary kind plus its override kinds. */
@@ -8909,10 +9475,20 @@ export interface MspMethodMap {
   "session/compact": { params: SessionCompactParams; result: SessionCompactResult };
   /** Reconfigures the session's model; the selection is durable and applies to subsequent model calls (SS3.8). */
   "session/setModel": { params: SessionSetModelParams; result: SessionSetModelResult };
+  /**
+   * Replaces the session's per-model fallback policy; accepted only after the policy is retained. A host that does not apply the policy does not serve it.
+   * @experimental
+   */
+  "session/setModelFallback": { params: SessionSetModelFallbackParams; result: SessionSetModelResult };
   /** Sets or changes the durable allocated session name through the runtime session_name command; withheld under the ephemeral profile (SS2.14.2, #27598). */
   "session/rename": { params: SessionRenameParams; result: SessionRenameResult };
   /** Sets the session's standing reasoning-effort default; a turn carrying its own tier overrides it for that turn only (SS3.21, ADR 31255 D1). */
   "session/setReasoningEffort": { params: SessionSetReasoningEffortParams; result: SessionSetReasoningEffortResult };
+  /**
+   * Replaces a loaded session's per-session developer text (`mode` `replace`, the one mode so far); journaled as the session's developer-instructions update, it applies from the next turn admitted after the ack while a running turn keeps its text (owner D323).
+   * @experimental
+   */
+  "session/setDeveloperPrompt": { params: SessionSetDeveloperPromptParams; result: SessionSetDeveloperPromptResult };
   /** Runs a user-initiated shell command in the session's workspace; capability-gated on `userShell` (SS3.9). */
   "session/userShell": { params: SessionUserShellParams; result: SessionUserShellResult };
   /**
@@ -8958,6 +9534,11 @@ export interface MspMethodMap {
   "skill/setActivation": { params: SkillSetActivationParams; result: SkillSetActivationResult };
   /** Imports foreign skills from the host's own `claude | codex` dirs through the single `SkillsService::import_skills` seam; answers per-skill installed/quarantined/skipped/failed plus counts. `commandId`-idempotent (including `dryRun` previews); each successful write is a `skill/changed` detection point (tdd SS3.30.2, ADR 45433 D2/D4/D5, #45433). */
   "skill/import": { params: SkillImportParams; result: SkillImportResult };
+  /**
+   * Rescans the session's skill directories and plugin skill sources, rebuilds the catalog and admission snapshot, then runs the `skill/changed` detection; answers whether it found a change. `commandId`-idempotent on the skill-write ledger (spec 13929 amendment 138088-skill-reload, owner decision D371, #138088).
+   * @experimental
+   */
+  "skill/reload": { params: SkillReloadParams; result: SkillReloadResult };
   /** Reads the session's installed hook rows — one per installed handler per event, config-file handlers plus plugin-contributed hooks; a query, not a command (SS3.26.1). */
   "hook/list": { params: HookListParams; result: HookListResult };
   /**
@@ -8970,6 +9551,16 @@ export interface MspMethodMap {
    * @experimental
    */
   "skillProvider/updated": { params: SkillProviderUpdatedParams; result: SkillProviderUpdatedResult };
+  /**
+   * Lists the bundled skill packages a loaded session's frozen plugin cut admitted, with per-file digests unless the client named the package digest it already holds; a direct read behind the `bundledSkills` grant, no `commandId` and no durable record (#148437).
+   * @experimental
+   */
+  "bundledSkills/list": { params: BundledSkillsListParams; result: BundledSkillsListResult };
+  /**
+   * Reads one file from a bundled skill package in a loaded session's frozen cut, by exact listed path and pinned package digest; the result carries exactly one of `text` or `blob` (#148437).
+   * @experimental
+   */
+  "bundledSkills/readFile": { params: BundledSkillsReadFileParams; result: BundledSkillsReadFileResult };
   /** Reads the installed plugin records — one row per installed plugin; a query, not a command (SS3.26.2). */
   "plugin/list": { params: PluginListParams; result: PluginListResult };
   /** Install one plugin from a marketplace pair or a host local path with scope (per-session, `commandId`-idempotent, hold-open; answers the installed receipt) (SS3.29.1). */
@@ -8995,6 +9586,11 @@ export interface MspMethodMap {
   "plugin/marketplaceUpdate": { params: PluginMarketplaceUpdateParams; result: PluginMarketplaceRecordResult };
   /** Remove a marketplace (per-session, `commandId`-idempotent; answers the removed name) (SS3.29.4). */
   "plugin/marketplaceRemove": { params: PluginMarketplaceRemoveParams; result: PluginMarketplaceRemoveResult };
+  /**
+   * Reads the configured marketplaces, the plugins they offer and the reads that failed, as the host's plugin manager shows them; a query, not a command (without `sessionId` the host reads the person's user-scope store).
+   * @experimental
+   */
+  "plugin/marketplaceList": { params: PluginMarketplaceListParams; result: PluginMarketplaceListResult };
   /**
    * Read a page of project, turn or tool-call records from the host's local projection (spec 85050 FR-015).
    * @experimental
@@ -9348,6 +9944,11 @@ export interface MspNotificationMap {
   "userInput/engaged": UserInputEngagedParams;
   /** A durable model selection took effect (SS4.6.1). */
   "session/modelChanged": SessionModelChangedParams;
+  /**
+   * A durable model-fallback policy change took effect.
+   * @experimental
+   */
+  "session/modelFallbackChanged": SessionModelFallbackChangedParams;
   /** A durable session-default reasoning-effort change took effect (SS4.6.9, ADR 31255 D1). */
   "session/reasoningEffortChanged": SessionReasoningEffortChangedParams;
   /** A loaded session's (status, attention) flipped; command-plane broadcast, cursor-stamped, not subscription-gated (SS4.6.10, ADR 31983 D2). */
@@ -9494,6 +10095,11 @@ export interface MspNotificationMap {
    * @experimental
    */
   "log/physicalReset": LogPhysicalResetParams;
+  /**
+   * The host suggests the client's own feedback flow for a root session, with an occasion and one line of host-owned copy: to the connections attached to that session's view that hold the feedbackSolicitation capability; outside the view stream, no viewCursor, no acknowledgement, nothing written or replayed (ADR 135550 D1).
+   * @experimental
+   */
+  "feedback/solicited": FeedbackSolicitedParams;
   /**
    * View event: a peer-admission prompt opened (fold of the owner's `Requested` record, FR-45445-6).
    * @experimental

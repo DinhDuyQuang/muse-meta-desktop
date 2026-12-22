@@ -9,6 +9,7 @@
   "main": "dist/main/index.js",
   "scripts": {
     "gen:msp": "node scripts/gen-msp-types.mjs",
+    "msp:diff": "node scripts/msp-diff.mjs tests/fixtures/msp/msp-1.4.28.d.ts src/shared/msp/msp.d.ts",
     "gen:icon": "node scripts/make-icon.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "build:main": "node scripts/build-main.mjs",

@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 2
-- **Trạng thái:** Task 1 xong, sẵn sàng bắt đầu Task 2
-- **Commit cuối:** Task 1 (xem bảng)
+- **Task hiện tại:** 3
+- **Trạng thái:** Task 2 xong, sẵn sàng bắt đầu Task 3
+- **Commit cuối:** Task 2 (xem bảng)
 
 ## Đang dở
 
@@ -17,6 +17,7 @@
 - Task 29, 34: đồng ý chạy benchmark token (tốn quota) — hỏi khi tới.
 - Task 37: đăng ký GitHub OAuth App (callback `http://127.0.0.1/callback`, bật Device Flow), nhập Client ID/Secret vào Settings ▸ Bí mật.
 - Task 39: đăng ký app Sign in with Vercel, nhập Client ID.
+- Task 42: chọn lại cách cài hook cấp người dùng, vì CLI 1.5.1 không cho ghi hook qua `settings/write*` (xem `docs/cli-compat.md` mục 9) — hỏi khi tới Task 42.
 - Task 52, 54: duyệt preview ảnh nền và cursor trước khi đặt mặc định.
 - Task 51, 56: kiểm thử trên server Ubuntu thật và máy ảo Linux.
 
@@ -26,7 +27,7 @@
 |---|---|---|---|---|---|
 | 0 | Nhánh và tài liệu kế hoạch | 0 | done | (commit này) | — |
 | 1 | Hạ tầng kiểm thử | 0 | done | (commit "feat: Vitest + Playwright test infrastructure") | `npm test`: 7 file, 296 test pass (toàn bộ kiểm tra cũ của `check-units.mjs`); `npm run e2e`: 1 pass (host `ready`, `muse serve --provider echo`, `museHome` trong data home tạm); `npm run smoke`: pass (CLI 1.5.1); `npm run build`: pass |
-| 2 | Khảo sát CLI 1.5.0, ma trận tương thích | 0 | todo | | |
+| 2 | Khảo sát CLI 1.5.0, ma trận tương thích | 0 | done | (commit "feat: CLI 1.5.1 compatibility survey and msp-diff") | `npm test`: 8 file, 309 test pass (13 test mới cho `msp-diff`); `npm run build`: pass; `npm run msp:diff`: 1.4.28 → 1.5.1, 9 breaking (Desktop không dùng), 94 additive, không mất method; khảo sát chỉ đọc + host echo, không lượt model nào |
 | 3 | Registry capability, chặn method không hỗ trợ | 0 | todo | | |
 | 4 | Host ổn định (reconnect, heartbeat, redact) | 0 | todo | | |
 | 5 | Nền tảng bảo mật, an toàn extension | 0 | todo | | |
@@ -89,4 +90,11 @@
 - Task 1: Vitest 5.1.2, Playwright 1.66.1, jsdom 31.3.0, @testing-library/react 16.3.3 (+ @testing-library/dom 10.4.2, peer bắt buộc), ghim phiên bản chính xác. Test nằm ở `tests/unit` (môi trường `node`, file component tự bật `jsdom`) và `tests/e2e`; `npm run typecheck` kiểm tra cả `tsconfig.test.json`. `scripts/check-units.mjs` bị xoá, `npm run check` và `npm test` cùng chạy `vitest run`. `npm run e2e` build main + renderer (không typecheck) rồi chạy Playwright, một worker. `npm run smoke` dùng `scripts/smoke-msp.mjs` mới (chỉ CLI local, không Docker).
 - Với `--provider echo`, `model/list` trả `providerId: "meta"` và `models: []`, nên E2E không chứng minh provider echo qua `model/list`. E2E kiểm tra command line của tiến trình con `muse serve` (lấy pid main bằng `app.evaluate(() => process.pid)`, vì `app.process()` là tiến trình bọc) và `initialize.museHome` nằm trong data home tạm.
 - **Dữ kiện CLI (cho Task 2):** máy dev hiện chạy Muse CLI **1.5.1** (`muse-bin-1.5.1-R11278.1.exe`, kênh `muse-stable`, `serverInfo.version` 1.5.1, schema `compatibilityEpoch: 2`), không phải 1.5.0 như kế hoạch ghi. Task 2 khảo sát bản đang cài và ghi vào `docs/cli-compat.md`.
+- Task 2: khảo sát trên **1.5.1** (bản đang cài) và 1.4.28 (binary cũ vẫn còn trong `%LOCALAPPDATA%\Programs\muse`). `src/shared/msp/msp.d.ts` sinh lại từ 1.5.1 với header `// Muse CLI: <phiên bản>`; bản cũ giữ ở `tests/fixtures/msp/msp-1.4.28.d.ts` (khớp hash với `schema generate-ts` của 1.4.28). `scripts/msp-diff.mjs` + `npm run msp:diff`; báo cáo ở `docs/msp-diff-1.4.28-1.5.1.md`; dữ kiện 11 mục ở `docs/cli-compat.md`.
+- **Khác kế hoạch (Task 2):** `bundled:blender` không đổi id ở 1.5.1, nên Task 3 không có id nào phải chuyển (id duy nhất đổi là `plugin:threejs:threejs` → `bundled:threejs`, Desktop không dùng).
+- **Khác kế hoạch (Task 2):** `settings/readSchema` của 1.5.1 không có key hook nào (16 key do host quản lý), nên quyết định "Hooks cài cấp người dùng qua `settings/write*`" của Task 42 không làm được qua MSP. Không chặn Phase 0; thêm vào "Chờ người dùng" để hỏi khi tới Task 42.
+- **Khác kế hoạch (Task 2):** workflow engine không có capability hay cờ rollout trong `initialize`. Task 7 dùng settings `run.workflow_trigger_mode` (`auto|explicit|off`) và phản hồi `-32601` kèm `data.gate` của method `workflow/*`.
+- **Khác kế hoạch (Task 2):** CLI có cơ chế instruction chính thức: `run.system_prompt_append` (cấp người dùng, `config-write`), `developerPrompt` trên `session/start|resume` và `session/setDeveloperPrompt` (mới, experimental). Task 30 dùng các cơ chế này thay vì chỉ chèn khối context. MSP không có method memory.
+- **Dữ kiện CLI (Task 2):** máy dev hiện không có số liệu usage (`muse usage --json` → `allowance: null`, `reason: "server_sent_no_usage"`; `usage/refresh` → `subscriptionActive: true`, không có `usage`). Fixture "có số liệu" của Task 6 dựng theo schema `SubscriptionUsage`.
+- **Dữ kiện CLI (Task 2):** `XDG_DATA_HOME` tạm chỉ cô lập `museHome`; host echo vẫn đọc settings và đăng nhập thật của người dùng. Method có trong schema vẫn có thể trả `-32601` (capability chưa cấp, gate rollout tắt kèm `data.gate`). `SessionReasoningEffortChangedParams.reasoningEffort` có thể là `null` (Task 3 xử lý).
 - Máy dev: các memory nêu ở bước 3 của "Quy trình chạy tiếp" không có file trên máy; dùng ghi chú shell trong brief. Lệnh `execute_pwsh` chạy foreground hay mất output và chạy lệch thứ tự; chạy lệnh dài bằng tiến trình nền, ghi log ra `%TEMP%` (runner node trong `.agents/`, không commit) rồi đọc file.
