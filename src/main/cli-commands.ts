@@ -1,11 +1,11 @@
 import { execFile, spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { CliInfo } from '../shared/ipc';
 import { isCmdSafe, isMounted, toContainer } from '../shared/path-map';
 import { UUID_RE } from '../shared/uuid';
 import { containerName, dockerExe, knownMounts, runDocker } from './docker';
+import { CONTAINER_TEMP_ROOT, type TempFileManager } from './temp-manager';
 
 /**
  * One-shot CLI subcommands and the "open in terminal" escape hatch.
@@ -71,10 +71,10 @@ export async function openTerminal(cli: CliInfo, args: string[], cwd?: string): 
 }
 
 /** `muse export --session <id> --out <file>` — offline, reads local files only. */
-export function exportSession(cli: CliInfo, sessionId: string, outFile: string, redacted: boolean): Promise<{ ok: boolean; path?: string; error?: string }> {
+export function exportSession(cli: CliInfo, sessionId: string, outFile: string, redacted: boolean, temp: TempFileManager): Promise<{ ok: boolean; path?: string; error?: string }> {
   if (!UUID_RE.test(sessionId)) return Promise.resolve({ ok: false, error: 'Session id không hợp lệ.' });
   if (/["%]/.test(outFile)) return Promise.resolve({ ok: false, error: 'Đường dẫn chứa ký tự không hỗ trợ.' });
-  if (cli.source === 'docker') return exportFromDocker(sessionId, outFile, redacted);
+  if (cli.source === 'docker') return exportFromDocker(sessionId, outFile, redacted, temp);
   const args = ['export', '--session', sessionId, '--out', outFile];
   if (redacted) args.push('--redacted');
   return new Promise((resolve) => {
@@ -97,19 +97,30 @@ export function exportSession(cli: CliInfo, sessionId: string, outFile: string, 
   });
 }
 
-/** Docker runtime: export inside the container's /tmp, `docker cp` the file out, remove it there. */
-async function exportFromDocker(sessionId: string, outFile: string, redacted: boolean): Promise<{ ok: boolean; path?: string; error?: string }> {
+/**
+ * Docker runtime: export into `${CONTAINER_TEMP_ROOT}/<task-id>/export.json`
+ * (an `export` temp task records the folder), `docker cp` the file out, remove
+ * the folder there.
+ */
+async function exportFromDocker(sessionId: string, outFile: string, redacted: boolean, temp: TempFileManager): Promise<{ ok: boolean; path?: string; error?: string }> {
   const c = containerName();
-  const tmp = `/tmp/muse-desktop-export-${randomUUID()}.json`;
-  const args = ['exec', c, 'muse', 'export', '--session', sessionId, '--out', tmp, ...(redacted ? ['--redacted'] : [])];
+  const task = temp.createTask({ kind: 'export', sessionId });
+  const dir = `${CONTAINER_TEMP_ROOT}/${task.id}`;
+  const file = `${dir}/export.json`;
   try {
+    const mk = await runDocker(['exec', c, 'mkdir', '-p', dir]);
+    if (mk.code !== 0) return { ok: false, error: (mk.error || mk.stderr).trim().slice(0, 800) || 'Không tạo được thư mục tạm trong container.' };
+    task.setRemote({ runtime: 'docker', container: c, path: dir });
+    const args = ['exec', c, 'muse', 'export', '--session', sessionId, '--out', file, ...(redacted ? ['--redacted'] : [])];
     const r = await runDocker(args, { timeoutMs: 120_000 });
     if (r.code !== 0) return { ok: false, error: (r.error || r.stderr || r.stdout).trim().slice(0, 800) || 'muse export thất bại.' };
-    const cp = await runDocker(['cp', `${c}:${tmp}`, outFile], { timeoutMs: 120_000 });
+    const cp = await runDocker(['cp', `${c}:${file}`, outFile], { timeoutMs: 120_000 });
     if (cp.code !== 0) return { ok: false, error: (cp.error || cp.stderr).trim().slice(0, 800) || 'docker cp thất bại.' };
     return { ok: true, path: outFile };
   } finally {
-    await runDocker(['exec', c, 'rm', '-f', tmp]);
+    await runDocker(['exec', '-u', 'root', c, 'rm', '-rf', dir]);
+    task.release();
+    temp.remove(task.id);
   }
 }
 

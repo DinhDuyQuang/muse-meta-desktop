@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import type { ActivityEntry, AppPaths, CliInfo, DesktopPrefs, DockerState, DockerStatus, OpResult, Runtime } from '../../shared/ipc';
+import type { ActivityEntry, AppPaths, CliInfo, DesktopPrefs, DockerState, DockerStatus, OpResult, Runtime, TempSnapshot } from '../../shared/ipc';
 import { isMounted, toContainer } from '../../shared/path-map';
 import type { ReasoningEffort, Session, SessionLimits } from '../../shared/msp/msp';
 import { hostPosture, projectTrust, type SandboxState, type TrustState } from '../../shared/permissions';
@@ -1206,6 +1206,109 @@ function AppDataDiagnostics() {
   );
 }
 
+const TEMP_OWNER_LABEL: Record<string, string> = {
+  voice: 'Giọng nói',
+  'skill-download': 'Tải skill',
+  'docker-copy': 'Chép vào Docker',
+  export: 'Xuất session',
+  'library-import': 'Nhập thư viện',
+};
+
+/** Chẩn đoán ▸ File tạm: every task folder under the one temp root (src/main/temp-manager.ts). */
+function TempFilesDiagnostics() {
+  const [snap, setSnap] = useState<TempSnapshot | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => void muse.temp.list().then(setSnap);
+  useEffect(load, []);
+  const cleanup = async () => {
+    setBusy(true);
+    try {
+      const r = await muse.temp.cleanup();
+      const n = r.details?.length ?? 0;
+      toast(n ? `Đã dọn ${n} tác vụ tạm.` : 'Không có file tạm nào hết hạn.', 'ok');
+    } finally {
+      setBusy(false);
+      load();
+    }
+  };
+  const remove = async (id: string) => {
+    const r = await muse.temp.remove(id);
+    if (!r.ok) toast(r.error || 'Không xoá được.', 'error');
+    load();
+  };
+  const tasks = snap?.tasks ?? [];
+  return (
+    <>
+      <div className="row between">
+        <h3 className="settings-sub">File tạm</h3>
+        <div className="row gap-sm">
+          <button className="btn tiny ghost" onClick={load}>
+            Làm mới
+          </button>
+          <button className="btn tiny" disabled={busy} aria-busy={busy} onClick={() => void cleanup()}>
+            Dọn file hết hạn
+          </button>
+        </div>
+      </div>
+      <p className="small muted">
+        Desktop chỉ tạo file tạm trong <code className="path-code">{snap?.root || '…'}</code>, mỗi tác vụ một thư mục có <code>manifest.json</code>. File đã xong hoặc hết hạn được dọn khi mở app và mỗi giờ; file đang dùng không bị xoá.
+      </p>
+      <div className="activity">
+        <table className="table temp-table" aria-label="File tạm">
+          <thead>
+            <tr>
+              <th>Tác vụ</th>
+              <th>Chủ sở hữu</th>
+              <th>Dung lượng</th>
+              <th>Tạo lúc</th>
+              <th>Hết hạn</th>
+              <th>Trạng thái</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            {snap && tasks.length === 0 && (
+              <tr>
+                <td colSpan={7} className="small muted">
+                  Không có file tạm nào.
+                </td>
+              </tr>
+            )}
+            {tasks.map((t) => (
+              <tr key={t.id} data-temp-id={t.id}>
+                <td>
+                  <code className="small">{t.id}</code>
+                </td>
+                <td className="small">
+                  {TEMP_OWNER_LABEL[t.owner.kind] || t.owner.kind}
+                  {t.owner.label && <div className="muted">{t.owner.label}</div>}
+                </td>
+                <td className="small">{bytes(t.bytes)}</td>
+                <td className="small">{dateTime(t.createdAt)}</td>
+                <td className="small">{dateTime(t.expiresAt)}</td>
+                <td>
+                  {t.inUse ? <StatusChip tone="warn">đang dùng</StatusChip> : t.releasedAt ? <StatusChip tone="neutral">đã xong</StatusChip> : <StatusChip tone="ok">chờ</StatusChip>}
+                </td>
+                <td>
+                  <button
+                    className="btn tiny ghost"
+                    disabled={t.inUse}
+                    title={t.inUse ? 'Đang được dùng, chưa xoá được' : undefined}
+                    aria-label={`Xoá tác vụ tạm ${t.id}`}
+                    onClick={() => void remove(t.id)}
+                  >
+                    Xoá
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 const COMPAT_TONE: Record<VersionStatus, Tone> = { tested: 'ok', supported: 'ok', newer: 'accent', tooOld: 'warn', unknown: 'neutral' };
 
 function DiagnosticsTab() {
@@ -1293,6 +1396,7 @@ function DiagnosticsTab() {
         </>
       )}
       <AppDataDiagnostics />
+      <TempFilesDiagnostics />
       <div className="row gap wrap">
         <button className="btn" onClick={() => void muse.host.restart()}>
           Khởi động lại kết nối CLI

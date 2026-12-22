@@ -5,7 +5,8 @@ import type { DesktopPrefs, ExportRequest, TerminalRequest, TrashRequest } from 
 import { trashSession } from './session-trash';
 import { locateCli, OFFICIAL_INSTALL_COMMAND } from './cli-locator';
 import { readCliFiles, readCliFilesNow } from './cli-files';
-import { applyMounts, containerName, dockerCli, dockerStatus, ensureComposeDir, isDocker } from './docker';
+import { applyMounts, containerName, dockerCli, dockerStatus, ensureComposeDir, isDocker, removeContainerTemp } from './docker';
+import { TempFileManager } from './temp-manager';
 import { exportSession, gitBranch, openTerminal } from './cli-commands';
 import { checkCliUpdate, runCliUpdate } from './cli-update';
 import { HostManager } from './host-manager';
@@ -33,6 +34,12 @@ const auditLog = new AuditLog(auditDir());
 
 /** Muse Desktop's own SQLite database (src/main/db.ts); opened in app.whenReady(). */
 const store = new AppDataStore();
+
+/**
+ * The one temp root (src/main/temp-manager.ts). A removed task that also has a
+ * folder in the Docker container gets it removed there too (best effort).
+ */
+const temp = new TempFileManager(tempRoot(), { removeRemote: (r) => (isDocker() ? removeContainerTemp(r) : undefined) });
 
 function audit(facts: AuditFacts, ok: boolean, error?: string): void {
   auditLog.append({ at: new Date().toISOString(), action: facts.action, risk: facts.risk, ok, origin: facts.origin ?? 'user', target: facts.target, details: facts.details, error });
@@ -365,7 +372,7 @@ function registerIpc(): void {
       filters: [{ name: 'JSON', extensions: ['json'] }],
     });
     if (pick.canceled || !pick.filePath) return { ok: false, canceled: true };
-    const r = await exportSession(cli, String(req.sessionId), pick.filePath, !!req.redacted);
+    const r = await exportSession(cli, String(req.sessionId), pick.filePath, !!req.redacted, temp);
     audit({ action: 'muse export', risk: 'write', target: String(req.sessionId), details: [`tới ${pick.filePath}`, req.redacted ? 'đã che dữ liệu' : 'không che dữ liệu'] }, r.ok, r.error);
     return r;
   });
@@ -379,7 +386,7 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('admin:skillsList', async (_e, ws: unknown) => journal('muse skills list', 'read', null, async () => skillsList(await cliNow(), wsOf(ws))));
-  ipcMain.handle('admin:skillsPreview', (_e, url: unknown) => journal('skills: tải từ GitHub', 'read', null, () => skillsPreview(String(url ?? ''))));
+  ipcMain.handle('admin:skillsPreview', (_e, url: unknown) => journal('skills: tải từ GitHub', 'read', null, () => skillsPreview(String(url ?? ''), temp)));
   ipcMain.handle('admin:skillsInstall', async (_e, req: SkillInstallRequest) => {
     const facts = { risk: 'execute' as const, target: req?.scope === 'project' ? `dự án ${req.workspace ?? ''}` : 'toàn cục', details: [...(Array.isArray(req?.relPaths) ? req.relPaths.map((p) => `skill ${p || '/'}`) : []), ...(req?.force ? ['ghi đè'] : [])] };
     const r = await journal('muse skills install', 'config-write', facts, async () => skillsInstall(await cliNow(), req));
@@ -435,6 +442,18 @@ function registerIpc(): void {
     return { ok: r.ok, error: r.error, status: store.status() };
   });
   ipcMain.handle('db:reopen', () => store.open(dataPath('db')));
+
+  ipcMain.handle('temp:list', () => ({ root: temp.root, tasks: temp.list() }));
+  ipcMain.handle('temp:remove', (_e, id: unknown) => {
+    const r = temp.remove(id);
+    audit({ action: 'temp: xoá tác vụ tạm', risk: 'write', target: typeof id === 'string' ? id.slice(0, 80) : '' }, r.ok, r.ok ? undefined : r.error);
+    return r.ok ? { ok: true } : { ok: false, error: r.error };
+  });
+  ipcMain.handle('temp:cleanup', () => {
+    const removed = temp.cleanup();
+    audit({ action: 'temp: dọn file hết hạn', risk: 'write', target: temp.root, details: [`đã xoá ${removed.length} tác vụ`] }, true);
+    return { ok: true, details: removed.map((r) => r.id) };
+  });
   ipcMain.handle('db:openFolder', async () => {
     try {
       mkdirSync(store.dir, { recursive: true });
@@ -542,7 +561,7 @@ function registerIpc(): void {
     return { kind: 'image', name: f.split(/[\\/]/).pop(), mediaType, base64: readFileSync(f).toString('base64') };
   });
 
-  ipcMain.handle('voice:transcribe', (_e, wav: unknown) => journal('muse voice transcribe', 'model-usage', null, async () => transcribe(await cliNow(), typeof wav === 'string' ? wav : '')));
+  ipcMain.handle('voice:transcribe', (_e, wav: unknown) => journal('muse voice transcribe', 'model-usage', null, async () => transcribe(await cliNow(), typeof wav === 'string' ? wav : '', temp)));
 
   ipcMain.handle('media:registerVideo', (_e, p: unknown) => registerVideo(p));
   ipcMain.handle('media:uploadVideo', (_e, token: unknown, sessionId: unknown) => uploadVideo(host, token, sessionId));
@@ -574,6 +593,14 @@ if (!single) {
     protocol.handle(SCHEME, (req) => serveMedia(host, req));
     // Never throws: a broken database shows the recovery screen instead (DbErrorScreen).
     await store.open(dataPath('db'));
+    // Leftovers of earlier runs (released, expired, or of a process that is gone), then once an hour.
+    try {
+      mkdirSync(temp.root, { recursive: true });
+      temp.cleanup();
+    } catch {
+      /* the schedule tries again */
+    }
+    temp.startSchedule();
     registerIpc();
     createWindow();
     void host.start();

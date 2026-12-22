@@ -92,9 +92,9 @@ Máy chỉ dùng Docker (không cài CLI trên Windows):
 ## Giới hạn
 
 - **Browser MCP không dùng được:** extension Chrome lắng nghe ở `127.0.0.1` của Windows; container không kết nối tới được.
-- **Nhập bằng giọng nói:** Desktop ghi file WAV tạm, chép vào `/tmp` của container (`docker cp`), chạy `muse voice transcribe` rồi xoá file ở cả hai nơi.
+- **Nhập bằng giọng nói:** Desktop ghi file WAV vào một tác vụ tạm (thư mục temp của Desktop), chép vào `/tmp/muse-desktop/<task-id>` của container (`docker cp`), chạy `muse voice transcribe` rồi xoá ở cả hai nơi. Mọi file tạm của Desktop trong container nằm dưới `/tmp/muse-desktop/<task-id>`, được ghi trong manifest của tác vụ nên lần dọn sau (khi mở app, mỗi giờ) xoá cả phần trong container nếu lần trước bị ngắt giữa chừng.
 - **Session, đăng nhập, skills, MCP toàn cục** của CLI trên Docker tách khỏi CLI trên máy này. Desktop không xoá được session trên Docker (session nằm trong volume `muse-data`).
-- **Cài skill từ GitHub (toàn cục):** Desktop tải về máy, chép thư mục skill vào `/tmp` của container rồi chạy `muse skills install`.
+- **Cài skill từ GitHub (toàn cục):** Desktop tải về máy, chép thư mục skill vào `/tmp/muse-desktop/<task-id>` của container rồi chạy `muse skills install`.
 - **MCP stdio** chạy bên trong container (Linux): lệnh như `cmd /c npx …` của Windows không chạy được.
 - **Tạo video bằng skill blender:** cần Blender và ffmpeg cài bên trong container (image mặc định không có).
 - **Cập nhật CLI:** image đặt `MUSE_NO_AUTO_UPDATE=1`; cập nhật bằng `docker compose build --pull` rồi `docker compose up -d`. Nút cập nhật CLI của Desktop chỉ dành cho CLI trên máy tính.

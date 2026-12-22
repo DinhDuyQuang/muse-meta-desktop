@@ -1,7 +1,6 @@
 import { shell } from 'electron';
 import { execFile } from 'node:child_process';
-import { createWriteStream, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { createWriteStream, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -24,6 +23,7 @@ import type {
 import { readCliFilesNow } from './cli-files';
 import { failText, parseJsonOut, runMuse, type RunResult } from './cli-run';
 import { copyIntoContainer, fromContainer } from './docker';
+import type { TempFileManager, TempTask } from './temp-manager';
 
 /**
  * Skills, MCP servers, plugins and hooks through the CLI's own one-shot
@@ -96,9 +96,9 @@ export async function skillsList(cli: CliInfo, ws?: string): Promise<SkillsSnaps
  * downloaded skill). Docker runtime: the folder is copied into the
  * container's /tmp first and removed afterwards.
  */
-async function onLocalDir(cli: CliInfo, dir: string, run: (path: string) => Promise<RunResult>): Promise<RunResult> {
+async function onLocalDir(cli: CliInfo, dir: string, task: TempTask, run: (path: string) => Promise<RunResult>): Promise<RunResult> {
   if (cli.source !== 'docker') return run(dir);
-  const c = await copyIntoContainer(dir, basename(dir));
+  const c = await copyIntoContainer(dir, basename(dir), task);
   if (!c.ok) return { code: null, stdout: '', stderr: '', error: c.error };
   try {
     return await run(c.path);
@@ -141,7 +141,9 @@ export async function skillRemove(cli: CliInfo, row: SkillRow, ws?: string): Pro
 
 interface Staged {
   root: string;
-  tmp: string;
+  /** `skill-download` temp task holding the extracted repository. */
+  task: TempTask;
+  temp: TempFileManager;
   source: string;
   candidates: SkillCandidate[];
   timer: NodeJS.Timeout;
@@ -244,13 +246,19 @@ function dropStaged(token: string): void {
   if (!s) return;
   clearTimeout(s.timer);
   staged.delete(token);
-  rmSync(s.tmp, { recursive: true, force: true });
+  s.task.release();
+  s.temp.remove(s.task.id);
 }
 
-export async function skillsPreview(input: string): Promise<SkillPreview> {
+/** A downloaded repository stays staged this long (its temp task lives 5 minutes longer). */
+const STAGED_MS = 20 * 60_000;
+const SKILL_TASK_TTL_MS = 25 * 60_000;
+
+export async function skillsPreview(input: string, temp: TempFileManager): Promise<SkillPreview> {
   const src = parseGitHub(input);
   if (!src) return { ok: false, candidates: [], error: 'Chỉ hỗ trợ link GitHub: https://github.com/<owner>/<repo>[/tree/<nhánh>/<thư mục>] hoặc <owner>/<repo>.' };
-  const tmp = mkdtempSync(join(tmpdir(), 'muse-skill-'));
+  const task = temp.createTask({ kind: 'skill-download', label: `${src.owner}/${src.repo}` }, SKILL_TASK_TTL_MS);
+  const tmp = task.working;
   try {
     const rest = [...src.rest];
     if (rest.length && rest[rest.length - 1] === 'SKILL.md') rest.pop();
@@ -277,10 +285,11 @@ export async function skillsPreview(input: string): Promise<SkillPreview> {
     const candidates = findSkills(target, root);
     if (!candidates.length) throw new Error('Không tìm thấy SKILL.md nào trong link này.');
     const token = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-    staged.set(token, { root, tmp, source: `${src.owner}/${src.repo}@${hit.ref}${hit.path.length ? ':' + hit.path.join('/') : ''}`, candidates, timer: setTimeout(() => dropStaged(token), 20 * 60_000) });
+    staged.set(token, { root, task, temp, source: `${src.owner}/${src.repo}@${hit.ref}${hit.path.length ? ':' + hit.path.join('/') : ''}`, candidates, timer: setTimeout(() => dropStaged(token), STAGED_MS) });
     return { ok: true, token, source: staged.get(token)!.source, candidates };
   } catch (e) {
-    rmSync(tmp, { recursive: true, force: true });
+    task.release();
+    temp.remove(task.id);
     return { ok: false, candidates: [], error: e instanceof Error ? e.message : String(e) };
   }
 }
@@ -299,7 +308,7 @@ export async function skillsInstall(cli: CliInfo, req: SkillInstallRequest): Pro
     const dir = resolve(s.root, ...c.relPath.split('/').filter(Boolean));
     if (relative(s.root, dir).startsWith('..')) continue;
     if (req.scope === 'user') {
-      const r = await onLocalDir(cli, dir, (p) => runMuse(cli, ['skills', 'install', p, '--scope', 'user', ...(req.force ? ['--force'] : []), '--json'], { timeoutMs: 180_000 }));
+      const r = await onLocalDir(cli, dir, s.task, (p) => runMuse(cli, ['skills', 'install', p, '--scope', 'user', ...(req.force ? ['--force'] : []), '--json'], { timeoutMs: 180_000 }));
       if (r.code === 0) details.push(`✓ ${c.name}: đã cài (toàn cục).`);
       else {
         failed++;
@@ -307,7 +316,7 @@ export async function skillsInstall(cli: CliInfo, req: SkillInstallRequest): Pro
       }
       continue;
     }
-    const v = await onLocalDir(cli, dir, (p) => runMuse(cli, ['skills', 'validate', p, '--json']));
+    const v = await onLocalDir(cli, dir, s.task, (p) => runMuse(cli, ['skills', 'validate', p, '--json']));
     if (v.code !== 0) {
       failed++;
       details.push(`✗ ${c.name}: SKILL.md không hợp lệ: ${failText(v)}`);

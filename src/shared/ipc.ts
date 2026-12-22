@@ -396,6 +396,39 @@ export interface ExportRequest {
   redacted: boolean;
 }
 
+/** Who made a temp task (src/main/temp-manager.ts). */
+export interface TempOwner {
+  kind: 'voice' | 'skill-download' | 'docker-copy' | 'export' | 'library-import' | (string & {});
+  sessionId?: string;
+  label?: string;
+}
+
+/** Where a temp task also lives outside this machine's temp root. */
+export interface TempRemote {
+  runtime: 'docker';
+  container: string;
+  /** `${CONTAINER_TEMP_ROOT}/<task-id>` inside the container (src/main/temp-manager.ts). */
+  path: string;
+}
+
+/** One `<temp root>/<task-id>/` folder, as Diagnostics lists it. */
+export interface TempEntry {
+  id: string;
+  owner: TempOwner;
+  createdAt: string;
+  expiresAt: string;
+  releasedAt: string | null;
+  bytes: number;
+  /** A live process still holds it (its pid, not released) or a file in it is open. */
+  inUse: boolean;
+  remote?: TempRemote;
+}
+
+export interface TempSnapshot {
+  root: string;
+  tasks: TempEntry[];
+}
+
 /** Muse Desktop's own data and temp roots (src/main/app-paths.ts). */
 export interface AppPaths {
   dataRoot: string;
@@ -546,6 +579,14 @@ export interface MuseApi {
   };
   paths: {
     get(): Promise<AppPaths>;
+  };
+  temp: {
+    /** Every task folder under the temp root (src/main/temp-manager.ts). */
+    list(): Promise<TempSnapshot>;
+    /** Deletes one task folder; refused while it is in use. */
+    remove(id: string): Promise<OpResult>;
+    /** Deletes released or expired tasks that are not in use; `details` lists the removed ids. */
+    cleanup(): Promise<OpResult>;
   };
   app: {
     version(): Promise<string>;

@@ -101,6 +101,11 @@ const api: MuseApi = {
   paths: {
     get: () => ipcRenderer.invoke('paths:get'),
   },
+  temp: {
+    list: () => ipcRenderer.invoke('temp:list'),
+    remove: (id) => ipcRenderer.invoke('temp:remove', id),
+    cleanup: () => ipcRenderer.invoke('temp:cleanup'),
+  },
   app: {
     version: () => ipcRenderer.invoke('app:version'),
     onNotice: (cb) => on('app:notice', cb),

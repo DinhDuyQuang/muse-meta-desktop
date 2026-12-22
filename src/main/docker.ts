@@ -1,12 +1,12 @@
 import { app } from 'electron';
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import type { CliInfo, DockerState, DockerStatus, OpResult } from '../shared/ipc';
+import type { CliInfo, DockerState, DockerStatus, OpResult, TempRemote } from '../shared/ipc';
 import { composeOverrideYaml, mapInboundValue, toHost } from '../shared/path-map';
 import { CONTAINER_RE, defaultComposeDir, getPrefs } from './prefs';
+import { CONTAINER_TEMP_ROOT, type TempTask } from './temp-manager';
 
 /**
  * "CLI trên Docker" runtime: the Muse CLI runs in a long-running container
@@ -206,17 +206,25 @@ export async function applyMounts(): Promise<OpResult> {
   return { ok: true, details: [`Đã ghi ${join(d.dir, OVERRIDE)}.`, 'docker compose up -d: xong.'] };
 }
 
+/** Removes a temp task's folder inside the container (best effort, as root: `docker cp` files are root-owned). */
+export async function removeContainerTemp(remote: TempRemote): Promise<void> {
+  if (remote.runtime !== 'docker' || !remote.path.startsWith(`${CONTAINER_TEMP_ROOT}/`) || remote.container !== containerName()) return;
+  await runDocker(['exec', '-u', 'root', remote.container, 'rm', '-rf', remote.path]);
+}
+
 /**
- * Copies a host file or folder into the container's /tmp for a one-shot
- * command (voice WAV, downloaded skill) and returns its path there plus a
- * cleanup. `docker cp` creates root-owned files, readable by the CLI user; the
- * cleanup therefore runs as root.
+ * Copies a host file or folder into `${CONTAINER_TEMP_ROOT}/<task-id>` for a
+ * one-shot command (voice WAV, downloaded skill) and returns its path there
+ * plus a cleanup. The folder is recorded in the task's manifest, so a cleanup
+ * after a crash removes it too. `docker cp` creates root-owned files, readable
+ * by the CLI user; the cleanup therefore runs as root.
  */
-export async function copyIntoContainer(hostPath: string, name: string): Promise<{ ok: true; path: string; cleanup: () => Promise<void> } | { ok: false; error: string }> {
+export async function copyIntoContainer(hostPath: string, name: string, task: TempTask): Promise<{ ok: true; path: string; cleanup: () => Promise<void> } | { ok: false; error: string }> {
   const container = containerName();
-  const dir = `/tmp/muse-desktop-${randomUUID()}`;
+  const dir = `${CONTAINER_TEMP_ROOT}/${task.id}`;
   const mk = await runDocker(['exec', container, 'mkdir', '-p', dir]);
   if (mk.code !== 0) return { ok: false, error: mk.error || mk.stderr.trim() || 'Không tạo được thư mục tạm trong container.' };
+  task.setRemote({ runtime: 'docker', container, path: dir });
   const target = `${dir}/${name.replace(/[^A-Za-z0-9_.-]/g, '_') || 'item'}`;
   const cp = await runDocker(['cp', hostPath, `${container}:${target}`], { timeoutMs: 120_000 });
   const cleanup = async () => {
