@@ -13,6 +13,7 @@ import './styles/features.css';
 import './styles/chat.css';
 import './styles/panels.css';
 import './styles/modal.css';
+import './styles/library.css';
 import './styles/settings.css';
 import './styles/extensions.css';
 import './styles/startup.css';

@@ -84,6 +84,16 @@ export async function launchApp(opts: LaunchOptions = {}): Promise<Launched> {
   };
 }
 
+/** Makes the next native open dialogs of the app return `paths` (replaces dialog.showOpenDialog in main). */
+export async function stubOpenDialog(app: ElectronApplication, paths: string[]): Promise<void> {
+  await app.evaluate(({ dialog }, filePaths) => {
+    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths })) as typeof dialog.showOpenDialog;
+  }, paths);
+}
+
+/** A 1×1 PNG, for Library and attachment specs. */
+export const PIXEL_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+
 /** Host state as the renderer sees it (`window.muse.host.state()`). */
 export function hostState(page: Page): Promise<HostState> {
   return page.evaluate(() => (window as unknown as { muse: MuseApi }).muse.host.state());

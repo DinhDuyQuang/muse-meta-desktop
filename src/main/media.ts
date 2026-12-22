@@ -163,8 +163,57 @@ export async function resolveMedia(host: HostLike, sessionId: unknown, candidate
 
 const notFound = () => new Response('not found', { status: 404 });
 
-/** `protocol.handle('muse-media', …)`: muse-media://file/<sessionId>/<base64url(absolute path)>; supports Range for video seeking. */
-export async function serveMedia(host: HostLike, req: Request): Promise<Response> {
+/** Library files the scheme serves (src/main/library-store.ts); the ids come from the URL, the paths never do. */
+export interface LibraryServe {
+  blob(id: string): { path: string; mime: string; size: number } | null;
+  thumb(id: string): string | null;
+}
+
+/** Library blobs served for preview: images and videos only (no SVG, no documents). */
+const LIBRARY_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp', 'video/mp4', 'video/webm', 'video/quicktime']);
+const LIBRARY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Whole file or one byte range of it (video seeking). */
+function fileResponse(req: Request, path: string, mime: string, size: number): Response {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');
+  if (m && (m[1] || m[2])) {
+    let start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+    let end = m[1] && m[2] ? Number(m[2]) : size - 1;
+    end = Math.min(end, size - 1);
+    if (!(start >= 0) || start > end) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+    const body = Readable.toWeb(createReadStream(path, { start, end })) as unknown as ReadableStream;
+    return new Response(body, {
+      status: 206,
+      headers: { 'Content-Type': mime, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${size}`, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' },
+    });
+  }
+  const body = Readable.toWeb(createReadStream(path)) as unknown as ReadableStream;
+  return new Response(body, { status: 200, headers: { 'Content-Type': mime, 'Content-Length': String(size), 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' } });
+}
+
+function serveLibrary(req: Request, kind: string, parts: string[], library: LibraryServe | undefined): Response {
+  if (!library || parts.length !== 1 || !LIBRARY_ID.test(parts[0])) return notFound();
+  if (kind === 'thumb') {
+    const p = library.thumb(parts[0]);
+    if (!p) return notFound();
+    try {
+      return fileResponse(req, p, 'image/png', statSync(p).size);
+    } catch {
+      return notFound();
+    }
+  }
+  const b = library.blob(parts[0]);
+  if (!b || !LIBRARY_TYPES.has(b.mime)) return notFound();
+  return fileResponse(req, b.path, b.mime, b.size);
+}
+
+/**
+ * `protocol.handle('muse-media', …)`:
+ *  - muse-media://file/<sessionId>/<base64url(absolute path)>: a media file inside the session's workspace;
+ *  - muse-media://library/<itemId>: the blob of a Library image/video; muse-media://thumb/<itemId>: its PNG thumbnail.
+ * Range is supported for video seeking.
+ */
+export async function serveMedia(host: HostLike, req: Request, library?: LibraryServe): Promise<Response> {
   let u: URL;
   try {
     u = new URL(req.url);
@@ -172,6 +221,7 @@ export async function serveMedia(host: HostLike, req: Request): Promise<Response
     return notFound();
   }
   const parts = u.pathname.split('/').filter(Boolean);
+  if (u.hostname === 'library' || u.hostname === 'thumb') return serveLibrary(req, u.hostname, parts, library);
   if (u.hostname !== 'file' || parts.length !== 2) return notFound();
   let p: string;
   try {
@@ -182,21 +232,7 @@ export async function serveMedia(host: HostLike, req: Request): Promise<Response
   if (!isAbsolute(p)) return notFound();
   const f = await check(host, parts[0], p);
   if (!f) return notFound();
-  const size = f.size;
-  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');
-  if (m && (m[1] || m[2])) {
-    let start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
-    let end = m[1] && m[2] ? Number(m[2]) : size - 1;
-    end = Math.min(end, size - 1);
-    if (!(start >= 0) || start > end) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
-    const body = Readable.toWeb(createReadStream(f.path, { start, end })) as unknown as ReadableStream;
-    return new Response(body, {
-      status: 206,
-      headers: { 'Content-Type': f.mime, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${size}`, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' },
-    });
-  }
-  const body = Readable.toWeb(createReadStream(f.path)) as unknown as ReadableStream;
-  return new Response(body, { status: 200, headers: { 'Content-Type': f.mime, 'Content-Length': String(size), 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' } });
+  return fileResponse(req, f.path, f.mime, f.size);
 }
 
 /** Copies a validated session media file to where the user picks. */

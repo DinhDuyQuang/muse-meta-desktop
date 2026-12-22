@@ -181,7 +181,7 @@ describe('AppDataStore', () => {
     await a.open(dir);
     a.db!.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run('k', 'v');
     a.close();
-    const b = store();
+    const b = store(MIGRATIONS.filter((m) => m.version <= 2));
     const st = await b.open(dir);
     expect(st.state).toBe('ok');
     expect(st.version).toBe(2);
@@ -190,6 +190,25 @@ describe('AppDataStore', () => {
     const files = backups(dir);
     expect(files).toHaveLength(1);
     expect(files[0]).toMatch(/^app-[0-9TZ-]+-v1\.db$/);
+  });
+
+  it('v3 library tables apply on top of a v2 database with one backup, keeping the previews', async () => {
+    const dir = tmp();
+    const a = store(MIGRATIONS.filter((m) => m.version <= 2));
+    await a.open(dir);
+    putPreview(a.db, '019b0000-0000-7000-8000-000000000001', { title: 'giữ lại', firstPrompt: null });
+    a.close();
+    const b = store(MIGRATIONS.filter((m) => m.version <= 3));
+    const st = await b.open(dir);
+    expect(st.state).toBe('ok');
+    expect(st.version).toBe(3);
+    expect(tables(b)).toEqual(expect.arrayContaining(['library_items', 'attachment_refs', 'session_previews']));
+    expect(getPreviews(b.db, ['019b0000-0000-7000-8000-000000000001'])).toEqual({ '019b0000-0000-7000-8000-000000000001': { title: 'giữ lại', firstPrompt: null } });
+    expect(backups(dir)).toEqual([expect.stringMatching(/^app-[0-9TZ-]+-v2\.db$/)]);
+    // sha256 is unique: one row per content.
+    const ins = b.db!.prepare("INSERT INTO library_items (id, sha256, name, mime, kind, size, source, created_at, updated_at) VALUES (?, 'abc', 'a', 'x/y', 'other', 1, 'import', 't', 't')");
+    ins.run('1');
+    expect(() => ins.run('2')).toThrow(/UNIQUE/);
   });
 
   it('preview cache: put/get by UUID, strings cut to 300, bad ids refused', async () => {

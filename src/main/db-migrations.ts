@@ -24,4 +24,20 @@ export const MIGRATIONS: readonly Migration[] = [
     name: 'session_previews',
     up: (db) => db.exec('CREATE TABLE session_previews (session_id TEXT PRIMARY KEY, title TEXT, first_prompt TEXT, updated_at TEXT NOT NULL)'),
   },
+  {
+    // Library items (content-addressed blobs under <data>/library) and the chats that reference them (src/main/library-store.ts).
+    version: 3,
+    name: 'library',
+    up: (db) => {
+      db.exec(
+        'CREATE TABLE library_items (id TEXT PRIMARY KEY, sha256 TEXT NOT NULL UNIQUE, name TEXT NOT NULL, mime TEXT NOT NULL, kind TEXT NOT NULL, ' +
+          "size INTEGER NOT NULL, tags TEXT NOT NULL DEFAULT '[]', source TEXT NOT NULL, source_path TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, thumb TEXT)",
+      );
+      db.exec('CREATE INDEX library_items_created ON library_items (created_at)');
+      db.exec(
+        'CREATE TABLE attachment_refs (attachment_id TEXT NOT NULL, session_id TEXT NOT NULL, turn_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (attachment_id, session_id, turn_id))',
+      );
+      db.exec('CREATE INDEX attachment_refs_session ON attachment_refs (session_id)');
+    },
+  },
 ];

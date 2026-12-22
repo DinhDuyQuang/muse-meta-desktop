@@ -27,7 +27,7 @@ Enter hoặc **Tạo** để mở tab, Esc để đóng. `Ctrl+T` mở cuộc tr
 
 ## Sidebar
 
-Từ trên xuống: logo (về Trang chủ), **Cuộc trò chuyện mới**, **Workflows**, **Tác vụ nền**, **Lịch sử**, **Thùng rác** (kèm số mục), nhóm **Dự án**, nhóm **Gần đây**, rồi hồ sơ và nút Cài đặt. Không còn nhóm "Khác", ô tìm session theo tên hay mục File Explorer (File Explorer nằm bên phải khung chat, bật/tắt bằng `Ctrl+Shift+E`).
+Từ trên xuống: logo (về Trang chủ), **Cuộc trò chuyện mới**, **Workflows**, **Tác vụ nền**, **Lịch sử**, **Thư viện**, **Thùng rác** (kèm số mục), nhóm **Dự án**, nhóm **Gần đây**, rồi hồ sơ và nút Cài đặt. Không còn nhóm "Khác", ô tìm session theo tên hay mục File Explorer (File Explorer nằm bên phải khung chat, bật/tắt bằng `Ctrl+Shift+E`).
 
 - **Dự án:** bấm chữ **Dự án** để thu gọn/mở cả nhóm. Nút phễu mở menu **Lần dùng gần nhất** / **Sắp xếp theo tên** và **Ẩn dự án chưa có chat**. Nút `+` ghim một thư mục. Mỗi dự án có biểu tượng theo loại dự án (Node.js, TypeScript, Python, Rust, Go, Java, .NET, Flutter, Ruby, PHP, C/C++, Docker, hoặc thư mục), Desktop tự nhận ra từ các file ở cấp đầu (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`…). Bấm vào dự án để mở danh sách chat của nó, hoặc "Không có cuộc trò chuyện nào".
 - **Gần đây:** các chat chung (không có nhãn) và chat ở thư mục chưa ghim (có nhãn tên thư mục), mới nhất ở trên, kèm thời gian.
@@ -44,6 +44,10 @@ Ba mục này mở dạng popup trên Trang chủ hoặc khung chat. Đóng bằ
 **Xoá session…** (menu của chat, chuột phải hoặc phím `Delete`) chuyển thư mục của chat vào Thùng rác của Muse Desktop (`%LOCALAPPDATA%\Muse Desktop\data\trash`), không còn dùng Thùng rác của Windows. Chat nằm đó 7 ngày rồi tự xoá vĩnh viễn (Desktop dọn lúc mở app và mỗi 6 giờ). Trong lúc đó Muse CLI không thấy chat này, kể cả `muse resume` trong terminal.
 
 Popup **Thùng rác** liệt kê từng chat với tiêu đề, phạm vi (**Chat chung**, tên dự án hoặc tên thư mục), thời điểm xoá và số ngày còn lại. **Khôi phục** đưa chat về đúng chỗ cũ và nó hiện lại ở sidebar; nếu Muse CLI chưa thấy lại nó, Desktop khởi động lại kết nối khi không có lượt chat nào đang chạy. **Xoá vĩnh viễn** (một chat) và **Dọn sạch thùng rác** (tất cả) luôn hỏi lại, vì dữ liệu bị xoá khỏi đĩa và không khôi phục được. Khi chạy CLI trên Docker, Desktop không xoá được session.
+
+## Thư viện
+
+Popup **Thư viện** giữ file của bạn trong thư mục dữ liệu của Muse Desktop (`%LOCALAPPDATA%\Muse Desktop\data\library`), không nằm trong dự án nào, nên không bao giờ hiện trong `git status`. Bấm **Thêm file…** hoặc kéo thả file vào popup (tối đa 200 MB mỗi file). Cùng một nội dung chỉ được lưu một lần, kể cả khi tên file khác. Tìm theo tên (không cần gõ dấu), lọc theo loại, ngày thêm, tag và dung lượng; chọn một file để xem trước ảnh/video, đổi tên, gắn tag hoặc **Xoá** (có xác nhận). File đang được một cuộc trò chuyện dùng thì không xoá được.
 
 ## Hạn mức (vòng tròn cạnh nút Gửi)
 

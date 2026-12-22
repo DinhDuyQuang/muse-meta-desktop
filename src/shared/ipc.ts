@@ -479,6 +479,73 @@ export interface SessionPreview {
   firstPrompt: string | null;
 }
 
+/** What a Library file is, from its MIME type (src/main/library-store.ts). */
+export type LibraryKind = 'image' | 'video' | 'audio' | 'document' | 'other';
+
+/** How a file came into the Library: Thêm file…, dropped, pasted, or attached from the composer. */
+export type LibrarySource = 'import' | 'drop' | 'paste' | 'attach';
+
+/** One file of the Library (LIB-01). The blob lives in `<data>/library/blobs/<sha[0..2]>/<sha256>`. */
+export interface LibraryItem {
+  id: string;
+  name: string;
+  mime: string;
+  kind: LibraryKind;
+  size: number;
+  sha256: string;
+  tags: string[];
+  source: LibrarySource;
+  /** ISO times. */
+  createdAt: string;
+  updatedAt: string;
+  /** A PNG thumbnail exists (`muse-media://thumb/<id>`). */
+  hasThumb: boolean;
+  /** How many chat turns reference it; a referenced file cannot be deleted. */
+  refs: number;
+}
+
+/** `small` < 1 MB, `medium` 1–10 MB, `large` > 10 MB. */
+export type LibrarySize = 'small' | 'medium' | 'large';
+
+export interface LibraryFilter {
+  /** Part of the name (case and Vietnamese diacritics ignored). */
+  q?: string;
+  kind?: LibraryKind;
+  /** ISO time: added at or after it. */
+  since?: string;
+  tag?: string;
+  size?: LibrarySize;
+}
+
+export interface LibrarySnapshot {
+  items: LibraryItem[];
+  /** Every tag in use, sorted. */
+  tags: string[];
+  error?: string;
+}
+
+export interface LibraryAddResult {
+  ok: boolean;
+  /** Added or already present items, in the order given. */
+  items: LibraryItem[];
+  added: number;
+  /** Same content (sha256) was already in the Library: no new blob, no new row. */
+  existing: number;
+  errors: string[];
+  canceled?: boolean;
+}
+
+export interface LibraryRef {
+  sessionId: string;
+  turnId: string;
+  createdAt: string;
+}
+
+export interface LibraryRefs {
+  count: number;
+  refs: LibraryRef[];
+}
+
 /** Muse Desktop's own data and temp roots (src/main/app-paths.ts). */
 export interface AppPaths {
   dataRoot: string;
@@ -653,6 +720,21 @@ export interface MuseApi {
     get(ids: string[]): Promise<Record<string, SessionPreview>>;
     /** Stores the preview of one session (strings cut to 300 characters). */
     put(id: string, preview: SessionPreview): Promise<OpResult>;
+  };
+  library: {
+    /** Items matching the filter, newest first (at most 500), and every tag in use. */
+    list(filter?: LibraryFilter): Promise<LibrarySnapshot>;
+    get(id: string): Promise<LibraryItem | null>;
+    /** Opens a multi-file dialog in main and adds the picks. */
+    addFromDialog(): Promise<LibraryAddResult>;
+    /** Adds dropped files (absolute paths from `fs.pathForFile`, checked in main). */
+    addPaths(paths: string[]): Promise<LibraryAddResult>;
+    rename(id: string, name: string): Promise<OpResult>;
+    setTags(id: string, tags: string[]): Promise<OpResult>;
+    /** Deletes the item and its blob; refused (with `refs`) while a chat references it. Confirmed in the renderer. */
+    remove(id: string): Promise<OpResult & { refs?: number }>;
+    /** Chat turns that reference the item. */
+    refs(id: string): Promise<LibraryRefs>;
   };
   temp: {
     /** Every task folder under the temp root (src/main/temp-manager.ts). */

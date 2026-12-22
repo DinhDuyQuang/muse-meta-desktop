@@ -21,7 +21,23 @@ import type {
   TurnRef,
   UserInputRequestParams,
 } from '../shared/msp/msp';
-import type { CliFilesSnapshot, CliUpdateCheck, CliUpdateResult, DbStatus, DesktopPrefs, HostFlags, HostState, RpcErrorShape, RpcOutcome, SessionPreview, TrashEntry, VideoRef } from '../shared/ipc';
+import type {
+  CliFilesSnapshot,
+  CliUpdateCheck,
+  CliUpdateResult,
+  DbStatus,
+  DesktopPrefs,
+  HostFlags,
+  HostState,
+  LibraryAddResult,
+  LibraryFilter,
+  LibraryItem,
+  RpcErrorShape,
+  RpcOutcome,
+  SessionPreview,
+  TrashEntry,
+  VideoRef,
+} from '../shared/ipc';
 import { methodSupport, type CapabilitySnapshot } from '../shared/capabilities';
 import type { Risk } from '../shared/audit';
 import type { DiffLine } from '../shared/extension-risk';
@@ -91,7 +107,17 @@ export interface Toast {
 /** Right Sidebar panels. The allowance lives in the UsageRing popover next to the composer. */
 export type Panel = null | 'status' | 'tasks';
 /** Workflows, Tác vụ nền and Lịch sử open on top of Home or the chat (they are not screens; Popups.tsx). */
-export type Popup = null | 'workflows' | 'tasks' | 'history' | 'trash';
+export type Popup = null | 'workflows' | 'tasks' | 'history' | 'trash' | 'library';
+
+/** The Library (src/main/library-store.ts) as the Thư viện popup shows it, with the filter in use. */
+export interface LibraryState {
+  items: LibraryItem[];
+  tags: string[];
+  filter: LibraryFilter;
+  loaded: boolean;
+  loading: boolean;
+  error?: string;
+}
 
 /** Muse Desktop's Trash (src/main/app-trash.ts) as the popup and the sidebar count show it. */
 export interface TrashState {
@@ -227,6 +253,7 @@ export interface State {
   /** Sessions moved to the Trash during this run (hidden until the CLI index catches up; a restore takes them out). */
   deleted: string[];
   trash: TrashState;
+  library: LibraryState;
   views: Record<string, SessionView>;
   usage: SubscriptionUsage | null;
   usageFromCache: boolean;
@@ -280,6 +307,7 @@ const initial: State = {
   selection: null,
   deleted: [],
   trash: { entries: [], loaded: false, loading: false },
+  library: { items: [], tags: [], filter: {}, loaded: false, loading: false },
   views: {},
   usage: null,
   usageFromCache: false,
@@ -1504,6 +1532,99 @@ export function confirmEmptyTrash(): void {
       if (n) toast(`Đã xoá vĩnh viễn ${n} cuộc trò chuyện.`, 'ok');
       if (!r.ok) toast(r.error || 'Không dọn được Thùng rác.', 'error');
       await loadTrash();
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Thư viện popup (LIB-01)
+// ---------------------------------------------------------------------------
+
+/** Reads the Library with `filter` (default: the one in use) and keeps the filter for later reloads. */
+export async function loadLibrary(filter: LibraryFilter = state.library.filter): Promise<void> {
+  setState((s) => ({ library: { ...s.library, filter, loading: true, error: undefined } }));
+  try {
+    const r = await muse.library.list(filter);
+    // A newer filter may have been applied meanwhile; only the latest result counts.
+    if (state.library.filter !== filter) return;
+    setState((s) => ({ library: { ...s.library, items: r.items, tags: r.tags, loaded: true, loading: false, error: r.error } }));
+  } catch (e) {
+    setState((s) => ({ library: { ...s.library, loaded: true, loading: false, error: e instanceof Error ? e.message : String(e) } }));
+  }
+}
+
+const ipcError = (e: unknown) => String((e as Error)?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+
+function reportLibraryAdd(r: LibraryAddResult): LibraryItem[] {
+  if (r.canceled) return [];
+  if (r.added) toast(r.added === 1 && r.items.length === 1 ? `Đã thêm ${r.items[0].name} vào Thư viện.` : `Đã thêm ${r.added} file vào Thư viện.`, 'ok');
+  if (r.existing) toast(r.existing === 1 && !r.added ? 'File này đã có trong Thư viện (cùng nội dung), không tạo bản trùng.' : `${r.existing} file đã có trong Thư viện (cùng nội dung), không tạo bản trùng.`);
+  if (r.errors.length) toast(`Không thêm được: ${r.errors.slice(0, 3).join(' ')}${r.errors.length > 3 ? ` (và ${r.errors.length - 3} lỗi khác)` : ''}`, 'error');
+  void loadLibrary();
+  return r.items;
+}
+
+/** "Thêm file…": the dialog opens in main; returns the added (or already present) items. */
+export async function addLibraryFromDialog(): Promise<LibraryItem[]> {
+  try {
+    return reportLibraryAdd(await muse.library.addFromDialog());
+  } catch (e) {
+    toast(`Không thêm được file: ${ipcError(e)}`, 'error');
+    return [];
+  }
+}
+
+/** Files dropped on the Library (local paths of the dropped File objects). */
+export async function addLibraryFiles(files: File[]): Promise<LibraryItem[]> {
+  const paths = files.map((f) => muse.fs.pathForFile(f)).filter((p): p is string => !!p);
+  if (!paths.length) {
+    toast('Chỉ thả được file trên máy vào Thư viện.', 'error');
+    return [];
+  }
+  try {
+    return reportLibraryAdd(await muse.library.addPaths(paths));
+  } catch (e) {
+    toast(`Không thêm được file: ${ipcError(e)}`, 'error');
+    return [];
+  }
+}
+
+export async function renameLibraryItem(item: LibraryItem, name: string): Promise<boolean> {
+  const next = name.trim();
+  if (!next || next === item.name) return false;
+  const r = await muse.library.rename(item.id, next);
+  if (!r.ok) toast(`Không đổi tên được: ${r.error || 'lỗi'}`, 'error');
+  await loadLibrary();
+  return r.ok;
+}
+
+export async function setLibraryTags(item: LibraryItem, tags: string[]): Promise<boolean> {
+  const r = await muse.library.setTags(item.id, tags);
+  if (!r.ok) toast(`Không lưu được tag: ${r.error || 'lỗi'}`, 'error');
+  await loadLibrary();
+  return r.ok;
+}
+
+/** "Xoá" of a Library file: confirmed; main refuses while a chat references it. */
+export function confirmRemoveLibraryItem(item: LibraryItem, onRemoved?: () => void): void {
+  if (item.refs > 0) {
+    toast(`Không xoá được ${item.name}: file đang được ${item.refs} lượt chat dùng.`, 'error');
+    return;
+  }
+  confirmAction({
+    title: 'Xoá file khỏi Thư viện',
+    risk: 'write',
+    body: 'File và ảnh thu nhỏ của nó sẽ bị xoá khỏi Thư viện của Muse Desktop. File gốc trên máy (nếu còn) không bị đụng tới.',
+    details: [item.name],
+    confirmLabel: 'Xoá',
+    danger: true,
+    onConfirm: async () => {
+      const r = await muse.library.remove(item.id);
+      if (r.ok) {
+        toast(`Đã xoá ${item.name} khỏi Thư viện.`, 'ok');
+        onRemoved?.();
+      } else toast(`Không xoá được: ${r.error || 'lỗi'}`, 'error');
+      await loadLibrary();
     },
   });
 }

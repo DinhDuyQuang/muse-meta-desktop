@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { closePopup, useStore, type Popup } from '../store';
 import { Dialog } from './Dialog';
 import { HistoryView } from './History';
+import { LibraryView } from './Library';
 import { TasksView, WorkflowsView } from './Screens';
 import { TrashView } from './Trash';
 
@@ -17,6 +18,7 @@ const POPUPS: Array<{ kind: Exclude<Popup, null>; title: string; body: () => Rea
   { kind: 'workflows', title: 'Workflows', body: () => <WorkflowsView /> },
   { kind: 'tasks', title: 'Tác vụ nền', body: () => <TasksView /> },
   { kind: 'history', title: 'Lịch sử', body: () => <HistoryView /> },
+  { kind: 'library', title: 'Thư viện', body: () => <LibraryView /> },
   { kind: 'trash', title: 'Thùng rác', body: () => <TrashView /> },
 ];
 

@@ -261,6 +261,20 @@ export const IconFilter = (p: P) => base(p, <path d="M4 6h16M7 12h10M10 18h4" />
 export const IconTrash = (p: P) => base(p, <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />);
 /** Khôi phục (undo arrow). */
 export const IconRestore = (p: P) => base(p, <path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />);
+/** Thư viện: stacked pictures. */
+export const IconLibrary = (p: P) =>
+  base(
+    p,
+    <>
+      <rect x="7" y="7" width="14" height="13" rx="2" />
+      <path d="M17 4H5a2 2 0 0 0-2 2v11M7 17l4-4 3 3 2-2 5 5" />
+      <circle cx="16" cy="11" r="1.3" />
+    </>,
+  );
+/** Âm thanh (note). */
+export const IconAudio = (p: P) => base(p, <path d="M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z" />);
+/** Tag. */
+export const IconTag = (p: P) => base(p, <path d="M3 12V4h8l10 10-8 8zM7.5 8.5h.01" />);
 
 // ---------- project icons (src/shared/project-icon.ts ids) ----------
 const IconTypeScript = (p: P) =>

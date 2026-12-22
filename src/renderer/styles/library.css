@@ -1,0 +1,260 @@
+/* ---------- Thư viện popup (Library.tsx) ---------- */
+.library {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 420px;
+}
+
+.lib-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lib-search {
+  flex: 1 1 200px;
+  min-width: 160px;
+}
+
+.lib-bar select.input {
+  flex: 0 1 auto;
+  max-width: 160px;
+}
+
+.lib-note {
+  margin: 0;
+}
+
+.lib-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 14px;
+  min-height: 360px;
+}
+
+.lib-grid-wrap {
+  min-width: 0;
+  max-height: min(60vh, 560px);
+  overflow: auto;
+  padding: 2px;
+}
+
+.lib-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+}
+
+.lib-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.lib-card:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  box-shadow: var(--shadow-sm);
+}
+
+.lib-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.lib-card.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.lib-card:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.lib-thumb {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--r-sm);
+  background: var(--surface2);
+  color: var(--muted);
+  overflow: hidden;
+}
+
+.lib-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.lib-thumb.kind-video,
+.lib-media-icon.kind-video {
+  color: var(--purple);
+}
+
+.lib-thumb.kind-audio,
+.lib-media-icon.kind-audio {
+  color: var(--blue);
+}
+
+.lib-thumb.kind-document,
+.lib-media-icon.kind-document {
+  color: var(--green);
+}
+
+.lib-card-name {
+  font-size: 0.9em;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lib-card-sub {
+  font-size: 0.8em;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lib-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-height: min(60vh, 560px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--panel);
+}
+
+.lib-preview.empty {
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+
+.lib-media {
+  display: grid;
+  place-items: center;
+  min-height: 140px;
+  border-radius: var(--r-sm);
+  background: var(--surface2);
+  overflow: hidden;
+}
+
+.lib-media img,
+.lib-media video {
+  max-width: 100%;
+  max-height: 260px;
+  display: block;
+}
+
+.lib-media-icon {
+  color: var(--muted);
+  padding: 30px;
+}
+
+.lib-inline {
+  display: flex;
+  gap: 6px;
+}
+
+.lib-inline .input {
+  flex: 1;
+}
+
+.lib-meta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 10px;
+  margin: 0;
+  font-size: 0.88em;
+}
+
+.lib-meta dt {
+  color: var(--muted);
+}
+
+.lib-meta dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lib-label {
+  font-size: 0.88em;
+  color: var(--muted);
+}
+
+.lib-tags {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lib-tag-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lib-tag {
+  padding: 2px 4px 2px 8px;
+}
+
+.lib-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.lib-empty {
+  min-height: 260px;
+}
+
+/* Drop target over the whole popup body while files are dragged in. */
+.lib-drop {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 2px dashed var(--accent);
+  border-radius: var(--r-card);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  color: var(--accent-ink);
+  font-weight: 600;
+  pointer-events: none;
+  animation: fade var(--dur-fast) var(--ease);
+}
+
+@media (max-width: 860px) {
+  .lib-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

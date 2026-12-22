@@ -38,7 +38,7 @@ import { Dialog } from './Dialog';
 import { Logo } from './Logo';
 import { NewChatButton } from './NewChatPopover';
 import { initials } from './ui';
-import { IconChevron, IconFilter, IconFolder, IconHistory, IconMore, IconPlus, IconRefresh, IconSettings, IconTaskList, IconTrash, IconWorkflow, ProjectGlyph } from './Icons';
+import { IconChevron, IconFilter, IconFolder, IconHistory, IconLibrary, IconMore, IconPlus, IconRefresh, IconSettings, IconTaskList, IconTrash, IconWorkflow, ProjectGlyph } from './Icons';
 
 /** Stable empty values: a store selector must not return a fresh [] on every call. */
 const NO_WORKSPACES: string[] = [];
@@ -534,6 +534,7 @@ export function Sidebar() {
         <NavItem popup="workflows" label="Workflows" icon={<IconWorkflow size={18} />} count={runningWorkflows} />
         <NavItem popup="tasks" label="Tác vụ nền" icon={<IconTaskList size={18} />} count={taskCount} />
         <NavItem popup="history" label="Lịch sử" icon={<IconHistory size={18} />} />
+        <NavItem popup="library" label="Thư viện" icon={<IconLibrary size={18} />} />
         <NavItem popup="trash" label="Thùng rác" icon={<IconTrash size={18} />} count={trashCount} />
       </nav>
 

@@ -1,7 +1,9 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, protocol, session, shell, Menu } from 'electron';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
-import type { DesktopPrefs, ExportRequest, TerminalRequest, TrashRequest } from '../shared/ipc';
+import type { DesktopPrefs, ExportRequest, LibraryAddResult, LibraryFilter, TerminalRequest, TrashRequest } from '../shared/ipc';
+import { LibraryStore } from './library-store';
+import { makeThumbnail } from './thumbnail';
 import { AppTrash, trashScope } from './app-trash';
 import { locateCli, OFFICIAL_INSTALL_COMMAND } from './cli-locator';
 import { readCliFiles, readCliFilesNow } from './cli-files';
@@ -41,6 +43,15 @@ const store = new AppDataStore();
  * folder in the Docker container gets it removed there too (best effort).
  */
 const temp = new TempFileManager(tempRoot(), { removeRemote: (r) => (isDocker() ? removeContainerTemp(r) : undefined) });
+
+/** The Library (src/main/library-store.ts): content-addressed blobs in <data>/library, metadata in the app database. */
+const library = new LibraryStore(dataPath('library'), () => store.db, temp, { thumbnail: (p) => makeThumbnail(p) });
+
+function auditLibraryAdd(r: LibraryAddResult): LibraryAddResult {
+  if (r.canceled) return r;
+  audit({ action: 'library: thêm file', risk: 'write', target: library.root, details: [`thêm mới ${r.added}`, `đã có sẵn ${r.existing}`] }, r.ok, r.errors.join('; ') || undefined);
+  return r;
+}
 
 /** Muse Desktop's Trash for deleted chats (src/main/app-trash.ts): 7 days, then deleted for good. */
 const trash = new AppTrash(dataPath('trash'));
@@ -489,6 +500,39 @@ function registerIpc(): void {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
   });
+  // Library (LIB-01). Paths come from the dialog opened here or from dropped files (checked in addFile).
+  ipcMain.handle('library:list', (_e, filter: unknown) => {
+    try {
+      return library.list((filter && typeof filter === 'object' ? filter : {}) as LibraryFilter);
+    } catch (e) {
+      return { items: [], tags: [], error: e instanceof Error ? e.message : String(e) };
+    }
+  });
+  ipcMain.handle('library:get', (_e, id: unknown) => library.get(id));
+  ipcMain.handle('library:addFromDialog', async () => {
+    const r = await dialog.showOpenDialog(win!, { title: 'Thêm file vào Thư viện', properties: ['openFile', 'multiSelections'] });
+    if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true, items: [], added: 0, existing: 0, errors: [] } satisfies LibraryAddResult;
+    return auditLibraryAdd(await library.addPaths(r.filePaths, 'import'));
+  });
+  ipcMain.handle('library:addPaths', async (_e, paths: unknown) => auditLibraryAdd(await library.addPaths(paths, 'drop')));
+  ipcMain.handle('library:rename', (_e, id: unknown, name: unknown) => {
+    const r = library.rename(id, name);
+    audit({ action: 'library: đổi tên file', risk: 'write', target: typeof id === 'string' ? id.slice(0, 80) : '' }, r.ok, r.error);
+    return r;
+  });
+  ipcMain.handle('library:setTags', (_e, id: unknown, tags: unknown) => {
+    const r = library.setTags(id, tags);
+    audit({ action: 'library: sửa tag', risk: 'write', target: typeof id === 'string' ? id.slice(0, 80) : '' }, r.ok, r.error);
+    return r;
+  });
+  ipcMain.handle('library:remove', (_e, id: unknown) => {
+    const item = library.get(id);
+    const r = library.remove(id);
+    audit({ action: 'library: xoá file', risk: 'write', target: item?.name ?? (typeof id === 'string' ? id.slice(0, 80) : ''), details: item ? [`sha256 ${item.sha256.slice(0, 12)}…`] : undefined }, r.ok, r.error);
+    return r;
+  });
+  ipcMain.handle('library:refs', (_e, id: unknown) => library.refs(id));
+
   ipcMain.handle('paths:get', () => ({ dataRoot: dataRoot(), tempRoot: tempRoot() }));
   ipcMain.handle('db:status', () => store.status());
   ipcMain.handle('db:backupNow', async () => {
@@ -657,7 +701,7 @@ if (!single) {
   });
   app.whenReady().then(async () => {
     restrictPermissions();
-    protocol.handle(SCHEME, (req) => serveMedia(host, req));
+    protocol.handle(SCHEME, (req) => serveMedia(host, req, { blob: (id) => library.blob(id), thumb: (id) => library.thumbFile(id) }));
     // Never throws: a broken database shows the recovery screen instead (DbErrorScreen).
     await store.open(dataPath('db'));
     // Leftovers of earlier runs (released, expired, or of a process that is gone), then once an hour.

@@ -116,6 +116,16 @@ const api: MuseApi = {
   paths: {
     get: () => ipcRenderer.invoke('paths:get'),
   },
+  library: {
+    list: (filter) => ipcRenderer.invoke('library:list', filter ?? {}),
+    get: (id) => ipcRenderer.invoke('library:get', id),
+    addFromDialog: () => ipcRenderer.invoke('library:addFromDialog'),
+    addPaths: (paths) => ipcRenderer.invoke('library:addPaths', paths),
+    rename: (id, name) => ipcRenderer.invoke('library:rename', id, name),
+    setTags: (id, tags) => ipcRenderer.invoke('library:setTags', id, tags),
+    remove: (id) => ipcRenderer.invoke('library:remove', id),
+    refs: (id) => ipcRenderer.invoke('library:refs', id),
+  },
   temp: {
     list: () => ipcRenderer.invoke('temp:list'),
     remove: (id) => ipcRenderer.invoke('temp:remove', id),
