@@ -4,6 +4,7 @@ import { extname, join } from 'node:path';
 import type { DesktopPrefs, ExportRequest, LibraryAddResult, LibraryFilter, TerminalRequest, TrashRequest } from '../shared/ipc';
 import { LibraryStore } from './library-store';
 import { AnalysisStore } from './analysis-store';
+import { exportDb, StorageManager } from './storage';
 import { makeThumbnail } from './thumbnail';
 import { AppTrash, trashScope } from './app-trash';
 import { locateCli, OFFICIAL_INSTALL_COMMAND } from './cli-locator';
@@ -61,6 +62,14 @@ function auditLibraryAdd(r: LibraryAddResult): LibraryAddResult {
 const trash = new AppTrash(dataPath('trash'), { onPurged: (sessionId) => library.dropRefs(sessionId) });
 /** A session the CLI host has loaded is never purged. */
 const sessionActive = (id: string) => host.isLoaded(id);
+
+/** Settings ▸ Lưu trữ (src/main/storage.ts, STORE-02): sizes and cleanup per group of Desktop's own data. */
+const storage = new StorageManager({
+  dirs: { library: dataPath('library'), memory: dataPath('memory'), rag: dataPath('rag'), cache: dataPath('cache'), db: dataPath('db') },
+  trash,
+  temp,
+  isActive: sessionActive,
+});
 
 function auditPurged(ids: string[]): void {
   if (!ids.length) return;
@@ -604,6 +613,43 @@ function registerIpc(): void {
     return { ok: r.ok, error: r.error, status: store.status() };
   });
   ipcMain.handle('db:reopen', () => store.open(dataPath('db')));
+
+  // Settings ▸ Lưu trữ (STORE-02). The renderer confirms the exact plan; main deletes only those ids, inside the group's folder.
+  ipcMain.handle('storage:summary', () => {
+    try {
+      return { rows: storage.summary(), db: store.status() };
+    } catch (e) {
+      return { rows: [], db: store.status(), error: e instanceof Error ? e.message : String(e) };
+    }
+  });
+  ipcMain.handle('storage:plan', (_e, group: unknown) => storage.plan(group));
+  ipcMain.handle('storage:clear', (_e, group: unknown, ids: unknown) => {
+    const r = storage.clear(group, ids);
+    audit(
+      {
+        action: 'storage: dọn dữ liệu',
+        risk: 'write',
+        target: typeof group === 'string' ? group.slice(0, 20) : '',
+        details: [`đã xoá ${r.removed.length} mục (${r.bytes} byte)`, ...r.removed.slice(0, 20).map((i) => i.name), ...r.failed.slice(0, 10).map((i) => `lỗi: ${i.name}: ${i.error}`)],
+      },
+      r.ok,
+      r.error,
+    );
+    if (group === 'trash' && r.removed.length) send('trash:changed');
+    return r;
+  });
+  ipcMain.handle('storage:export', async () => {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const pick = await dialog.showSaveDialog(win!, { title: 'Xuất bản sao lưu cơ sở dữ liệu', defaultPath: `muse-desktop-${stamp}.db`, filters: [{ name: 'SQLite', extensions: ['db'] }] });
+    if (pick.canceled || !pick.filePath) return { ok: false, canceled: true };
+    const r = await exportDb(store.db, pick.filePath);
+    audit({ action: 'db: xuất bản sao lưu', risk: 'write', target: pick.filePath }, r.ok, r.error);
+    return r;
+  });
+  ipcMain.handle('storage:integrity', () => {
+    store.integrityCheck();
+    return store.status();
+  });
 
   ipcMain.handle('temp:list', () => ({ root: temp.root, tasks: temp.list() }));
   ipcMain.handle('temp:remove', (_e, id: unknown) => {

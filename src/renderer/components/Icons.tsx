@@ -271,6 +271,15 @@ export const IconLibrary = (p: P) =>
       <circle cx="16" cy="11" r="1.3" />
     </>,
   );
+/** Lưu trữ (database cylinder). */
+export const IconDatabase = (p: P) =>
+  base(
+    p,
+    <>
+      <ellipse cx="12" cy="5.5" rx="8" ry="3" />
+      <path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
+    </>,
+  );
 /** Âm thanh (note). */
 export const IconAudio = (p: P) => base(p, <path d="M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z" />);
 /** Tag. */

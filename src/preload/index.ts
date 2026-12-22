@@ -138,6 +138,13 @@ const api: MuseApi = {
     addRefs: (ids, sessionId, turnId) => ipcRenderer.invoke('library:addRefs', ids, sessionId, turnId),
     replaceContent: (id) => ipcRenderer.invoke('library:replaceContent', id),
   },
+  storage: {
+    summary: () => ipcRenderer.invoke('storage:summary'),
+    plan: (group) => ipcRenderer.invoke('storage:plan', group),
+    clear: (group, ids) => ipcRenderer.invoke('storage:clear', group, ids),
+    exportDb: () => ipcRenderer.invoke('storage:export'),
+    integrity: () => ipcRenderer.invoke('storage:integrity'),
+  },
   temp: {
     list: () => ipcRenderer.invoke('temp:list'),
     remove: (id) => ipcRenderer.invoke('temp:remove', id),

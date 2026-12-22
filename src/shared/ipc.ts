@@ -609,6 +609,54 @@ export interface AnalysisRun {
 
 export type AnalysisBegin = { ok: true; analysis: AnalysisVersion } | { ok: false; error: string };
 
+/** Groups of Settings ▸ Lưu trữ (STORE-02, src/main/storage.ts). */
+export type StorageGroup = 'library' | 'memory' | 'rag' | 'cache' | 'trash' | 'temp' | 'db';
+
+export interface StorageRow {
+  group: StorageGroup;
+  /** Folder of the group. */
+  path: string;
+  bytes: number;
+  files: number;
+  /** `original`: the user's data ("dữ liệu gốc"); `rebuildable`: can be made again ("tái tạo được"). */
+  kind: 'original' | 'rebuildable';
+  /** "Dọn…" is offered (RAG, Cache, Trash, Temp). */
+  clearable: boolean;
+  /** The folder exists yet. */
+  exists: boolean;
+}
+
+export interface StorageSummary {
+  rows: StorageRow[];
+  db: DbStatus;
+  error?: string;
+}
+
+/** One thing `clear` would delete: a top-level entry of the folder, a Trash entry, or a Temp task. */
+export interface StoragePlanItem {
+  id: string;
+  name: string;
+  bytes: number;
+}
+
+export interface StoragePlan {
+  group: StorageGroup;
+  ok: boolean;
+  items: StoragePlanItem[];
+  /** Total of `items`. */
+  bytes: number;
+  /** Why the group cannot be cleared. */
+  error?: string;
+}
+
+export interface StorageClearResult {
+  ok: boolean;
+  removed: StoragePlanItem[];
+  failed: Array<StoragePlanItem & { error: string }>;
+  bytes: number;
+  error?: string;
+}
+
 /** Muse Desktop's own data and temp roots (src/main/app-paths.ts). */
 export interface AppPaths {
   dataRoot: string;
@@ -820,6 +868,18 @@ export interface MuseApi {
     addRefs(ids: string[], sessionId: string, turnId: string): Promise<OpResult>;
     /** "Thay file…": a dialog in main picks the new content; the sha256 changes and older analyses become stale. Confirmed in the renderer. */
     replaceContent(id: string): Promise<LibraryReplaceResult>;
+  };
+  storage: {
+    /** Size, file count and kind of every group, plus the database status. */
+    summary(): Promise<StorageSummary>;
+    /** Exactly what "Dọn…" would delete in `group` (refused for Library, Memory and DB). */
+    plan(group: StorageGroup): Promise<StoragePlan>;
+    /** Deletes the confirmed `ids` of `group` that are still in its plan. Confirmed in the renderer; audited. */
+    clear(group: StorageGroup, ids: string[]): Promise<StorageClearResult>;
+    /** "Xuất bản sao lưu…": save dialog in main, then a copy of the database there. */
+    exportDb(): Promise<OpResult & { canceled?: boolean }>;
+    /** Runs `PRAGMA integrity_check` now. */
+    integrity(): Promise<DbStatus>;
   };
   temp: {
     /** Every task folder under the temp root (src/main/temp-manager.ts). */

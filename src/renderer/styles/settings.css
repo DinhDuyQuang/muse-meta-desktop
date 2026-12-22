@@ -410,3 +410,101 @@
   max-width: 460px;
   overflow-wrap: anywhere;
 }
+
+/* Settings ▸ Lưu trữ (STORE-02): one card per data group. */
+.storage-total {
+  margin: 0;
+}
+
+.storage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.storage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-sm);
+}
+
+.storage-card.storage-db {
+  grid-column: 1 / -1;
+}
+
+.storage-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.storage-card-head h4 {
+  margin: 0;
+  font-size: 0.98em;
+}
+
+.storage-card-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  background: var(--surface2);
+  color: var(--muted);
+}
+
+.pill.storage-kind {
+  margin-left: auto;
+}
+
+.pill.storage-kind.rebuildable {
+  background: color-mix(in srgb, var(--green) 12%, var(--surface));
+  color: var(--green);
+}
+
+.pill.storage-kind.original {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.storage-size {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.storage-size strong {
+  font-size: 1.3em;
+  font-variant-numeric: tabular-nums;
+}
+
+.storage-desc {
+  margin: 0;
+}
+
+.storage-path {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.storage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.storage-db-facts {
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+}

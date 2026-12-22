@@ -59,6 +59,22 @@ Thay đổi mở rộng quyền luôn có hộp thoại xác nhận: bật `auto
 
 Mọi thay đổi các khoá trên (từ app hoặc sửa file bằng tay) được ghi vào nhật ký kiểm toán `%LOCALAPPDATA%\Muse Desktop\data\audit\audit.jsonl` (JSONL đã che secret, xoay vòng 5 file × 1 MB), xem ở Cài đặt ▸ Chẩn đoán ▸ Nhật ký kiểm toán. Nhật ký này cũng ghi các thao tác cài/gỡ skill, MCP, plugin, ghi cấu hình Muse CLI, xoá session, cập nhật CLI, mở terminal, lệnh `!` shell và quyết định phê duyệt.
 
+## Lưu trữ
+
+Cài đặt ▸ Lưu trữ (nhóm "Ứng dụng") không có khoá nào trong `userSettings.json`: trang đo dữ liệu của chính Muse Desktop trong `%LOCALAPPDATA%\Muse Desktop\data` (và thư mục tạm `%LOCALAPPDATA%\Muse Desktop\temp`), không đụng tới dự án hay thư mục của Muse CLI. Mỗi nhóm một thẻ: dung lượng, số file, đường dẫn và nhãn **dữ liệu gốc** hoặc **tái tạo được**.
+
+| Nhóm | Thư mục | Loại | Dọn |
+|---|---|---|---|
+| Thư viện | `data\library` (blob + ảnh thu nhỏ) | dữ liệu gốc | Không; nút **Mở Thư viện** để xoá từng file |
+| Memory | `data\memory` | dữ liệu gốc | Không (chưa có thao tác dọn ở Phase 1) |
+| RAG | `data\rag` | tái tạo được | **Dọn…** |
+| Cache | `data\cache` | tái tạo được | **Dọn…** |
+| Thùng rác | `data\trash` | dữ liệu gốc | **Dọn…** (= xoá vĩnh viễn mọi mục, trừ chat Muse CLI đang nạp) và **Mở Thùng rác** |
+| File tạm | `temp` | tái tạo được | **Dọn…** (tác vụ đang dùng được giữ lại) |
+| Cơ sở dữ liệu | `data\db` (gồm `backups`) | dữ liệu gốc | Không; **Sao lưu ngay**, **Xuất bản sao lưu…** (hộp thoại lưu file `.db`), **Kiểm tra toàn vẹn** (`PRAGMA integrity_check`) |
+
+**Dọn…** luôn hỏi trước và liệt kê đúng các mục sẽ bị xoá (50 mục đầu, phần còn lại ghi "… và N mục khác") cùng tổng dung lượng. Chỉ các mục trong danh sách đó bị xoá; mục xuất hiện sau khi hộp thoại mở được giữ lại. Mỗi lần dọn và mỗi lần xuất bản sao lưu được ghi vào nhật ký kiểm toán.
+
 ## Chế độ màu, theme và màu nhấn
 
 - Theme có cặp sáng/tối (mọi theme Muse và các cặp TUI `catppuccin-latte`/`catppuccin-mocha`, `everforest-light`/`everforest-dark`, `github-light-default`/`github-dark-default`, `gruvbox-light-medium`/`gruvbox-dark-medium`, `kanagawa-lotus`/`kanagawa-wave`, `one-light`/`one-dark-pro`, `rose-pine-dawn`/`rose-pine-moon`, `ayu-light`/`ayu-dark`): Desktop hiện biến thể đúng với `colorMode`, dù `theme` ghi biến thể nào. Ví dụ `"theme": "muse-sea-light", "colorMode": "dark"` hiện `muse-sea-dark`. Với `system`, Desktop đổi theo Windows ngay khi Windows đổi.

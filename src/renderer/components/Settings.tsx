@@ -20,6 +20,7 @@ import { HooksTab, McpTab, PluginsTab, SkillsTab } from './Extensions';
 import { Modal } from './Modals';
 import { Field, Segmented, StatusChip, Switch, type Tone } from './ui';
 import { WorkflowDiagnostics } from './WorkflowStatus';
+import { StorageTab } from './Storage';
 import {
   IconAlert,
   IconCheck,
@@ -27,6 +28,7 @@ import {
   IconCopy,
   IconCpu,
   IconCube,
+  IconDatabase,
   IconFolder,
   IconTerminal,
   IconHook,
@@ -45,7 +47,7 @@ import {
   IconX,
 } from './Icons';
 
-type Tab = 'general' | 'appearance' | 'model' | 'approval' | 'skills' | 'mcp' | 'plugins' | 'hooks' | 'cli' | 'account' | 'runtime' | 'diagnostics';
+type Tab = 'general' | 'appearance' | 'model' | 'approval' | 'storage' | 'skills' | 'mcp' | 'plugins' | 'hooks' | 'cli' | 'account' | 'runtime' | 'diagnostics';
 
 interface TabDef {
   id: Tab;
@@ -62,6 +64,12 @@ const GROUPS: Array<{ label: string; tabs: TabDef[] }> = [
       { id: 'appearance', label: 'Giao diện', desc: 'Chế độ sáng/tối, theme, màu nhấn, mật độ, cỡ chữ, bo góc, độ rộng khung chat và chuyển động.', icon: <IconPalette size={16} /> },
       { id: 'model', label: 'Model', desc: 'Model và mức suy luận cho session mới.', icon: <IconCpu size={16} /> },
       { id: 'approval', label: 'Quyền & Sandbox', desc: 'Trạng thái tin cậy, sandbox và phê duyệt theo runtime và dự án; mở rộng quyền luôn cần xác nhận và được ghi nhật ký kiểm toán.', icon: <IconShield size={16} /> },
+      {
+        id: 'storage',
+        label: 'Lưu trữ',
+        desc: 'Dung lượng theo nhóm dữ liệu của Desktop (Thư viện, Memory, RAG, Cache, Thùng rác, File tạm, cơ sở dữ liệu), dữ liệu nào tái tạo được và dọn từng nhóm.',
+        icon: <IconDatabase size={16} />,
+      },
     ],
   },
   {
@@ -97,6 +105,11 @@ const SETTINGS_INDEX: Array<{ tab: Tab; title: string; keywords: string[] }> = [
   { tab: 'appearance', title: 'Giao diện', keywords: ['giao diện', 'appearance', 'theme', 'chủ đề', 'sáng', 'tối', 'light', 'dark', 'hệ thống', 'system', 'màu', 'màu nhấn', 'accent', 'xanh', 'blue', 'green', 'hồng', 'mật độ', 'density', 'gọn', 'compact', 'cỡ chữ', 'font', 'bo góc', 'radius', 'độ rộng', 'chat width', 'chuyển động', 'motion', 'animation', 'tui'] },
   { tab: 'model', title: 'Model', keywords: ['model', 'mô hình', 'effort', 'suy luận', 'reasoning', 'mặc định', 'default', 'muse-spark', 'tự động', 'auto', 'orchestrator', 'muse-wonder'] },
   { tab: 'approval', title: 'Quyền & Sandbox', keywords: ['phê duyệt', 'approval', 'tự động cho phép', 'allow', 'apply', 'allowall', 'quyền', 'permission', 'tin cậy', 'trust', 'sandbox', 'network', 'mạng', 'bảo mật', 'security', 'dự án'] },
+  {
+    tab: 'storage',
+    title: 'Lưu trữ',
+    keywords: ['lưu trữ', 'storage', 'dung lượng', 'disk', 'cache', 'bộ nhớ đệm', 'dọn', 'clear', 'cleanup', 'thư viện', 'library', 'memory', 'rag', 'thùng rác', 'trash', 'file tạm', 'temp', 'cơ sở dữ liệu', 'database', 'sao lưu', 'backup', 'xuất', 'export', 'toàn vẹn', 'integrity'],
+  },
   { tab: 'skills', title: 'Skills', keywords: ['skill', 'skills', 'github', 'cài', 'install', 'blender'] },
   { tab: 'mcp', title: 'MCP', keywords: ['mcp', 'server', 'máy chủ', 'browser', 'json', 'chrome'] },
   { tab: 'plugins', title: 'Plugins', keywords: ['plugin', 'plugins', 'marketplace', 'tiện ích'] },
@@ -1577,6 +1590,7 @@ export function Settings() {
           {tab === 'appearance' && <AppearanceTab />}
           {tab === 'model' && <ModelTab />}
           {tab === 'approval' && <ApprovalTab />}
+          {tab === 'storage' && <StorageTab />}
           {tab === 'skills' && <SkillsTab />}
           {tab === 'mcp' && <McpTab />}
           {tab === 'plugins' && <PluginsTab />}
