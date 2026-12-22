@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { ActivityEntry, CliInfo, DesktopPrefs, DockerState, DockerStatus, OpResult, Runtime } from '../../shared/ipc';
 import { isMounted, toContainer } from '../../shared/path-map';
-import type { ReasoningEffort } from '../../shared/msp/msp';
+import type { ReasoningEffort, Session, SessionLimits } from '../../shared/msp/msp';
+import { hostPosture, projectTrust, type SandboxState, type TrustState } from '../../shared/permissions';
+import { RISK_LABEL, type AuditEntry } from '../../shared/audit';
 import { CLASS_LABEL } from '../../shared/method-policy';
 import { SOURCE_LABEL, VERSION_STATUS_LABEL, type VersionStatus } from '../../shared/capabilities';
 import { withProvider } from '../../shared/cli-settings';
 import { AUTO_KINDS, defaultAutoModel, type AutoKind, type AutoRule } from '../../shared/auto-model';
 import { act, muse, read } from '../api';
 import { EFFORTS } from '../commands';
-import { dateTime, fold } from '../format';
-import { errorText, refreshCliFiles, setAutoApprove, setState, toast, updatePrefs, useStore } from '../store';
+import { dateTime, fold, samePath } from '../format';
+import { changeHostFlags, confirmAction, errorText, refreshCliFiles, requestAutoApprove, setState, toast, updatePrefs, useStore } from '../store';
 import { ACCENTS, familyOf, MUSE_FAMILIES, resolveTheme, THEME_PAIRS, THEMES, TUI_THEME_IDS, type Palette } from '../themes';
 import { AccountSection } from './AccountSection';
 import { CliUpdateBox } from './CliUpdate';
@@ -17,6 +19,7 @@ import { HooksTab, McpTab, PluginsTab, SkillsTab } from './Extensions';
 import { Modal } from './Modals';
 import { Field, Segmented, StatusChip, Switch, type Tone } from './ui';
 import {
+  IconAlert,
   IconCheck,
   IconContainer,
   IconCopy,
@@ -56,7 +59,7 @@ const GROUPS: Array<{ label: string; tabs: TabDef[] }> = [
       { id: 'general', label: 'Chung', desc: 'File cài đặt của Desktop và hiển thị transcript.', icon: <IconSettings size={16} /> },
       { id: 'appearance', label: 'Giao diện', desc: 'Chế độ sáng/tối, theme, màu nhấn, mật độ, cỡ chữ, bo góc, độ rộng khung chat và chuyển động.', icon: <IconPalette size={16} /> },
       { id: 'model', label: 'Model', desc: 'Model và mức suy luận cho session mới.', icon: <IconCpu size={16} /> },
-      { id: 'approval', label: 'Phê duyệt & quyền', desc: 'Tự động cho phép công cụ, tin cậy dự án và sandbox của muse serve.', icon: <IconShield size={16} /> },
+      { id: 'approval', label: 'Quyền & Sandbox', desc: 'Trạng thái tin cậy, sandbox và phê duyệt theo runtime và dự án; mở rộng quyền luôn cần xác nhận và được ghi nhật ký kiểm toán.', icon: <IconShield size={16} /> },
     ],
   },
   {
@@ -78,7 +81,7 @@ const GROUPS: Array<{ label: string; tabs: TabDef[] }> = [
   },
   {
     label: 'Hỗ trợ',
-    tabs: [{ id: 'diagnostics', label: 'Chẩn đoán', desc: 'Kết nối, quyền được cấp, nhật ký thao tác với Muse CLI.', icon: <IconStethoscope size={16} /> }],
+    tabs: [{ id: 'diagnostics', label: 'Chẩn đoán', desc: 'Kết nối, quyền được cấp, nhật ký thao tác với Muse CLI và nhật ký kiểm toán.', icon: <IconStethoscope size={16} /> }],
   },
 ];
 const ALL_TABS = GROUPS.flatMap((g) => g.tabs);
@@ -91,7 +94,7 @@ const SETTINGS_INDEX: Array<{ tab: Tab; title: string; keywords: string[] }> = [
   { tab: 'general', title: 'Chung', keywords: ['chung', 'general', 'file cài đặt', 'usersettings', 'json', 'thư mục', 'nội bộ', 'internal', 'hook', 'reminder', 'transcript'] },
   { tab: 'appearance', title: 'Giao diện', keywords: ['giao diện', 'appearance', 'theme', 'chủ đề', 'sáng', 'tối', 'light', 'dark', 'hệ thống', 'system', 'màu', 'màu nhấn', 'accent', 'xanh', 'blue', 'green', 'hồng', 'mật độ', 'density', 'gọn', 'compact', 'cỡ chữ', 'font', 'bo góc', 'radius', 'độ rộng', 'chat width', 'chuyển động', 'motion', 'animation', 'tui'] },
   { tab: 'model', title: 'Model', keywords: ['model', 'mô hình', 'effort', 'suy luận', 'reasoning', 'mặc định', 'default', 'muse-spark', 'tự động', 'auto', 'orchestrator', 'muse-wonder'] },
-  { tab: 'approval', title: 'Phê duyệt & quyền', keywords: ['phê duyệt', 'approval', 'tự động cho phép', 'allow', 'apply', 'allowall', 'quyền', 'permission', 'tin cậy', 'trust', 'sandbox', 'network', 'mạng'] },
+  { tab: 'approval', title: 'Quyền & Sandbox', keywords: ['phê duyệt', 'approval', 'tự động cho phép', 'allow', 'apply', 'allowall', 'quyền', 'permission', 'tin cậy', 'trust', 'sandbox', 'network', 'mạng', 'bảo mật', 'security', 'dự án'] },
   { tab: 'skills', title: 'Skills', keywords: ['skill', 'skills', 'github', 'cài', 'install', 'blender'] },
   { tab: 'mcp', title: 'MCP', keywords: ['mcp', 'server', 'máy chủ', 'browser', 'json', 'chrome'] },
   { tab: 'plugins', title: 'Plugins', keywords: ['plugin', 'plugins', 'marketplace', 'tiện ích'] },
@@ -99,7 +102,7 @@ const SETTINGS_INDEX: Array<{ tab: Tab; title: string; keywords: string[] }> = [
   { tab: 'cli', title: 'Cấu hình Muse CLI', keywords: ['cấu hình', 'config', 'settings.json', 'cli', 'web search', 'web fetch', 'workflow', 'artifact', 'provider'] },
   { tab: 'account', title: 'Tài khoản', keywords: ['tài khoản', 'account', 'đăng nhập', 'login', 'đăng xuất', 'logout', 'api key', 'khoá', 'meta'] },
   { tab: 'runtime', title: 'CLI/Runtime', keywords: ['runtime', 'cli', 'phiên bản', 'version', 'cập nhật', 'update', 'đường dẫn', 'path', 'launcher', 'binary', 'khởi chạy', 'docker', 'container', 'compose', 'mount', 'máy tính', 'wsl'] },
-  { tab: 'diagnostics', title: 'Chẩn đoán', keywords: ['chẩn đoán', 'diagnostics', 'nhật ký', 'log', 'activity', 'stderr', 'kết nối lại', 'restart', 'sandbox', 'quyền được cấp'] },
+  { tab: 'diagnostics', title: 'Chẩn đoán', keywords: ['chẩn đoán', 'diagnostics', 'nhật ký', 'log', 'activity', 'stderr', 'kết nối lại', 'restart', 'sandbox', 'quyền được cấp', 'audit', 'kiểm toán'] },
 ];
 
 function matchTabs(q: string): Tab[] {
@@ -457,7 +460,7 @@ function AppearanceTab() {
 }
 
 // ---------------------------------------------------------------------------
-// Chung, Model, Phê duyệt & quyền, CLI/Runtime
+// Chung, Model, Quyền & Sandbox, CLI/Runtime
 // ---------------------------------------------------------------------------
 
 function GeneralTab() {
@@ -633,39 +636,111 @@ async function saveAndReconnect(patch: Partial<DesktopPrefs>): Promise<void> {
   await muse.host.restart();
 }
 
+const SANDBOX_TONE: Record<SandboxState, Tone> = { on: 'ok', off: 'warn', unavailable: 'error', unknown: 'neutral' };
+const SANDBOX_CHIP: Record<SandboxState, string> = { on: 'Sandbox bật', off: 'Sandbox tắt', unavailable: 'Sandbox không khả dụng', unknown: 'Sandbox chưa rõ' };
+const TRUST_TONE: Record<TrustState, Tone> = { flag: 'warn', trusted: 'ok', parentTrusted: 'ok', untrusted: 'neutral', unknown: 'neutral' };
+const yesNo = (v: boolean, yes: string, no: string) => (v ? yes : no);
+
+/** Effective limits the CLI reported for the newest session of a project (`Session.currentLimits`). */
+function lastLimits(sessions: Session[], project: string): { limits: SessionLimits; at: string } | null {
+  let best: Session | null = null;
+  for (const s of sessions) {
+    if (!s.currentLimits || !s.workspaceRoot || !samePath(s.workspaceRoot, project)) continue;
+    if (!best || (s.updatedAt || s.createdAt) > (best.updatedAt || best.createdAt)) best = s;
+  }
+  return best?.currentLimits ? { limits: best.currentLimits, at: best.updatedAt || best.createdAt } : null;
+}
+
+/**
+ * Cài đặt ▸ Quyền & Sandbox (CORE-03): what the running host enforces, per
+ * runtime and per pinned project, and the switches that change it. Widening
+ * goes through confirmAction (the sandbox needs a ticked risk box); every
+ * change lands in the audit log (main).
+ */
 function ApprovalTab() {
   const prefs = useStore((s) => s.prefs);
+  const host = useStore((s) => s.host);
+  const files = useStore((s) => s.cliFiles);
+  const sessions = useStore((s) => s.sessions);
+  useEffect(() => {
+    void refreshCliFiles();
+  }, []);
   if (!prefs) return null;
   const f = prefs.hostFlags;
+  const docker = prefs.runtime === 'docker';
+  const ready = host.status === 'ready' ? host : null;
+  const posture = hostPosture(f, prefs.runtime, ready?.init.sandboxAvailability);
+  const trust = files?.trust ?? {};
   return (
     <>
+      <section className="posture" aria-label="Trạng thái hiện tại">
+        <div className="posture-head">
+          <IconShield size={18} />
+          <div>
+            <strong>{docker ? `CLI trên Docker (container ${prefs.docker.container})` : 'CLI trên máy tính'}</strong>
+            <div className="small muted">{ready ? `muse serve ${ready.init.serverInfo.version} · ${ready.init.platformOs}` : 'Muse CLI chưa sẵn sàng: hiển thị theo cài đặt của Desktop.'}</div>
+          </div>
+        </div>
+        <div className="posture-chips" role="list">
+          <span role="listitem">
+            <StatusChip tone={SANDBOX_TONE[posture.sandbox]} icon={posture.sandbox === 'on' ? <IconShield size={13} /> : <IconAlert size={13} />}>
+              {SANDBOX_CHIP[posture.sandbox]}
+            </StatusChip>
+          </span>
+          <span role="listitem">
+            <StatusChip tone={f.trustWorkspace ? 'warn' : 'ok'}>{f.trustWorkspace ? 'Tin cậy mọi dự án' : 'Tin cậy theo từng dự án'}</StatusChip>
+          </span>
+          <span role="listitem">
+            <StatusChip tone={prefs.autoApprove ? 'warn' : 'ok'}>{prefs.autoApprove ? 'Tự động cho phép (allowAll)' : 'Hỏi trước khi chạy công cụ'}</StatusChip>
+          </span>
+        </div>
+        <dl className="posture-kv small">
+          <dt>Sandbox</dt>
+          <dd>{posture.sandboxLabel}</dd>
+          <dt>Mạng</dt>
+          <dd>{posture.network}</dd>
+          {ready?.init.sandboxUnavailableReason && (
+            <>
+              <dt>Lý do</dt>
+              <dd>{ready.init.sandboxUnavailableReason}</dd>
+            </>
+          )}
+        </dl>
+        {posture.notes.map((n) => (
+          <p key={n} className="small muted">
+            {n}
+          </p>
+        ))}
+      </section>
+
+      <h3 className="settings-sub">Phê duyệt</h3>
       <div className="settings-group">
         <Field
           label="Tự động cho phép"
           hint={
             <>
-              Không hỏi Allow/Apply cho mỗi lệnh (chế độ <code>allowAll</code>). Muse sẽ chạy lệnh shell, sửa file và gọi công cụ mà không hỏi trước. Chỉ bật khi bạn tin tưởng các dự án đang mở. Câu hỏi của Muse vẫn hiện như bình thường.
+              Không hỏi Allow/Apply cho mỗi lệnh (chế độ <code>allowAll</code>). Mặc định tắt; bật cần xác nhận. Câu hỏi của Muse vẫn hiện như bình thường.
             </>
           }
         >
-          <Switch label="Tự động cho phép" checked={prefs.autoApprove} onChange={(v) => void setAutoApprove(v)} />
+          <Switch label="Tự động cho phép" checked={prefs.autoApprove} onChange={(v) => requestAutoApprove(v)} />
         </Field>
       </div>
       <h3 className="settings-sub">Cờ chạy cho muse serve</h3>
-      <p className="small muted">Cờ chạy được truyền cho muse serve theo từng lần chạy, giống tham số dòng lệnh, và không thay đổi cấu hình Muse CLI. Thay đổi sẽ khởi động lại kết nối tới Muse CLI (các session đang mở được đóng có trật tự, dữ liệu không mất).</p>
+      <p className="small muted">Cờ chạy được truyền cho muse serve theo từng lần chạy, giống tham số dòng lệnh, và không thay đổi cấu hình Muse CLI. Thay đổi sẽ khởi động lại kết nối tới Muse CLI (các session đang mở được đóng có trật tự, dữ liệu không mất). Mở rộng quyền luôn cần xác nhận.</p>
       <div className="settings-group">
-        <Field label="Tin cậy mọi dự án" hint="--trust-workspace: nạp skills/rules của dự án, không lưu trust.json.">
-          <Switch label="Tin cậy mọi dự án (--trust-workspace)" checked={f.trustWorkspace} onChange={(v) => void saveAndReconnect({ hostFlags: { ...f, trustWorkspace: v } })} />
+        <Field label="Tin cậy mọi dự án" hint="--trust-workspace: nạp skills/rules của mọi dự án, không lưu trust.json.">
+          <Switch label="Tin cậy mọi dự án (--trust-workspace)" checked={f.trustWorkspace} onChange={(v) => changeHostFlags({ ...f, trustWorkspace: v })} />
         </Field>
-        <Field label="Tắt sandbox cho shell" hint="--disable-sandbox: lệnh shell chạy trực tiếp với quyền tài khoản Windows của bạn.">
-          <Switch label="Tắt sandbox (--disable-sandbox)" checked={f.disableSandbox} onChange={(v) => void saveAndReconnect({ hostFlags: { ...f, disableSandbox: v } })} />
+        <Field label="Tắt sandbox cho shell" hint={docker ? '--disable-sandbox: lệnh shell chạy không giới hạn bên trong container.' : '--disable-sandbox: lệnh shell chạy trực tiếp với quyền tài khoản Windows của bạn.'}>
+          <Switch label="Tắt sandbox (--disable-sandbox)" checked={f.disableSandbox} onChange={(v) => changeHostFlags({ ...f, disableSandbox: v })} />
         </Field>
         <Field label="Mạng trong sandbox" hint="--sandbox-network. Chỉ có tác dụng khi sandbox đang bật.">
           <Segmented
             small
             label="Mạng trong sandbox"
             value={f.sandboxNetwork}
-            onChange={(v) => void saveAndReconnect({ hostFlags: { ...f, sandboxNetwork: v } })}
+            onChange={(v) => changeHostFlags({ ...f, sandboxNetwork: v })}
             options={[
               { value: '', label: 'Mặc định' },
               { value: 'restricted', label: 'restricted' },
@@ -674,6 +749,57 @@ function ApprovalTab() {
             ]}
           />
         </Field>
+      </div>
+
+      <h3 className="settings-sub">Theo dự án</h3>
+      <p className="small muted">
+        Tin cậy lấy từ cờ của Desktop hoặc <code>{files?.trustPath || 'trust.json'}</code> của Muse CLI (chỉ đọc). Cột cuối là giới hạn Muse CLI báo cho session gần nhất của dự án.
+      </p>
+      <div className="activity">
+        <table className="table posture-table" aria-label="Quyền theo dự án">
+          <thead>
+            <tr>
+              <th>Dự án</th>
+              <th>Tin cậy</th>
+              <th>Session gần nhất</th>
+            </tr>
+          </thead>
+          <tbody>
+            {prefs.workspaces.length === 0 && (
+              <tr>
+                <td colSpan={3} className="small muted">
+                  Chưa ghim dự án nào.
+                </td>
+              </tr>
+            )}
+            {prefs.workspaces.map((w) => {
+              const t = projectTrust(docker ? toContainer(w) || w : w, f, trust);
+              const l = lastLimits(sessions, w);
+              return (
+                <tr key={w}>
+                  <td>
+                    <code className="small path-code" title={w}>
+                      {w}
+                    </code>
+                  </td>
+                  <td>
+                    <StatusChip tone={TRUST_TONE[t.state]}>{t.label}</StatusChip>
+                  </td>
+                  <td className="small">
+                    {l
+                      ? [
+                          yesNo(l.limits.sandboxEnabled, 'sandbox bật', 'sandbox tắt'),
+                          yesNo(l.limits.workspaceTrusted, 'đã tin cậy', 'chưa tin cậy'),
+                          yesNo(l.limits.writesEnabled, 'được ghi file', 'không ghi file'),
+                          yesNo(l.limits.shellEnabled, 'có shell', 'không shell'),
+                        ].join(' · ')
+                      : <span className="muted">—</span>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </>
   );
@@ -690,20 +816,18 @@ const DOCKER_CHIP: Record<DockerState, { tone: 'ok' | 'warn' | 'error'; label: s
 };
 
 function confirmRuntime(next: Runtime): void {
-  setState({
-    modal: {
-      kind: 'confirm',
-      title: next === 'docker' ? 'Chuyển sang CLI trên Docker' : 'Chuyển về CLI trên máy tính',
-      body:
-        'Desktop sẽ khởi động lại kết nối tới Muse CLI; các session đang mở được đóng có trật tự, dữ liệu không mất. ' +
-        'CLI trên Docker có session, đăng nhập và cấu hình riêng (trong volume của container), tách khỏi CLI trên máy này.',
-      detail:
-        next === 'docker'
-          ? ['Cần Docker Desktop đang chạy và container đã tạo (docker compose up -d).', 'Dự án phải được mount vào container thì Muse mới đọc được file của dự án.']
-          : undefined,
-      confirmLabel: 'Chuyển',
-      onConfirm: () => saveAndReconnect({ runtime: next }),
-    },
+  confirmAction({
+    title: next === 'docker' ? 'Chuyển sang CLI trên Docker' : 'Chuyển về CLI trên máy tính',
+    risk: 'write',
+    body:
+      'Desktop sẽ khởi động lại kết nối tới Muse CLI; các session đang mở được đóng có trật tự, dữ liệu không mất. ' +
+      'CLI trên Docker có session, đăng nhập và cấu hình riêng (trong volume của container), tách khỏi CLI trên máy này.',
+    details:
+      next === 'docker'
+        ? ['Cần Docker Desktop đang chạy và container đã tạo (docker compose up -d).', 'Dự án phải được mount vào container thì Muse mới đọc được file của dự án.']
+        : undefined,
+    confirmLabel: 'Chuyển',
+    onConfirm: () => saveAndReconnect({ runtime: next }),
   });
 }
 
@@ -758,24 +882,23 @@ function DockerSection() {
   const chip = status ? DOCKER_CHIP[status.state] : null;
   const loginCmd = `docker exec -it ${prefs.docker.container} muse login`;
   const apply = () =>
-    setState({
-      modal: {
-        kind: 'confirm',
-        title: 'Cập nhật mount theo dự án đã ghim',
-        body: `Desktop ghi docker-compose.override.yml (mỗi dự án đã ghim là một bind mount) rồi chạy docker compose up -d trong thư mục compose. Container ${prefs.docker.container} được tạo lại${docker ? ' và các session đang mở trên Docker được đóng có trật tự' : ''}. Lần đầu, Docker build image và tải Muse CLI (khoảng 470 MB).`,
-        confirmLabel: 'Cập nhật mount',
-        onConfirm: async () => {
-          setState({ modal: { kind: 'settings', tab: 'runtime' } });
-          setApplyRun({ busy: true, result: null });
-          let r: OpResult = { ok: false, error: 'Không chạy được docker compose.' };
-          try {
-            r = await muse.docker.applyMounts();
-            if (r.ok) toast('Đã cập nhật mount và khởi động container.', 'ok');
-            else toast('Cập nhật mount thất bại. Xem chi tiết trong Cài đặt ▸ CLI/Runtime.', 'error');
-          } finally {
-            setApplyRun({ busy: false, result: r });
-          }
-        },
+    confirmAction({
+      title: 'Cập nhật mount theo dự án đã ghim',
+      risk: 'execute',
+      body: `Desktop ghi docker-compose.override.yml (mỗi dự án đã ghim là một bind mount) rồi chạy docker compose up -d trong thư mục compose. Container ${prefs.docker.container} được tạo lại${docker ? ' và các session đang mở trên Docker được đóng có trật tự' : ''}. Lần đầu, Docker build image và tải Muse CLI (khoảng 470 MB).`,
+      permissions: ['Muse CLI trong container đọc và ghi được các thư mục được mount.'],
+      details: prefs.workspaces.map((w) => `${w} → ${toContainer(w) || '(không hỗ trợ)'}`),
+      confirmLabel: 'Cập nhật mount',
+      onConfirm: async () => {
+        setApplyRun({ busy: true, result: null });
+        let r: OpResult = { ok: false, error: 'Không chạy được docker compose.' };
+        try {
+          r = await muse.docker.applyMounts();
+          if (r.ok) toast('Đã cập nhật mount và khởi động container.', 'ok');
+          else toast('Cập nhật mount thất bại. Xem chi tiết trong Cài đặt ▸ CLI/Runtime.', 'error');
+        } finally {
+          setApplyRun({ busy: false, result: r });
+        }
       },
     });
   return (
@@ -1001,9 +1124,11 @@ function DiagnosticsTab() {
   const disabled = useMemo(() => Object.entries(caps?.disabled ?? {}).sort(([a], [b]) => a.localeCompare(b)), [caps]);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [stderr, setStderr] = useState<string[]>([]);
+  const [audit, setAudit] = useState<{ path: string; entries: AuditEntry[] } | null>(null);
   const load = () => {
     void muse.msp.activity().then((a) => setActivity([...a].reverse()));
     void muse.host.stderr().then(setStderr);
+    void muse.audit.read(200).then(setAudit);
   };
   useEffect(load, []);
   const counts = activity.reduce<Record<string, number>>((acc, a) => ((acc[a.cls] = (acc[a.cls] || 0) + 1), acc), {});
@@ -1123,6 +1248,55 @@ function DiagnosticsTab() {
                   <span className={`pill cls-${a.cls}`}>{CLASS_LABEL[a.cls as keyof typeof CLASS_LABEL] || a.cls}</span>
                 </td>
                 <td className="small">{a.ok ? `ok · ${a.ms} ms` : a.error}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="row between">
+        <h3 className="settings-sub">Nhật ký kiểm toán</h3>
+        <div className="row gap-sm">
+          <button className="btn tiny ghost" onClick={() => void muse.audit.read(200).then(setAudit)}>
+            Làm mới
+          </button>
+          <button className="btn tiny ghost" onClick={() => void muse.audit.openFolder().then((r) => !r.ok && toast(r.error || 'Không mở được thư mục.', 'error'))}>
+            <IconFolder size={13} /> Mở thư mục
+          </button>
+        </div>
+      </div>
+      <p className="small muted">
+        Thao tác ghi dữ liệu, đổi quyền, cài extension và chạy lệnh, lưu lâu dài (JSONL, đã che secret, xoay vòng 5 file × 1 MB) tại <code className="path-code">{audit?.path || '…'}</code>.
+      </p>
+      <div className="activity">
+        <table className="table audit-table" aria-label="Nhật ký kiểm toán">
+          <thead>
+            <tr>
+              <th>Thời gian</th>
+              <th>Thao tác</th>
+              <th>Mức</th>
+              <th>Kết quả</th>
+            </tr>
+          </thead>
+          <tbody>
+            {audit && audit.entries.length === 0 && (
+              <tr>
+                <td colSpan={4} className="small muted">
+                  Chưa có thao tác nào được ghi.
+                </td>
+              </tr>
+            )}
+            {audit?.entries.map((e, i) => (
+              <tr key={i} data-action={e.action}>
+                <td className="small">{dateTime(e.at)}</td>
+                <td>
+                  <code>{e.action}</code>
+                  {e.origin !== 'user' && <span className="pill">{e.origin === 'app' ? 'Desktop tự làm' : 'sửa file'}</span>}
+                  {(e.target || e.details?.length) && <div className="small muted audit-detail">{[e.target, ...(e.details || [])].filter(Boolean).join(' · ')}</div>}
+                </td>
+                <td>
+                  <span className={`risk-badge risk-${e.risk}`}>{RISK_LABEL[e.risk]}</span>
+                </td>
+                <td className="small">{e.ok ? 'ok' : e.error || 'lỗi'}</td>
               </tr>
             ))}
           </tbody>

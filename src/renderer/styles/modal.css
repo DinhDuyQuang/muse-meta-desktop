@@ -119,3 +119,133 @@
 .account-section .row.gap {
   margin: 8px 0;
 }
+/* ---------- confirmAction (risky actions) ---------- */
+.risk-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84em;
+  font-weight: 600;
+  line-height: 1.35;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  white-space: nowrap;
+}
+.risk-badge svg {
+  flex-shrink: 0;
+}
+.risk-badge.risk-read {
+  color: var(--muted);
+}
+.risk-badge.risk-write {
+  color: var(--blue);
+  border-color: color-mix(in srgb, var(--blue) 35%, var(--border));
+}
+.risk-badge.risk-execute {
+  color: var(--yellow);
+  border-color: color-mix(in srgb, var(--yellow) 40%, var(--border));
+  background: color-mix(in srgb, var(--yellow) 7%, var(--surface));
+}
+.risk-badge.risk-deploy {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 40%, var(--border));
+  background: color-mix(in srgb, var(--red) 6%, var(--surface));
+}
+.risk-badge.risk-model {
+  color: var(--purple);
+  border-color: color-mix(in srgb, var(--purple) 35%, var(--border));
+}
+.confirm-modal .modal-body > p {
+  margin: 10px 0;
+  line-height: 1.5;
+}
+.confirm-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.confirm-warnings {
+  list-style: none;
+  margin: 10px 0;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: var(--r-ctl);
+  border: 1px solid color-mix(in srgb, var(--yellow) 40%, var(--border));
+  background: color-mix(in srgb, var(--yellow) 8%, var(--surface));
+  font-size: 0.92em;
+}
+.confirm-warnings li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.confirm-warnings svg {
+  color: var(--yellow);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.confirm-section h3 {
+  font-size: 0.86em;
+  color: var(--muted);
+  margin: 14px 0 4px;
+}
+.confirm-kv {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+.confirm-kv-row {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 10px;
+}
+.confirm-kv dt {
+  color: var(--muted);
+}
+.confirm-kv dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.confirm-diff {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px 0;
+  border-radius: var(--r-ctl);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font: 0.84em/1.5 var(--mono);
+}
+.confirm-diff > div {
+  padding: 0 12px;
+  white-space: pre;
+}
+.confirm-diff .add {
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+  color: var(--green);
+}
+.confirm-diff .del {
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  color: var(--red);
+}
+.confirm-diff .ctx {
+  color: var(--muted);
+}
+.confirm-ack {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: var(--r-ctl);
+  border: 1px solid color-mix(in srgb, var(--red) 35%, var(--border));
+  background: color-mix(in srgb, var(--red) 5%, var(--surface));
+  font-weight: 600;
+  cursor: pointer;
+}
+.confirm-ack input {
+  margin-top: 3px;
+  accent-color: var(--red);
+}

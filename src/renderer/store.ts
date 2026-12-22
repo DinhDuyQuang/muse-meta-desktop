@@ -20,8 +20,11 @@ import type {
   TurnRef,
   UserInputRequestParams,
 } from '../shared/msp/msp';
-import type { CliFilesSnapshot, CliUpdateCheck, CliUpdateResult, DesktopPrefs, HostState, RpcErrorShape, RpcOutcome, VideoRef } from '../shared/ipc';
+import type { CliFilesSnapshot, CliUpdateCheck, CliUpdateResult, DesktopPrefs, HostFlags, HostState, RpcErrorShape, RpcOutcome, VideoRef } from '../shared/ipc';
 import { methodSupport, type CapabilitySnapshot } from '../shared/capabilities';
+import type { Risk } from '../shared/audit';
+import type { DiffLine } from '../shared/extension-risk';
+import { widening } from '../shared/permissions';
 import { uuidv7 } from '../shared/uuid';
 import { act, muse, read } from './api';
 import { samePath } from './format';
@@ -89,7 +92,38 @@ export type ModalState =
   | { kind: 'feedback'; classification?: 'bug' | 'badResult' | 'goodResult' | 'other' }
   | { kind: 'recap'; sessionId: string; commandId: string }
   | { kind: 'rename'; sessionId: string; current: string }
-  | { kind: 'confirm'; title: string; body: string; detail?: string[]; confirmLabel: string; danger?: boolean; onConfirm: () => void | Promise<void> };
+  ;
+
+/**
+ * One confirmation before a risky action (CORE-03, EXT-04), shown by
+ * `confirmAction` above whatever dialog is open (State.confirm), so the
+ * dialog underneath keeps its state. The action itself is audited in main
+ * when it runs.
+ */
+export interface ConfirmSpec {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  /** How far the action reaches; shown as a labelled badge. */
+  risk?: Risk;
+  /** The action calls a model (counts against usage). */
+  usesModel?: boolean;
+  /** Destructive styling for the confirm button. */
+  danger?: boolean;
+  /** Exact items affected (paths, ids, versions). */
+  details?: string[];
+  /** What the action is allowed to do once applied. */
+  permissions?: string[];
+  /** Arbitrary commands, unencrypted connections, inline secrets… */
+  warnings?: string[];
+  /** Where an extension comes from: label → value. */
+  provenance?: Array<[string, string]>;
+  /** Config change, secrets masked. */
+  diff?: DiffLine[];
+  /** A box the user must tick before the confirm button turns on. */
+  acknowledge?: string;
+  onConfirm: () => void | Promise<void>;
+}
 
 export interface RecapResult {
   sessionId: string;
@@ -181,6 +215,8 @@ export interface State {
   draft: Draft;
   panel: Panel;
   modal: ModalState;
+  /** Confirmation on top of `modal` (confirmAction). */
+  confirm: ConfirmSpec | null;
   toasts: Toast[];
   recaps: Record<string, RecapResult>;
   login: LoginFlow | null;
@@ -222,6 +258,7 @@ const initial: State = {
   draft: {},
   panel: null,
   modal: null,
+  confirm: null,
   toasts: [],
   recaps: {},
   login: null,
@@ -767,20 +804,22 @@ export function confirmCliUpdate(): void {
   const c = state.cliUpdate.check;
   if (!c?.ok || !c.updateAvailable || !c.canUpdate || state.cliUpdate.busy) return;
   const anyRunning = Object.values(state.views).some((v) => v.mode === 'live' && v.activeTurnId);
-  setState({
-    modal: {
-      kind: 'confirm',
-      title: 'Cập nhật Muse Code CLI',
-      body: `Launcher chính thức của Muse CLI sẽ tải và kiểm tra (sha256) phiên bản ${c.latest}, rồi chuyển sang dùng phiên bản này. Terminal và Desktop dùng chung bản cài nên cả hai đều được cập nhật.`,
-      detail: [
-        `Hiện tại: ${c.current || 'không rõ'} → Mới: ${c.latest} (kênh ${c.channel})`,
-        anyRunning
-          ? 'Có lượt chat đang chạy: Desktop sẽ không tự khởi động lại kết nối. Hãy khởi động lại sau khi lượt chat xong.'
-          : 'Sau khi cập nhật, Desktop khởi động lại kết nối tới CLI. Session đang mở được đóng có trật tự, dữ liệu không mất.',
-      ],
-      confirmLabel: 'Cập nhật',
-      onConfirm: () => void runCliUpdate(),
-    },
+  confirmAction({
+    title: 'Cập nhật Muse Code CLI',
+    risk: 'execute',
+    body: `Launcher chính thức của Muse CLI sẽ tải và kiểm tra (sha256) phiên bản ${c.latest}, rồi chuyển sang dùng phiên bản này. Terminal và Desktop dùng chung bản cài nên cả hai đều được cập nhật.`,
+    provenance: [
+      ['Nguồn', `Kênh phát hành ${c.channel} của Muse CLI`],
+      ['Phiên bản', `${c.current || 'không rõ'} → ${c.latest}`],
+      ['Kiểm tra', 'sha256 do launcher chính thức thực hiện'],
+    ],
+    details: [
+      anyRunning
+        ? 'Có lượt chat đang chạy: Desktop sẽ không tự khởi động lại kết nối. Hãy khởi động lại sau khi lượt chat xong.'
+        : 'Sau khi cập nhật, Desktop khởi động lại kết nối tới CLI. Session đang mở được đóng có trật tự, dữ liệu không mất.',
+    ],
+    confirmLabel: 'Cập nhật',
+    onConfirm: () => void runCliUpdate(),
   });
 }
 
@@ -1169,19 +1208,17 @@ export function confirmDeleteSessions(ids: string[]): void {
     return t.length > 70 ? t.slice(0, 68) + '…' : t;
   });
   if (rows.length > 8) names.push(`… và ${rows.length - 8} session khác`);
-  setState({
-    modal: {
-      kind: 'confirm',
-      title: rows.length === 1 ? 'Xoá session' : `Xoá ${rows.length} session`,
-      body:
-        'Thư mục của session (log hội thoại, file của subagent) sẽ được chuyển vào Thùng rác của Windows, nên bạn vẫn khôi phục được. ' +
-        'Muse CLI không có lệnh xoá riêng; sau khi xoá, CLI sẽ không còn thấy session này (kể cả muse resume trong terminal).' +
-        (heldHere ? ' Desktop sẽ khởi động lại kết nối tới Muse CLI trước để giải phóng session đang mở.' : ''),
-      detail: names,
-      confirmLabel: 'Chuyển vào Thùng rác',
-      danger: true,
-      onConfirm: () => deleteSessions(rows, heldHere),
-    },
+  confirmAction({
+    title: rows.length === 1 ? 'Xoá session' : `Xoá ${rows.length} session`,
+    risk: 'write',
+    body:
+      'Thư mục của session (log hội thoại, file của subagent) sẽ được chuyển vào Thùng rác của Windows, nên bạn vẫn khôi phục được. ' +
+      'Muse CLI không có lệnh xoá riêng; sau khi xoá, CLI sẽ không còn thấy session này (kể cả muse resume trong terminal).' +
+      (heldHere ? ' Desktop sẽ khởi động lại kết nối tới Muse CLI trước để giải phóng session đang mở.' : ''),
+    details: names,
+    confirmLabel: 'Chuyển vào Thùng rác',
+    danger: true,
+    onConfirm: () => deleteSessions(rows, heldHere),
   });
 }
 
@@ -1350,6 +1387,27 @@ async function applyAutoApprove(sessionId: string): Promise<void> {
   const r = await act('session/setApprovalMode', { commandId: uuidv7(), sessionId, mode: 'allowAll' });
   if (r.ok) patchView(sessionId, () => ({ approvalMode: 'allowAll' }));
   else fail(r, 'Không bật được chế độ tự động cho phép');
+}
+
+/** Turning auto-approve on needs an explicit, ticked confirmation; turning it off applies directly. */
+export function requestAutoApprove(on: boolean): void {
+  const p = state.prefs;
+  if (!p) return;
+  const wider = on ? widening({ ...p.hostFlags, autoApprove: p.autoApprove }, { ...p.hostFlags, autoApprove: true }) : null;
+  if (!wider) {
+    void setAutoApprove(on);
+    return;
+  }
+  confirmAction({
+    title: 'Bật tự động cho phép',
+    risk: wider.risk,
+    danger: true,
+    body: 'Mọi session Desktop đang mở và mở sau này chuyển sang chế độ allowAll. Câu hỏi của Muse vẫn hiện như bình thường. Tắt lại bất cứ lúc nào trong Cài đặt ▸ Quyền & Sandbox.',
+    permissions: wider.reasons,
+    acknowledge: wider.acknowledge,
+    confirmLabel: 'Bật tự động cho phép',
+    onConfirm: () => setAutoApprove(true),
+  });
 }
 
 /** Turns auto-approve on/off and applies it to every session loaded here. */
@@ -1670,8 +1728,9 @@ export async function openInTerminal(sessionId?: string | null): Promise<void> {
   const v = sessionId ? state.views[sessionId] : undefined;
   const row = sessionId ? state.sessions.find((s) => s.sessionId === sessionId) : undefined;
   const cwd = row?.workspaceRoot || state.project || undefined;
+  const args = sessionId ? ['resume', sessionId] : [];
   const go = async () => {
-    const r = await muse.cli.openTerminal({ cwd: cwd ?? undefined, args: sessionId ? ['resume', sessionId] : [] });
+    const r = await muse.cli.openTerminal({ cwd: cwd ?? undefined, args });
     if (!r.ok) toast(`Không mở được terminal: ${r.error}`, 'error');
   };
   const anyRunning = Object.values(state.views).some((x) => x.mode === 'live' && x.activeTurnId);
@@ -1680,16 +1739,15 @@ export async function openInTerminal(sessionId?: string | null): Promise<void> {
       toast('Có lượt chat đang chạy. Hãy chờ xong hoặc dừng trước khi chuyển sang terminal.', 'error');
       return;
     }
-    setState({
-      modal: {
-        kind: 'confirm',
-        title: 'Chuyển session sang terminal',
-        body: 'Session này đang được Desktop giữ. Desktop sẽ khởi động lại kết nối tới Muse CLI để giải phóng session (dữ liệu session không bị thay đổi), rồi mở terminal chạy muse resume.',
-        confirmLabel: 'Giải phóng và mở terminal',
-        onConfirm: async () => {
-          await muse.host.restart();
-          await go();
-        },
+    confirmAction({
+      title: 'Chuyển session sang terminal',
+      risk: 'execute',
+      body: 'Session này đang được Desktop giữ. Desktop sẽ khởi động lại kết nối tới Muse CLI để giải phóng session (dữ liệu session không bị thay đổi), rồi mở terminal chạy muse resume.',
+      details: [`muse ${args.join(' ')}`, ...(cwd ? [`trong ${cwd}`] : [])],
+      confirmLabel: 'Giải phóng và mở terminal',
+      onConfirm: async () => {
+        await muse.host.restart();
+        await go();
       },
     });
     return;
@@ -1704,27 +1762,55 @@ export async function openInTerminal(sessionId?: string | null): Promise<void> {
  * remedy is `--disable-sandbox`; the user must opt in explicitly.
  */
 export function confirmDisableSandbox(): void {
-  setState({
-    modal: {
-      kind: 'confirm',
-      title: 'Tắt sandbox cho muse serve',
-      body:
-        'Muse CLI ở chế độ serve báo sandbox không khả dụng trên Windows, nên mọi lệnh shell của model đều bị chặn. ' +
-        'Bật --disable-sandbox sẽ cho lệnh shell chạy trực tiếp với quyền của tài khoản Windows của bạn (không giới hạn file/mạng). ' +
-        'Các lệnh vẫn đi qua cơ chế phê duyệt như cũ. Desktop sẽ khởi động lại kết nối tới Muse CLI; có thể bật lại trong Cài đặt ▸ Phê duyệt & quyền.',
-      confirmLabel: 'Tắt sandbox và kết nối lại',
-      onConfirm: async () => {
-        const anyRunning = Object.values(state.views).some((x) => x.mode === 'live' && x.activeTurnId);
-        if (anyRunning) {
-          toast('Có lượt chat đang chạy. Hãy chờ xong hoặc dừng trước khi kết nối lại.', 'error');
-          return;
-        }
-        const f = state.prefs?.hostFlags;
-        if (!f) return;
-        await updatePrefs({ hostFlags: { ...f, disableSandbox: true } });
-        await muse.host.restart();
-      },
-    },
+  const f = state.prefs?.hostFlags;
+  if (!f) return;
+  changeHostFlags(
+    { ...f, disableSandbox: true },
+    'Muse CLI ở chế độ serve báo sandbox không khả dụng trên Windows, nên mọi lệnh shell của model đều bị chặn. Các lệnh vẫn đi qua cơ chế phê duyệt như cũ.',
+  );
+}
+
+/** Opens a confirmation for a risky action (see ConfirmSpec). */
+export function confirmAction(spec: ConfirmSpec): void {
+  setState({ confirm: spec });
+}
+
+const anyTurnRunning = () => Object.values(state.views).some((x) => x.mode === 'live' && x.activeTurnId);
+
+/**
+ * Applies new `muse serve` flags and reconnects. A change that widens what
+ * Muse may do (sandbox off, trust every project, open sandbox network) is
+ * confirmed first; turning the sandbox off also needs the risk box ticked.
+ * Narrowing applies directly. Never changes anything while a turn runs.
+ */
+export function changeHostFlags(next: HostFlags, context?: string): void {
+  const p = state.prefs;
+  if (!p) return;
+  const apply = async () => {
+    if (anyTurnRunning()) {
+      toast('Có lượt chat đang chạy. Hãy chờ xong hoặc dừng trước khi kết nối lại.', 'error');
+      return;
+    }
+    await updatePrefs({ hostFlags: next });
+    setState({ modal: null });
+    await muse.host.restart();
+  };
+  const flagLine = ['muse serve', next.trustWorkspace && '--trust-workspace', next.disableSandbox && '--disable-sandbox', next.sandboxNetwork && `--sandbox-network ${next.sandboxNetwork}`].filter(Boolean).join(' ');
+  const wider = widening({ ...p.hostFlags, autoApprove: p.autoApprove }, { ...next, autoApprove: p.autoApprove });
+  if (!wider) {
+    void apply();
+    return;
+  }
+  confirmAction({
+    title: next.disableSandbox && !p.hostFlags.disableSandbox ? 'Tắt sandbox cho muse serve' : 'Mở rộng quyền của muse serve',
+    risk: wider.risk,
+    danger: true,
+    body: `${context ? context + ' ' : ''}Desktop sẽ khởi động lại kết nối tới Muse CLI (session đang mở được đóng có trật tự, dữ liệu không mất). Bạn có thể đổi lại trong Cài đặt ▸ Quyền & Sandbox.`,
+    permissions: wider.reasons,
+    details: [flagLine],
+    acknowledge: wider.acknowledge,
+    confirmLabel: next.disableSandbox && !p.hostFlags.disableSandbox ? 'Tắt sandbox và kết nối lại' : 'Áp dụng và kết nối lại',
+    onConfirm: apply,
   });
 }
 

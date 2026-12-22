@@ -362,3 +362,51 @@
   align-items: flex-start;
   gap: 4px;
 }
+/* Quyền & Sandbox: current posture card and per-project table. */
+.posture {
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  padding: var(--pad-card);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: var(--shadow-sm);
+}
+.posture p {
+  margin: 0;
+}
+.posture-head {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.posture-head > svg {
+  color: var(--accent-ink);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.posture-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.posture-kv {
+  margin: 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 14px;
+}
+.posture-kv dt {
+  color: var(--muted);
+}
+.posture-kv dd {
+  margin: 0;
+}
+.posture-table td .status-chip {
+  white-space: normal;
+}
+.audit-table .audit-detail {
+  max-width: 460px;
+  overflow-wrap: anywhere;
+}

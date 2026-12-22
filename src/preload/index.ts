@@ -86,6 +86,10 @@ const api: MuseApi = {
     applyMounts: () => ipcRenderer.invoke('docker:applyMounts'),
     openComposeDir: () => ipcRenderer.invoke('docker:openComposeDir'),
   },
+  audit: {
+    read: (limit) => ipcRenderer.invoke('audit:read', limit),
+    openFolder: () => ipcRenderer.invoke('audit:openFolder'),
+  },
   app: {
     version: () => ipcRenderer.invoke('app:version'),
     onNotice: (cb) => on('app:notice', cb),

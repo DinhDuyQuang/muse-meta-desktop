@@ -6,6 +6,7 @@ import { cancelRecording, startRecording, stopRecording } from '../audio';
 import { EFFORTS, findCommand, SLASH_COMMANDS } from '../commands';
 import {
   compact,
+  confirmAction,
   draftDefaults,
   exportSession,
   forkSession,
@@ -41,7 +42,7 @@ interface Suggestion {
 }
 
 function confirmModel(title: string, body: string, run: () => void | Promise<void>) {
-  setState({ modal: { kind: 'confirm', title, body, confirmLabel: 'Tiếp tục', onConfirm: run } });
+  confirmAction({ title, body, usesModel: true, confirmLabel: 'Tiếp tục', onConfirm: run });
 }
 
 /** Desktop handling of TUI slash commands. Returns true when consumed. */

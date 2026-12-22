@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { act } from '../api';
 import { CLI_SUBCOMMANDS, SLASH_COMMANDS, type CommandInfo } from '../commands';
-import { renameSession, setState, toast, useStore, errorText } from '../store';
+import { renameSession, setState, toast, useStore, errorText, type ConfirmSpec, type ModalState } from '../store';
+import { RISK_LABEL, type Risk } from '../../shared/audit';
 import { Markdown } from './Markdown';
 import { Settings } from './Settings';
 import { Profile } from './Profile';
 import { Segmented } from './ui';
-import { IconSearch, IconX } from './Icons';
+import { IconAlert, IconEdit, IconInfo, IconSearch, IconSpark, IconTerminal, IconX } from './Icons';
 import { matchesAll } from '../format';
 import { useCapability } from '../capabilities';
 
@@ -15,7 +16,12 @@ export function Modal({ title, children, onClose, wide, footer, className = '' }
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && closeRef.current();
+    // Only the topmost dialog (a confirmation above Settings) closes on Escape.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const all = document.querySelectorAll('.modal');
+      if (all[all.length - 1] === ref.current) closeRef.current();
+    };
     document.addEventListener('keydown', onKey);
     // Focus the dialog once on open (not on every render, which would steal focus from inputs).
     if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
@@ -38,47 +44,128 @@ export function Modal({ title, children, onClose, wide, footer, className = '' }
 }
 
 const close = () => setState({ modal: null });
+const closeConfirm = () => setState({ confirm: null });
 
-function Confirm() {
-  const m = useStore((s) => s.modal);
+const RISK_ICON: Record<Risk, ReactNode> = {
+  read: <IconInfo size={14} />,
+  write: <IconEdit size={14} />,
+  execute: <IconTerminal size={14} />,
+  deploy: <IconAlert size={14} />,
+};
+
+/**
+ * confirmAction(spec): the one confirmation dialog for risky actions. Shows
+ * the risk (icon + text), what the action may do, warnings, provenance and
+ * the config diff; focus starts on Huỷ; an `acknowledge` box must be ticked
+ * before the confirm button turns on. Rendered above any open dialog.
+ */
+function ConfirmDialog({ spec }: { spec: ConfirmSpec }) {
   const [busy, setBusy] = useState(false);
-  if (!m || m.kind !== 'confirm') return null;
+  const [ack, setAck] = useState(false);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => cancelRef.current?.focus(), []);
+  const blocked = busy || (!!spec.acknowledge && !ack);
   return (
     <Modal
-      title={m.title}
-      onClose={close}
+      title={spec.title}
+      onClose={closeConfirm}
+      className="confirm-modal"
       footer={
         <>
-          <button className="btn" onClick={close} disabled={busy}>
+          <button className="btn" ref={cancelRef} onClick={closeConfirm} disabled={busy}>
             Huỷ
           </button>
           <button
-            className={`btn ${m.danger ? 'danger' : 'primary'}`}
-            disabled={busy}
+            className={`btn ${spec.danger ? 'danger' : 'primary'}`}
+            disabled={blocked}
             onClick={async () => {
               setBusy(true);
               try {
-                close();
-                await m.onConfirm();
+                closeConfirm();
+                await spec.onConfirm();
               } finally {
                 setBusy(false);
               }
             }}
           >
-            {m.confirmLabel}
+            {spec.confirmLabel}
           </button>
         </>
       }
     >
-      <p>{m.body}</p>
-      {m.detail && m.detail.length > 0 && (
+      {(spec.risk || spec.usesModel) && (
+        <div className="confirm-badges">
+          {spec.risk && (
+            <span className={`risk-badge risk-${spec.risk}`}>
+              {RISK_ICON[spec.risk]} {RISK_LABEL[spec.risk]}
+            </span>
+          )}
+          {spec.usesModel && (
+            <span className="risk-badge risk-model">
+              <IconSpark size={14} /> Dùng model, tính vào mức sử dụng
+            </span>
+          )}
+        </div>
+      )}
+      <p>{spec.body}</p>
+      {spec.warnings && spec.warnings.length > 0 && (
+        <ul className="confirm-warnings" aria-label="Cảnh báo">
+          {spec.warnings.map((w, i) => (
+            <li key={i}>
+              <IconAlert size={14} />
+              <span>{w}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {spec.permissions && spec.permissions.length > 0 && (
+        <section className="confirm-section">
+          <h3>Sau khi áp dụng</h3>
+          <ul className="detail-list">
+            {spec.permissions.map((p, i) => (
+              <li key={i}>{p}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {spec.provenance && spec.provenance.length > 0 && (
+        <section className="confirm-section">
+          <h3>Nguồn gốc</h3>
+          <dl className="confirm-kv small">
+            {spec.provenance.map(([k, v]) => (
+              <div key={k} className="confirm-kv-row">
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+      {spec.details && spec.details.length > 0 && (
         <ul className="detail-list">
-          {m.detail.map((d, i) => (
+          {spec.details.map((d, i) => (
             <li key={i}>
               <code>{d}</code>
             </li>
           ))}
         </ul>
+      )}
+      {spec.diff && spec.diff.some((l) => l.op !== ' ') && (
+        <section className="confirm-section">
+          <h3>Thay đổi</h3>
+          <pre className="confirm-diff" aria-label="Thay đổi cấu hình">
+            {spec.diff.map((l, i) => (
+              <div key={i} className={l.op === '+' ? 'add' : l.op === '-' ? 'del' : 'ctx'}>
+                {l.op} {l.text}
+              </div>
+            ))}
+          </pre>
+        </section>
+      )}
+      {spec.acknowledge && (
+        <label className="check confirm-ack">
+          <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} /> {spec.acknowledge}
+        </label>
       )}
     </Modal>
   );
@@ -344,17 +431,13 @@ function Help() {
   );
 }
 
-export function Modals() {
-  const kind = useStore((s) => s.modal?.kind);
-  if (!kind) return null;
+function MainModal({ kind }: { kind: NonNullable<ModalState>['kind'] }) {
   // Exactly one dialog mounted at a time, so each starts from fresh state.
   switch (kind) {
     case 'settings':
       return <Settings />;
     case 'profile':
       return <Profile />;
-    case 'confirm':
-      return <Confirm />;
     case 'rename':
       return <Rename />;
     case 'recap':
@@ -366,4 +449,24 @@ export function Modals() {
     default:
       return null;
   }
+}
+
+export function Modals() {
+  const kind = useStore((s) => s.modal?.kind);
+  const confirm = useStore((s) => s.confirm);
+  return (
+    <>
+      {kind && <MainModal kind={kind} />}
+      {/* Keyed by spec so a new confirmation starts unticked. */}
+      {confirm && <ConfirmDialog key={confirmKey(confirm)} spec={confirm} />}
+    </>
+  );
+}
+
+const specKeys = new WeakMap<ConfirmSpec, number>();
+let nextSpecKey = 0;
+function confirmKey(spec: ConfirmSpec): number {
+  let k = specKeys.get(spec);
+  if (k === undefined) specKeys.set(spec, (k = ++nextSpecKey));
+  return k;
 }

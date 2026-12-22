@@ -7,7 +7,7 @@
 import type { RpcErrorShape } from '../shared/ipc';
 import { uuidv7 } from '../shared/uuid';
 import { act } from './api';
-import { ensureLive, errorText, setState, toast } from './store';
+import { confirmAction, ensureLive, errorText, toast } from './store';
 import type { WorkflowRun, WorkflowStep } from './workflows';
 
 function isStale(e: RpcErrorShape): boolean {
@@ -27,15 +27,15 @@ async function control(method: string, run: WorkflowRun, extra: Record<string, u
   else toast(`Không thực hiện được: ${errorText(r.error)}`, 'error');
 }
 
-const confirm = (title: string, body: string, confirmLabel: string, onConfirm: () => Promise<void>, danger = false) =>
-  setState({ modal: { kind: 'confirm', title, body, confirmLabel, danger, onConfirm } });
+const confirm = (title: string, body: string, confirmLabel: string, onConfirm: () => Promise<void>, danger = false, usesModel = false) =>
+  confirmAction({ title, body, confirmLabel, danger, usesModel, onConfirm });
 
 export function pauseWorkflow(run: WorkflowRun): Promise<void> {
   return control('workflow/pause', run, {}, 'Đã gửi lệnh tạm dừng workflow.');
 }
 
 export function resumeWorkflow(run: WorkflowRun): void {
-  confirm('Tiếp tục workflow', 'Tiếp tục workflow sẽ dùng model (có tính vào mức sử dụng).', 'Tiếp tục', () => control('workflow/resume', run, {}, 'Đã gửi lệnh tiếp tục workflow.'));
+  confirm('Tiếp tục workflow', 'Tiếp tục workflow sẽ dùng model (có tính vào mức sử dụng).', 'Tiếp tục', () => control('workflow/resume', run, {}, 'Đã gửi lệnh tiếp tục workflow.'), false, true);
 }
 
 export function cancelWorkflow(run: WorkflowRun): void {
@@ -49,5 +49,7 @@ export function childControl(run: WorkflowRun, step: WorkflowStep, action: 'skip
       : `Bỏ qua bước "${step.label}" (lần ${step.attempt}); workflow chạy tiếp các bước sau và có thể dùng model.`;
   confirm(action === 'retry' ? 'Chạy lại bước' : 'Bỏ qua bước', body, action === 'retry' ? 'Chạy lại' : 'Bỏ qua', () =>
     control('workflow/childControl', run, { childId: step.childId, attempt: step.attempt, action }, action === 'retry' ? 'Đã gửi lệnh chạy lại bước.' : 'Đã gửi lệnh bỏ qua bước.'),
+    false,
+    true,
   );
 }

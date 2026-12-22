@@ -10,7 +10,7 @@ Muse CLI không đọc file này, và file này không ghi đè cấu hình củ
 
 Trạng thái giao diện mà app ghi thường xuyên (tab đang mở, nhóm đang mở rộng, lần đo hạn mức gần nhất) nằm ở file khác: `%APPDATA%\Muse Desktop\state.json`.
 
-Lần đầu chạy bản 0.4, Desktop chuyển dữ liệu từ `%APPDATA%\Muse Desktop\desktop-prefs.json` (bản cũ) sang hai file trên và không xoá file cũ.
+Lần đầu chạy bản 0.4 trở lên, Desktop chuyển dữ liệu từ `%APPDATA%\Muse Desktop\desktop-prefs.json` (bản cũ) sang hai file trên và không xoá file cũ. Từ 0.5, lựa chọn tin cậy và sandbox (`hostFlags`) đã lưu trong file cũ được giữ nguyên; chỉ file chưa có lựa chọn nào mới nhận giá trị mặc định. `autoApprove` không bao giờ được bật khi chuyển dữ liệu.
 
 ## Các khoá
 
@@ -50,6 +50,14 @@ Lần đầu chạy bản 0.4, Desktop chuyển dữ liệu từ `%APPDATA%\Muse
 | `autoModel.rules.voice` | `{ "model": "muse-spark-1.3", "effort": "medium" }` | Nội dung nói qua micro |
 
 Thay đổi `runtime` hoặc `docker.*` từ Cài đặt ▸ CLI/Runtime tự kết nối lại. Thay đổi `hostFlags`, `launchMode` hoặc `cliPathOverride` có hiệu lực khi kết nối lại Muse CLI (Cài đặt ▸ Chẩn đoán ▸ Khởi động lại kết nối).
+
+## Quyền & Sandbox
+
+Cài đặt ▸ Quyền & Sandbox hiện trạng thái đang áp dụng: runtime (máy tính hoặc Docker), sandbox (bật, tắt, không khả dụng theo `muse serve`), mạng trong sandbox, chế độ phê duyệt, và bảng theo từng dự án đã ghim (tin cậy theo cờ `--trust-workspace` hoặc theo `trust.json` của Muse CLI, chỉ đọc; giới hạn Muse CLI báo cho session gần nhất của dự án).
+
+Thay đổi mở rộng quyền luôn có hộp thoại xác nhận: bật `autoApprove`, bật `hostFlags.trustWorkspace`, bật `hostFlags.disableSandbox`, đặt `hostFlags.sandboxNetwork` thành `enabled`. Tắt sandbox và bật tự động cho phép còn phải tick ô "Tôi hiểu rủi ro…" trước khi nút xác nhận bật lên. Thu hẹp quyền áp dụng ngay.
+
+Mọi thay đổi các khoá trên (từ app hoặc sửa file bằng tay) được ghi vào nhật ký kiểm toán `%LOCALAPPDATA%\Muse Desktop\data\audit\audit.jsonl` (JSONL đã che secret, xoay vòng 5 file × 1 MB), xem ở Cài đặt ▸ Chẩn đoán ▸ Nhật ký kiểm toán. Nhật ký này cũng ghi các thao tác cài/gỡ skill, MCP, plugin, ghi cấu hình Muse CLI, xoá session, cập nhật CLI, mở terminal, lệnh `!` shell và quyết định phê duyệt.
 
 ## Chế độ màu, theme và màu nhấn
 

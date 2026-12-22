@@ -188,12 +188,11 @@ function load(): DesktopPrefs {
     })();
     return sanitize({ ...settings, ...state });
   }
-  // First run of 0.4: migrate the old single file. The new defaults for
-  // trust and sandbox apply to existing installs too (product decision).
+  // First run of 0.4+: migrate the old single file. Trust and sandbox
+  // choices stored there are kept as they were (CORE-03: a migration never
+  // widens permissions); a file without them gets the defaults.
   const legacy = readJson(legacyPath()) || {};
   const merged = sanitize(legacy);
-  merged.hostFlags.trustWorkspace = true;
-  merged.hostFlags.disableSandbox = true;
   if (!legacy.theme || legacy.theme === 'cli') merged.theme = DEFAULTS.theme;
   if (!legacy.workspaces) {
     const seed = [legacy.lastProject, ...((legacy.recentProjects as unknown[]) || [])].filter((p): p is string => typeof p === 'string' && !!p);

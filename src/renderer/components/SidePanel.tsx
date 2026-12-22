@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { act, read } from '../api';
 import { compact as fmtCompact, dateTime, num, relTime, untilTime, usageLimits } from '../format';
-import { compact as runCompact, refreshUsage, requestRecap, setState, stopAllTasks, toast, useStore, errorText } from '../store';
+import { compact as runCompact, confirmAction, refreshUsage, requestRecap, setState, stopAllTasks, toast, useStore, errorText } from '../store';
 import { refreshTasks, taskSessionTitle, type TaskRow } from '../tasks';
 import { uuidv7 } from '../../shared/uuid';
 import { CliUpdateBox } from './CliUpdate';
@@ -147,9 +147,7 @@ function UsagePanel() {
               <button
                 className="btn small"
                 onClick={() =>
-                  setState({
-                    modal: { kind: 'confirm', title: 'Nén ngữ cảnh', body: 'Muse CLI sẽ dùng model để tóm tắt hội thoại (/compact). Thao tác này có tính vào mức sử dụng.', confirmLabel: 'Nén', onConfirm: () => runCompact() },
-                  })
+                  confirmAction({ title: 'Nén ngữ cảnh', usesModel: true, body: 'Muse CLI sẽ dùng model để tóm tắt hội thoại (/compact). Thao tác này có tính vào mức sử dụng.', confirmLabel: 'Nén', onConfirm: () => runCompact() })
                 }
               >
                 Nén ngữ cảnh…
@@ -227,9 +225,7 @@ function StatusPanel() {
               <button
                 className="btn small"
                 onClick={() =>
-                  setState({
-                    modal: { kind: 'confirm', title: 'Tạo recap', body: 'Muse CLI sẽ gọi model để tóm tắt hoạt động gần đây (/recap). Thao tác này có tính vào mức sử dụng.', confirmLabel: 'Tạo recap', onConfirm: () => requestRecap() },
-                  })
+                  confirmAction({ title: 'Tạo recap', usesModel: true, body: 'Muse CLI sẽ gọi model để tóm tắt hoạt động gần đây (/recap). Thao tác này có tính vào mức sử dụng.', confirmLabel: 'Tạo recap', onConfirm: () => requestRecap() })
                 }
               >
                 Recap…

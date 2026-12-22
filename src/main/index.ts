@@ -1,11 +1,11 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, protocol, session, shell, Menu } from 'electron';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { DesktopPrefs, ExportRequest, TerminalRequest, TrashRequest } from '../shared/ipc';
 import { trashSession } from './session-trash';
 import { locateCli, OFFICIAL_INSTALL_COMMAND } from './cli-locator';
 import { readCliFiles, readCliFilesNow } from './cli-files';
-import { applyMounts, dockerCli, dockerStatus, ensureComposeDir, isDocker } from './docker';
+import { applyMounts, containerName, dockerCli, dockerStatus, ensureComposeDir, isDocker } from './docker';
 import { exportSession, gitBranch, openTerminal } from './cli-commands';
 import { checkCliUpdate, runCliUpdate } from './cli-update';
 import { HostManager } from './host-manager';
@@ -19,8 +19,29 @@ import type { McpSaveRequest, PluginOp, SkillAction, SkillInstallRequest, SkillR
 import { listDir, searchFiles } from './files';
 import { transcribe } from './voice';
 import { registerVideo, resolveMedia, saveMediaAs, SCHEME, serveMedia, uploadVideo } from './media';
+import { AuditLog, auditDir } from './audit-log';
+import type { AuditFacts, Risk } from '../shared/audit';
+import { postureDiff, widening } from '../shared/permissions';
+import { reviewMcp } from '../shared/extension-risk';
 
 const host = new HostManager();
+
+/** Persistent record of data/permission changes and commands (src/main/audit-log.ts). */
+const auditLog = new AuditLog(auditDir());
+
+function audit(facts: AuditFacts, ok: boolean, error?: string): void {
+  auditLog.append({ at: new Date().toISOString(), action: facts.action, risk: facts.risk, ok, origin: facts.origin ?? 'user', target: facts.target, details: facts.details, error });
+}
+
+host.on('audit', (facts: AuditFacts, ok: boolean, error?: string) => audit(facts, ok, error));
+
+/** Trust, sandbox, approval and runtime changes, from the app or from an edit of userSettings.json. */
+function auditPosture(before: DesktopPrefs, after: DesktopPrefs, origin: 'user' | 'file'): void {
+  const details = postureDiff(before, after);
+  if (!details.length) return;
+  const wider = widening({ ...before.hostFlags, autoApprove: before.autoApprove }, { ...after.hostFlags, autoApprove: after.autoApprove });
+  audit({ action: 'prefs: quyền & sandbox', risk: wider ? 'execute' : 'write', details, origin }, true);
+}
 
 // Session media files (images/videos a session produced) are served through
 // this scheme; must be registered before the app is ready.
@@ -69,7 +90,8 @@ host.on('serverRequest', (m, p) => send('msp:serverRequest', m, p));
 host.on('runtimeSwitched', (container: string) =>
   send('app:notice', `Không có Muse Code CLI trên máy này nhưng có container ${container}: Desktop đã chuyển sang "CLI trên Docker" (đổi lại trong Cài đặt ▸ CLI/Runtime).`),
 );
-prefsEvents.on('changed', (p) => {
+prefsEvents.on('changed', (p: DesktopPrefs, before: DesktopPrefs | null) => {
+  if (before) auditPosture(before, p, 'file');
   applyWindowTheme();
   send('prefs:changed', p);
 });
@@ -88,7 +110,7 @@ host.on('state', async (s) => {
   if (values.model === undefined || values.model === null) edits.push({ keyPath: 'model', value: getPrefs().defaultModel || DEFAULT_MODEL });
   if (values.reasoning_effort === undefined || values.reasoning_effort === null) edits.push({ keyPath: 'reasoning_effort', value: getPrefs().defaultEffort || DEFAULT_EFFORT });
   // The CLI only accepts `model` together with `provider`.
-  if (edits.length) await host.call('settings/writeMany', { edits: withProvider(edits, typeof values.provider === 'string' ? values.provider : 'meta') }, { userGesture: true });
+  if (edits.length) await host.call('settings/writeMany', { edits: withProvider(edits, typeof values.provider === 'string' ? values.provider : 'meta') }, { userGesture: true, origin: 'app' });
   setPrefs({ cliDefaultsApplied: true });
 });
 
@@ -104,7 +126,8 @@ host.on('state', async (s) => {
   const prefs = getPrefs();
   if (prefs.browserMcpPrompted || prefs.runtime === 'docker') return;
   setPrefs({ browserMcpPrompted: true });
-  const r = await journal('muse mcp add-json (Browser MCP mặc định)', 'config-write', async () => {
+  const browser = reviewMcp(BROWSER_MCP.config);
+  const r = await journal('muse mcp add-json (Browser MCP mặc định)', 'config-write', { risk: 'execute', target: BROWSER_MCP.name, details: ['phạm vi user', browser.summary], origin: 'app' }, async () => {
     const cli = await cliNow();
     const have = (await mcpList()).entries.some((e) => e.scope === 'user' && e.name === BROWSER_MCP.name);
     if (have) return { ok: true, error: undefined as string | undefined };
@@ -114,18 +137,64 @@ host.on('state', async (s) => {
   else setPrefs({ browserMcpPrompted: false });
 });
 
-/** Wraps a CLI administration action so it lands in the activity journal. */
-async function journal<T extends { ok: boolean; error?: string }>(method: string, cls: MethodClass, run: () => Promise<T> | T): Promise<T> {
+/** What an action of `cls` is filed under when the caller names nothing more specific. */
+const CLASS_RISK: Partial<Record<MethodClass, Risk>> = { 'config-write': 'write', session: 'write', 'local-exec': 'execute' };
+
+/**
+ * Wraps a CLI administration action so it lands in the activity journal and,
+ * when it changes something (`facts` given, or a non-read class), the audit log.
+ */
+async function journal<T extends { ok: boolean; error?: string }>(method: string, cls: MethodClass, facts: Partial<AuditFacts> | null, run: () => Promise<T> | T): Promise<T> {
   const t0 = Date.now();
+  const risk = facts?.risk ?? CLASS_RISK[cls];
+  const done = (ok: boolean, error?: string) => {
+    if (risk) audit({ action: method, ...facts, risk }, ok, error);
+  };
   try {
     const r = await run();
     host.record({ at: t0, method, cls, ok: r.ok, ms: Date.now() - t0, error: r.ok ? undefined : r.error?.slice(0, 300) });
+    done(r.ok, r.ok ? undefined : r.error);
     // CLI output can echo a token (e.g. an MCP header); the renderer only gets the masked text.
     return r.error ? { ...r, error: redact(r.error) } : r;
   } catch (e) {
     const error = redact(e instanceof Error ? e.message : String(e));
     host.record({ at: t0, method, cls, ok: false, ms: Date.now() - t0, error });
+    done(false, error);
     return { ok: false, error } as unknown as T;
+  }
+}
+
+/** Audit facts of an MCP save: stdio servers run a process, HTTP servers receive data. */
+function mcpFacts(req: McpSaveRequest): Partial<AuditFacts> {
+  let config: Record<string, unknown> = {};
+  try {
+    const v = JSON.parse(String(req?.json ?? ''));
+    if (v && typeof v === 'object' && !Array.isArray(v)) config = v;
+  } catch {
+    /* the CLI rejects it; the audit entry records the failure */
+  }
+  const review = reviewMcp(config);
+  return {
+    risk: review.transport === 'http' ? 'write' : 'execute',
+    target: String(req?.name ?? ''),
+    details: [`phạm vi ${req?.scope === 'project' ? 'project' : 'user'}`, ...(req?.oldName && req.oldName !== req.name ? [`đổi tên từ ${req.oldName}`] : []), `${review.transport}: ${review.summary}`],
+  };
+}
+
+function pluginFacts(op: PluginOp): Partial<AuditFacts> {
+  switch (op?.op) {
+    case 'install':
+      return { risk: 'execute', target: String(op.target ?? '') };
+    case 'enable':
+    case 'update':
+      return { risk: 'execute', target: String(op.id ?? '') };
+    case 'disable':
+    case 'remove':
+      return { risk: 'write', target: String(op.id ?? '') };
+    case 'marketplaceAdd':
+      return { risk: 'write', target: String(op.name ?? ''), details: [`nguồn ${String(op.source ?? '')}`] };
+    default:
+      return { risk: 'write', target: String((op as { name?: unknown })?.name ?? '') };
   }
 }
 
@@ -285,15 +354,19 @@ function registerIpc(): void {
   ipcMain.handle('cli:update', async () => {
     const t0 = Date.now();
     const override = getPrefs().cliPathOverride;
-    const r = isDocker() ? { ok: false, error: DOCKER_UPDATE_NOTE } : await runCliUpdate(await locateCli(override), override);
+    const r: { ok: boolean; error?: string; from?: string; to?: string } = isDocker() ? { ok: false, error: DOCKER_UPDATE_NOTE } : await runCliUpdate(await locateCli(override), override);
     host.record({ at: t0, method: 'cli:update', cls: 'config-write', ok: r.ok, ms: Date.now() - t0, error: r.error });
+    audit({ action: 'cli:update', risk: 'execute', details: r.from || r.to ? [`${r.from || '?'} → ${r.to || '?'}`] : undefined }, r.ok, r.error);
     return r;
   });
   ipcMain.handle('cli:openTerminal', async (_e, req: TerminalRequest) => {
     const cli = await cliNow();
     if (!cli.found) return { ok: false, error: 'Không tìm thấy Muse Code CLI.' };
     const args = Array.isArray(req?.args) ? req.args.filter((a) => typeof a === 'string') : [];
-    return openTerminal(cli, args, typeof req?.cwd === 'string' ? req.cwd : undefined);
+    const cwd = typeof req?.cwd === 'string' ? req.cwd : undefined;
+    const r = await openTerminal(cli, args, cwd);
+    audit({ action: 'cli:openTerminal', risk: 'execute', target: cwd, details: [`muse ${args.join(' ')}`.trim()] }, r.ok, r.error);
+    return r;
   });
   ipcMain.handle('cli:export', async (_e, req: ExportRequest) => {
     const cli = await cliNow();
@@ -304,40 +377,64 @@ function registerIpc(): void {
       filters: [{ name: 'JSON', extensions: ['json'] }],
     });
     if (pick.canceled || !pick.filePath) return { ok: false, canceled: true };
-    return exportSession(cli, String(req.sessionId), pick.filePath, !!req.redacted);
+    const r = await exportSession(cli, String(req.sessionId), pick.filePath, !!req.redacted);
+    audit({ action: 'muse export', risk: 'write', target: String(req.sessionId), details: [`tới ${pick.filePath}`, req.redacted ? 'đã che dữ liệu' : 'không che dữ liệu'] }, r.ok, r.error);
+    return r;
   });
 
-  ipcMain.handle('sessions:trash', (_e, req: TrashRequest) => {
+  ipcMain.handle('sessions:trash', async (_e, req: TrashRequest) => {
     if (isDocker()) return { ok: false, reason: 'failed', error: 'Session nằm trong volume của container Docker; Desktop không xoá được session khi chạy CLI trên Docker.' };
     const s = host.getState();
-    return trashSession(req, s.status === 'ready' ? s.init.museHome : undefined);
+    const r = await trashSession(req, s.status === 'ready' ? s.init.museHome : undefined);
+    audit({ action: 'session: chuyển vào Thùng rác', risk: 'write', target: String(req?.sessionId ?? '') }, r.ok, r.ok ? undefined : r.error || r.reason);
+    return r;
   });
 
-  ipcMain.handle('admin:skillsList', async (_e, ws: unknown) => journal('muse skills list', 'read', async () => skillsList(await cliNow(), wsOf(ws))));
-  ipcMain.handle('admin:skillsPreview', (_e, url: unknown) => journal('skills: tải từ GitHub', 'read', () => skillsPreview(String(url ?? ''))));
+  ipcMain.handle('admin:skillsList', async (_e, ws: unknown) => journal('muse skills list', 'read', null, async () => skillsList(await cliNow(), wsOf(ws))));
+  ipcMain.handle('admin:skillsPreview', (_e, url: unknown) => journal('skills: tải từ GitHub', 'read', null, () => skillsPreview(String(url ?? ''))));
   ipcMain.handle('admin:skillsInstall', async (_e, req: SkillInstallRequest) => {
-    const r = await journal('muse skills install', 'config-write', async () => skillsInstall(await cliNow(), req));
+    const facts = { risk: 'execute' as const, target: req?.scope === 'project' ? `dự án ${req.workspace ?? ''}` : 'toàn cục', details: [...(Array.isArray(req?.relPaths) ? req.relPaths.map((p) => `skill ${p || '/'}`) : []), ...(req?.force ? ['ghi đè'] : [])] };
+    const r = await journal('muse skills install', 'config-write', facts, async () => skillsInstall(await cliNow(), req));
     if (r.ok) setPrefs({ skillInstallScope: req.scope === 'project' ? 'project' : 'user' });
     return r;
   });
   ipcMain.handle('admin:skillSet', async (_e, id: unknown, action: unknown, scope: unknown, ws: unknown) =>
-    journal(`muse skills ${String(action)}`, 'config-write', async () => skillSet(await cliNow(), String(id), action as SkillAction, String(scope), wsOf(ws))),
+    journal(`muse skills ${String(action)}`, 'config-write', { target: String(id), details: [`phạm vi ${String(scope)}`] }, async () => skillSet(await cliNow(), String(id), action as SkillAction, String(scope), wsOf(ws))),
   );
-  ipcMain.handle('admin:skillRemove', async (_e, row: SkillRow, ws: unknown) => journal('muse skills uninstall', 'config-write', async () => skillRemove(await cliNow(), row, wsOf(ws))));
+  ipcMain.handle('admin:skillRemove', async (_e, row: SkillRow, ws: unknown) =>
+    journal('muse skills uninstall', 'config-write', { target: String(row?.id ?? ''), details: [`phạm vi ${String(row?.scope ?? '')}`] }, async () => skillRemove(await cliNow(), row, wsOf(ws))),
+  );
   ipcMain.handle('admin:mcpList', (_e, ws: unknown) => mcpList(wsOf(ws)));
-  ipcMain.handle('admin:mcpSave', async (_e, req: McpSaveRequest) => journal('muse mcp add-json', 'config-write', async () => mcpSave(await cliNow(), req)));
+  ipcMain.handle('admin:mcpSave', async (_e, req: McpSaveRequest) => journal('muse mcp add-json', 'config-write', mcpFacts(req), async () => mcpSave(await cliNow(), req)));
   ipcMain.handle('admin:mcpRemove', async (_e, name: unknown, scope: unknown, ws: unknown) =>
-    journal('muse mcp remove', 'config-write', async () => mcpRemove(await cliNow(), String(name), scope === 'project' ? 'project' : 'user', wsOf(ws))),
+    journal('muse mcp remove', 'config-write', { target: String(name), details: [`phạm vi ${scope === 'project' ? 'project' : 'user'}`] }, async () =>
+      mcpRemove(await cliNow(), String(name), scope === 'project' ? 'project' : 'user', wsOf(ws)),
+    ),
   );
-  ipcMain.handle('admin:pluginsList', async () => journal('muse plugins list', 'read', async () => pluginsList(await cliNow())));
-  ipcMain.handle('admin:pluginOp', async (_e, op: PluginOp) => journal(`muse plugins ${String(op?.op)}`, 'config-write', async () => pluginOp(await cliNow(), op)));
+  ipcMain.handle('admin:pluginsList', async () => journal('muse plugins list', 'read', null, async () => pluginsList(await cliNow())));
+  ipcMain.handle('admin:pluginOp', async (_e, op: PluginOp) => journal(`muse plugins ${String(op?.op)}`, 'config-write', pluginFacts(op), async () => pluginOp(await cliNow(), op)));
   ipcMain.handle('admin:hooksList', () => hooksList());
+
+  ipcMain.handle('audit:read', (_e, limit: unknown) => ({
+    path: auditLog.path,
+    entries: auditLog.read(typeof limit === 'number' && limit > 0 ? Math.min(limit, 2000) : 200),
+  }));
+  ipcMain.handle('audit:openFolder', async () => {
+    try {
+      mkdirSync(auditLog.dir, { recursive: true });
+    } catch {
+      /* openPath reports the error */
+    }
+    const err = await shell.openPath(auditLog.dir);
+    return err ? { ok: false, error: err } : { ok: true };
+  });
 
   ipcMain.handle('prefs:path', () => userSettingsPath());
   ipcMain.handle('prefs:get', () => getPrefs());
   ipcMain.handle('prefs:set', (_e, patch: Partial<DesktopPrefs>) => {
     const before = getPrefs();
     const next = setPrefs(patch || {});
+    auditPosture(before, next, 'user');
     if (before.theme !== next.theme || before.colorMode !== next.colorMode || before.accent !== next.accent) applyWindowTheme();
     return {
       next,
@@ -352,7 +449,7 @@ function registerIpc(): void {
 
   ipcMain.handle('docker:status', () => dockerStatus());
   ipcMain.handle('docker:applyMounts', () =>
-    journal('docker compose up -d', 'config-write', async () => {
+    journal('docker compose up -d', 'config-write', { risk: 'execute', target: containerName(), details: getPrefs().workspaces.map((w) => `mount ${w}`) }, async () => {
       // Recreating the container ends the `docker exec … muse serve` host: stop it first, start it again after.
       const docker = isDocker();
       if (docker) await host.stop();
@@ -429,7 +526,7 @@ function registerIpc(): void {
     return { kind: 'image', name: f.split(/[\\/]/).pop(), mediaType, base64: readFileSync(f).toString('base64') };
   });
 
-  ipcMain.handle('voice:transcribe', (_e, wav: unknown) => journal('muse voice transcribe', 'model-usage', async () => transcribe(await cliNow(), typeof wav === 'string' ? wav : '')));
+  ipcMain.handle('voice:transcribe', (_e, wav: unknown) => journal('muse voice transcribe', 'model-usage', null, async () => transcribe(await cliNow(), typeof wav === 'string' ? wav : '')));
 
   ipcMain.handle('media:registerVideo', (_e, p: unknown) => registerVideo(p));
   ipcMain.handle('media:uploadVideo', (_e, token: unknown, sessionId: unknown) => uploadVideo(host, token, sessionId));

@@ -48,7 +48,7 @@ export const SLASH_COMMANDS: CommandInfo[] = [
   { name: 'status', desc: 'Trạng thái session hiện tại', coverage: 'ui', where: 'Nút Trạng thái ở header' },
   { name: 'usage', desc: 'Usage / chi phí / ngữ cảnh của session', coverage: 'ui', where: 'Nút Usage ở header' },
   { name: 'upgrade', desc: 'Xem gói đăng ký', coverage: 'ui', where: 'Bảng Usage (tier) — nâng cấp qua Meta Dashboard' },
-  { name: 'permissions', desc: 'Chọn quyền của Muse Code', coverage: 'ui', where: 'Nút quyền ở khung chat; mặc định ở Cài đặt ▸ Phê duyệt & quyền' },
+  { name: 'permissions', desc: 'Chọn quyền của Muse Code', coverage: 'ui', where: 'Nút quyền ở khung chat; mặc định ở Cài đặt ▸ Quyền & Sandbox' },
   { name: 'tasks', aliases: ['ts', 'ps'], desc: 'Tác vụ nền và terminal', coverage: 'ui', where: 'Mục Tác vụ nền ở sidebar, hoặc nút Tác vụ ở header' },
   { name: 'workflows', desc: 'Workflow runs', coverage: 'ui', where: 'Màn hình Workflows ở sidebar, và thẻ workflow trong hội thoại' },
   { name: 'questions', desc: 'Trả lời câu hỏi đang chờ', coverage: 'ui', where: 'Hộp câu hỏi phía trên khung chat' },

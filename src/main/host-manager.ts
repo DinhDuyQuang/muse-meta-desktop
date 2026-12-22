@@ -21,6 +21,7 @@ import {
   reconnectGaveUpMessage,
 } from '../shared/host-health';
 import { redact } from '../shared/redact';
+import { auditForMethod, type AuditFacts } from '../shared/audit';
 import { getPrefs, setPrefs } from './prefs';
 import { mapInboundValue, mapOutboundParams } from '../shared/path-map';
 import { CONTAINER_HOME, containerName, dockerCli, dockerExe, dockerStatus } from './docker';
@@ -378,10 +379,23 @@ export class HostManager extends EventEmitter {
     this.emit('activity', entry);
   }
 
-  /** Policy-checked MSP call used by the renderer. */
-  async call(method: string, params: unknown, opts: { userGesture?: boolean; timeoutMs?: number } = {}): Promise<RpcOutcome> {
+  /**
+   * Permission, configuration and command methods that reached the CLI go to the
+   * audit log (src/shared/audit.ts picks what is kept; index.ts writes it).
+   */
+  private audit(facts: AuditFacts | null, ok: boolean, error?: string): void {
+    if (facts) this.emit('audit', facts, ok, error);
+  }
+
+  /**
+   * Policy-checked MSP call used by the renderer. `origin: 'app'` marks
+   * Desktop's own one-time writes in the audit log.
+   */
+  async call(method: string, params: unknown, opts: { userGesture?: boolean; timeoutMs?: number; origin?: 'user' | 'app' } = {}): Promise<RpcOutcome> {
     const t0 = Date.now();
     const cls = classify(method);
+    const facts = auditForMethod(method, params);
+    if (facts) facts.origin = opts.origin ?? 'user';
     if (BLOCKED_METHODS.has(method) || !cls) {
       const message = BLOCKED_METHODS.has(method)
         ? `${method} bị chặn: ứng dụng không gọi phương thức này.`
@@ -419,6 +433,7 @@ export class HostManager extends EventEmitter {
     try {
       const result = this.inbound(await client.request(method, params, opts.timeoutMs ?? methodTimeoutMs(method)));
       this.record({ at: t0, method, cls, ok: true, ms: Date.now() - t0 });
+      this.audit(facts, true);
       this.noteSession(result);
       return { ok: true, result };
     } catch (e) {
@@ -430,6 +445,7 @@ export class HostManager extends EventEmitter {
             ? lostRequestError(method, e.phase, e.timeoutMs)
             : { code: -3, message: redact(e instanceof Error ? e.message : String(e)), data: { kind: 'transport' } };
       this.record({ at: t0, method, cls, ok: false, ms: Date.now() - t0, error: shape.message });
+      this.audit(facts, false, shape.message);
       // The host does not serve this method (missing, or its rollout gate is off): disable it for this host.
       if (e instanceof RpcError && this.caps && this.client === client) {
         const next = noteMethodNotFound(this.caps, method, shape);

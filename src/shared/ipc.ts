@@ -2,6 +2,7 @@ import type { InitializeResult } from './msp/msp';
 import type { MethodClass } from './method-policy';
 import type { AutoModelPrefs } from './auto-model';
 import type { CapabilitySnapshot } from './capabilities';
+import type { AuditEntry } from './audit';
 
 /** How the desktop app found the Muse Code CLI on this machine. */
 export interface CliInfo {
@@ -334,6 +335,15 @@ export interface CliFilesSnapshot {
   tuiTheme: string | null;
   authPath: string;
   authExists: boolean;
+  /** `trust.json` of the CLI (read-only): normalized folder path -> decision (src/shared/permissions.ts). */
+  trustPath: string;
+  trust: Record<string, string>;
+}
+
+/** The audit log (src/main/audit-log.ts), newest entry first. */
+export interface AuditSnapshot {
+  path: string;
+  entries: AuditEntry[];
 }
 
 export interface TerminalRequest {
@@ -481,6 +491,12 @@ export interface MuseApi {
     applyMounts(): Promise<OpResult>;
     /** Opens the compose folder in Explorer (creates Desktop's copy when missing). */
     openComposeDir(): Promise<OpResult>;
+  };
+  audit: {
+    /** Newest entries of the audit log (redacted when written). */
+    read(limit?: number): Promise<AuditSnapshot>;
+    /** Opens the audit folder in Explorer. */
+    openFolder(): Promise<OpResult>;
   };
   app: {
     version(): Promise<string>;

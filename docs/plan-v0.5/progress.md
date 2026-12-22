@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 5
-- **Trạng thái:** Task 4 xong, sẵn sàng bắt đầu Task 5
-- **Commit cuối:** Task 4 (xem bảng)
+- **Task hiện tại:** 6
+- **Trạng thái:** Task 5 xong, sẵn sàng bắt đầu Task 6
+- **Commit cuối:** Task 5 (xem bảng)
 
 ## Đang dở
 
@@ -30,7 +30,7 @@
 | 2 | Khảo sát CLI 1.5.0, ma trận tương thích | 0 | done | (commit "feat: CLI 1.5.1 compatibility survey and msp-diff") | `npm test`: 8 file, 309 test pass (13 test mới cho `msp-diff`); `npm run build`: pass; `npm run msp:diff`: 1.4.28 → 1.5.1, 9 breaking (Desktop không dùng), 94 additive, không mất method; khảo sát chỉ đọc + host echo, không lượt model nào |
 | 3 | Registry capability, chặn method không hỗ trợ | 0 | done | (commit "feat: capability registry, block unsupported MSP methods") | `npm test`: 10 file, 333 test pass (24 test mới: registry + `foldEvent`); `npm run e2e`: 3 pass (2 mới trong `capabilities.spec.ts`); `npm run build`: pass; chỉ host echo, không lượt model nào |
 | 4 | Host ổn định (reconnect, heartbeat, redact) | 0 | done | (commit "feat: host reconnect, heartbeat, per-method timeouts, redaction") | `npm test`: 13 file, 358 test pass (25 test mới: `redact`, `host-health`, `MspClient` với host giả); `npm run e2e`: 5 pass (2 mới trong `reconnect.spec.ts`: kill `muse serve` ngay sau `turn/start` echo → `reconnecting` → `ready` trên pid mới, một `turn/start`, prompt ghi ≤ 1 lần; `host.stop()` không tự khởi động lại); `npm run build`: pass; chỉ host echo, không lượt model nào |
-| 5 | Nền tảng bảo mật, an toàn extension | 0 | todo | | |
+| 5 | Nền tảng bảo mật, an toàn extension | 0 | done | (commit "feat: permissions panel, confirmAction, audit log") | `npm test`: 17 file, 392 test pass (34 test mới: audit log + `auditForMethod` + redact khi ghi, `permissions`, `extension-risk`, chuyển dữ liệu prefs cũ); `npm run e2e`: 7 pass (2 mới trong `permissions.spec.ts`: tắt sandbox cần tick ô rủi ro, Huỷ/Esc không đổi gì, xác nhận thì host chạy lại với `--disable-sandbox` và nhật ký kiểm toán có mục; bật tự động cho phép bị chặn tới khi tick); `npm run build`: pass; chỉ host echo, không lượt model nào |
 | 6 | Usage đúng + UsageRing trong khung chat | 0 | todo | | |
 | 7 | Chẩn đoán Workflows | 0 | todo | | |
 | 8 | Phát hành 0.5.0 | 0 | todo | | |
@@ -105,4 +105,12 @@
 - Task 4: kết nối lại chỉ khi host đang `ready` tự thoát (hoặc bị heartbeat kill); lỗi lúc khởi động lần đầu vẫn hiện màn hình lỗi với nút "Thử lại" như trước. Trong lúc thử, `HostManager.publish` giữ trạng thái `reconnecting` thay cho `starting`/`error`. "Kết nối lại ngay" trên thanh trạng thái gọi `host.restart()` (huỷ vòng chờ, khởi động thường).
 - Task 4: request đang chờ khi mất kết nối: `MspClient` trả `TransportError` (`notSent` khi frame chưa gửi, `lost` khi host thoát sau khi gửi, `timeout`); `HostManager` đổi thành `transport` cho method `read` và `outcomeUnknown` cho mọi nhóm khác. Không có chỗ nào gửi lại. Prompt từ ô Dashboard gửi không được được chép vào khung soạn của chat (`seedComposer`), vì ô Dashboard biến mất khi chuyển sang chat. Khi host `ready` lại (sau reconnect hoặc restart), mọi view đã mở được `session/read` lại, giữ nội dung cũ nếu đọc lại lỗi.
 - Task 4: `redact()` áp ở `MspClient` (stderr, stdout không phải JSON), `HostManager.record` (mọi mục nhật ký), lỗi trả về renderer (`RpcError.message`, lỗi transport, `HostState.message`) và `journal()` trong `main/index.ts` (lỗi của lệnh CLI một lần). Không che nội dung notification/kết quả (dữ liệu session).
+- Task 5: "không có auto-approve" hiểu là `autoApprove` mặc định tắt và không có đường nào bật nó mà không qua xác nhận (chuyển dữ liệu, sửa file đều không bật). Công tắc "Tự động cho phép" của 0.4 vẫn giữ; bật cần tick ô rủi ro. Tắt thì áp dụng ngay.
+- Task 5: "Migration giữ nguyên lựa chọn cũ": bỏ đoạn của 0.4 ép `trustWorkspace`/`disableSandbox` = `true` khi chuyển `desktop-prefs.json` cũ; giờ giữ `hostFlags` đã lưu, file chưa có lựa chọn mới nhận mặc định (vẫn `true`/`true` như 0.4). Mặc định của bản cài mới không đổi.
+- Task 5: chỉ hỏi khi **mở rộng** quyền (`widening()` trong `src/shared/permissions.ts`): tắt sandbox, tin cậy mọi dự án, `--sandbox-network enabled`, bật tự động cho phép. Thu hẹp quyền áp dụng ngay như trước. Tắt sandbox và bật tự động cho phép cần tick ô "Tôi hiểu rủi ro…".
+- Task 5: hộp thoại xác nhận nằm ở `State.confirm` và hiện chồng lên hộp thoại đang mở (trước đây `modal: confirm` thay chỗ Cài đặt, nên tiến trình cài skill/MCP mất khi hộp thoại đóng). Esc chỉ đóng hộp thoại trên cùng. Focus bắt đầu ở Huỷ.
+- Task 5: nhật ký kiểm toán đặt ở `%LOCALAPPDATA%\Muse Desktop\data\audit\` theo thư mục dữ liệu đích của kế hoạch (Task 9 sẽ chuyển việc tính đường dẫn sang `app-paths.ts`). Main ghi khi thao tác chạy (không ghi lúc bấm Huỷ). Method MSP được ghi: `settings/write*` (chỉ key), `skill/setActivation`, `account/*`, `feedback/submit`, `session/setApprovalMode`, `session/setPermissionProfile`, `session/userShell` (lệnh đã che secret), `approval/decide`. Không ghi turn, prompt, nội dung file.
+- Task 5: theo dự án, Desktop đọc `trust.json` của CLI (chỉ đọc, dạng `{schema_version: 1, projects: {"\\?\C:\…": {decision: "trusted"}}}`, Docker: `docker exec cat`) và `Session.currentLimits` của session gần nhất. Không có cờ trust/sandbox riêng theo dự án ở `muse serve` (cờ là của cả host; `session/start.limits` chỉ dành cho socket), nên panel hiển thị theo dự án nhưng công tắc vẫn áp dụng cho cả runtime.
+- Task 5: plugin không có nút cập nhật trong UI hiện tại, nên phần "update phải hiện thay đổi quyền" của EXT-04 chưa có chỗ áp dụng; sửa MCP hiện diff đã che secret. Catalog đầy đủ là Task 40–42.
+- Dữ kiện CLI (Task 5): `muse serve` 1.5.1 trên Windows báo `sandboxAvailability: available` khi không truyền `--disable-sandbox` (khác 1.4.10–1.4.12, nơi serve báo `unavailable`).
 - Máy dev: các memory nêu ở bước 3 của "Quy trình chạy tiếp" không có file trên máy; dùng ghi chú shell trong brief. Lệnh `execute_pwsh` chạy foreground hay mất output và chạy lệch thứ tự; chạy lệnh dài bằng tiến trình nền, ghi log ra `%TEMP%` (runner node trong `.agents/`, không commit) rồi đọc file.

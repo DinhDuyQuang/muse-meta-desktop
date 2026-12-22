@@ -147,7 +147,8 @@ Typecheck (`npm run typecheck`) pass với `msp.d.ts` của 1.5.1, không cần 
 - **Method có trong schema vẫn có thể trả `-32601`:** `bundledSkills/list` khi capability `bundledSkills` chưa được cấp; `plugin/list` không có `sessionId` khi gate `tui_plugins` tắt (`data.gate`). Task 3 phải cập nhật registry theo lỗi lúc chạy và hiện `data.gate` làm lý do.
 - `plugin/marketplaceList` trên máy dev trả `-32603 internal` ("catalog read failed") khi chưa có marketplace nào.
 - `session/start.workspaceRoots` đòi đường dẫn canonical (`\\?\C:\…` sau khi resolve); `workspaceRoot` (số ít) nhận đường dẫn thường.
-- `initialize` 1.5.1: `sandboxAvailability: "available"`, `sessionDurability: "durable"`, `platformOs: "windows"`.
+- `initialize` 1.5.1: `sandboxAvailability: "available"`, `sessionDurability: "durable"`, `platformOs: "windows"`. Task 5 xác nhận lại khi `muse serve` chạy **không** có `--disable-sandbox` (host echo, hồ sơ kiểm thử): vẫn `available`, khác 1.4.10–1.4.12 (serve báo `unavailable`).
+- `trust.json` (`~/.config/muse/trust.json`, chỉ đọc): `{ "schema_version": 1, "projects": { "\\\\?\\C:\\…": { "decision": "trusted" } } }`, khoá là đường dẫn canonical có tiền tố `\\?\`. Desktop hiển thị ở Cài đặt ▸ Quyền & Sandbox (Task 5). Theo schema 1.5.1, `Session.currentLimits` (experimental, tuỳ chọn; chưa kiểm xem `session/list` có gửi không, panel hiện "—" khi thiếu) mang `sandboxEnabled`, `sandboxNetwork`, `shellEnabled`, `workspaceTrusted`, `writesEnabled` của từng session.
 
 ## Việc cần làm ở các task sau
 

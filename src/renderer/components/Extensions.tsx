@@ -3,7 +3,8 @@ import type { HooksSnapshot, McpEntry, PluginsSnapshot, SkillPreview, SkillRow }
 import { BROWSER_MCP } from '../../shared/cli-settings';
 import { muse } from '../api';
 import { baseName } from '../format';
-import { getState, setState, toast, useStore } from '../store';
+import { confirmAction, getState, toast, useStore, type ConfirmSpec } from '../store';
+import { marketplaceSource, mcpDiff, pluginSource, reviewMcp } from '../../shared/extension-risk';
 import { IconVideo } from './Icons';
 import { StatusChip } from './ui';
 
@@ -45,9 +46,16 @@ export function ProjectSelect({ value, onChange, options, allowNone = true }: { 
   );
 }
 
-function confirm(title: string, body: string, confirmLabel: string, onConfirm: () => void | Promise<void>, danger = false) {
-  setState({ modal: { kind: 'confirm', title, body, confirmLabel, danger, onConfirm } });
+/** Removal and other writes: a plain `write` confirmation. Installs build a full ConfirmSpec (provenance, permissions). */
+function confirm(title: string, body: string, confirmLabel: string, onConfirm: () => void | Promise<void>, danger = false, extra: Partial<ConfirmSpec> = {}) {
+  confirmAction({ title, body, confirmLabel, danger, risk: 'write', onConfirm, ...extra });
 }
+
+/** What every plugin may bring (CLI plugin format: skills, hooks, MCP servers, commands). */
+const PLUGIN_PERMISSIONS = [
+  'Thêm skills, lệnh và MCP server vào Muse CLI.',
+  'Hook của plugin chạy lệnh shell trên máy này theo sự kiện (trước/sau khi gọi công cụ, khi bắt đầu session…).',
+];
 
 // ---------------------------------------------------------------------------
 // Skills
@@ -87,9 +95,31 @@ function InstallSkill({ project, onDone }: { project: string; onDone: () => void
     const relPaths = p.candidates.length === 1 ? [p.candidates[0].relPath] : picked;
     if (!relPaths.length) return toast('Chọn ít nhất một skill.', 'error');
     if (scope === 'project' && !project) return toast('Chọn dự án ở trên để cài vào phạm vi dự án.', 'error');
+    const names = p.candidates.filter((c) => relPaths.includes(c.relPath)).map((c) => `${c.name} (${c.relPath || '/'})`);
+    const token = p.token;
+    confirmAction({
+      title: names.length === 1 ? 'Cài skill' : `Cài ${names.length} skill`,
+      risk: 'execute',
+      body: 'Skill là chỉ dẫn (và có thể kèm script) mà Muse làm theo khi skill được dùng. Chỉ cài skill từ nguồn bạn tin tưởng.',
+      provenance: [
+        ['Nguồn', `GitHub ${p.source ?? url.trim()}`],
+        ['Phạm vi', scope === 'project' ? `Dự án ${project}` : 'Toàn cục (mọi dự án)'],
+      ],
+      permissions: [
+        scope === 'project' ? `Desktop chép thư mục skill vào ${project}\\.agents\\skills\\ (Muse CLI không có lệnh cài skill cấp dự án).` : 'Muse CLI cài vào thư mục skills toàn cục (muse skills install).',
+        'Script đi kèm skill chạy bằng công cụ shell của Muse, qua cơ chế phê duyệt hiện tại.',
+      ],
+      warnings: force ? ['Ghi đè: skill cùng tên đang có sẽ bị thay thế.'] : undefined,
+      details: names,
+      confirmLabel: 'Cài đặt',
+      onConfirm: () => runInstall(token, relPaths),
+    });
+  };
+
+  const runInstall = async (token: string, relPaths: string[]) => {
     setBusy('install');
     try {
-      const r = await muse.admin.skillsInstall({ token: p.token, relPaths, scope, workspace: project || undefined, force });
+      const r = await muse.admin.skillsInstall({ token, relPaths, scope, workspace: project || undefined, force });
       setLog(r.details || (r.error ? [r.error] : []));
       if (r.ok) {
         toast('Đã cài skill.', 'ok');
@@ -379,11 +409,36 @@ export function McpTab() {
     }
   };
 
-  const save = async () => {
+  /** Shows what the server will run or reach, and the change, before Muse CLI writes it. */
+  const save = () => {
     if (!editing) return;
     const err = validate(editing.text);
     setJsonErr(err);
     if (err) return;
+    const config = JSON.parse(editing.text) as Record<string, unknown>;
+    const before = editing.oldName ? entries?.find((e) => e.scope === editing.scope && e.name === editing.oldName)?.config ?? null : null;
+    const review = reviewMcp(config);
+    const name = editing.name.trim();
+    const file = editing.scope === 'user' ? files.user : files.project || '.mcp.json';
+    confirmAction({
+      title: editing.oldName ? `Cập nhật MCP server ${editing.oldName}` : `Thêm MCP server ${name}`,
+      risk: review.transport === 'http' ? 'write' : 'execute',
+      body: 'Muse CLI kiểm tra rồi ghi cấu hình (muse mcp add-json); Desktop kết nối lại để session dùng cấu hình mới. Giá trị env và header được che trong hộp thoại này.',
+      provenance: [
+        ['Tên', editing.oldName && editing.oldName !== name ? `${editing.oldName} → ${name}` : name],
+        ['Phạm vi', editing.scope === 'user' ? 'Toàn cục (mọi dự án)' : `Dự án ${project}`],
+        ['File', file],
+        ['Kiểu', review.transport === 'unknown' ? 'không rõ' : review.transport],
+      ],
+      permissions: review.permissions,
+      warnings: review.warnings.length ? review.warnings : undefined,
+      diff: mcpDiff(before, config),
+      confirmLabel: editing.oldName ? 'Áp dụng thay đổi' : 'Thêm server',
+      onConfirm: () => runSave(editing),
+    });
+  };
+
+  const runSave = async (editing: Editing) => {
     setBusy(true);
     try {
       const r = await muse.admin.mcpSave({ name: editing.name.trim(), oldName: editing.oldName, scope: editing.scope, json: editing.text, workspace: project || undefined });
@@ -507,7 +562,7 @@ export function McpTab() {
             <button className="btn" onClick={() => setEditing(null)}>
               Huỷ
             </button>
-            <button className="btn primary" disabled={busy || !!validate(editing.text) || !editing.name.trim()} onClick={() => void save()}>
+            <button className="btn primary" disabled={busy || !!validate(editing.text) || !editing.name.trim()} onClick={save}>
               {busy ? 'Đang áp dụng…' : 'Apply'}
             </button>
             <span className="small muted">Muse CLI kiểm tra rồi mới ghi (muse mcp add-json); Desktop kết nối lại để áp dụng ngay.</span>
@@ -556,6 +611,59 @@ export function PluginsTab() {
     }
   };
 
+  /** Source of the marketplace a `<plugin>@<marketplace>` target names, when it is configured. */
+  const marketOf = (name: string) => {
+    const m = snap?.marketplaces.find((x) => str(x.name) === name);
+    if (!m) return '';
+    return m.source && typeof m.source === 'object' ? str((m.source as any).path || (m.source as any).url || (m.source as any).repo) : str(m.source);
+  };
+
+  const confirmInstall = (t: string, key: string, version = '', onDone?: () => void) => {
+    const src = pluginSource(t);
+    const market = src.kind === 'marketplace' ? t.slice(t.lastIndexOf('@') + 1) : '';
+    const marketSrc = market ? marketOf(market) : '';
+    confirmAction({
+      title: 'Cài plugin',
+      risk: 'execute',
+      body: 'Muse CLI cài plugin (muse plugins install). Plugin chạy với quyền của Muse CLI trên máy này, nên chỉ cài từ nguồn bạn tin tưởng.',
+      provenance: [
+        ['Plugin', t],
+        ['Nguồn', src.label],
+        ...(marketSrc ? ([['Marketplace', marketSrc]] as Array<[string, string]>) : []),
+        ...(version ? ([['Phiên bản', version]] as Array<[string, string]>) : []),
+      ],
+      permissions: PLUGIN_PERMISSIONS,
+      warnings:
+        src.kind === 'local'
+          ? ['Cài từ thư mục cục bộ: không qua marketplace, Desktop không xác minh được người phát hành.']
+          : src.kind === 'unknown'
+            ? ['Không rõ marketplace của plugin này.']
+            : market && !marketSrc
+              ? [`Marketplace "${market}" chưa có trong danh sách đã thêm.`]
+              : undefined,
+      confirmLabel: 'Cài plugin',
+      onConfirm: () => void run(key, { op: 'install', target: t }, 'Đã cài plugin.').then((ok) => ok && onDone?.()),
+    });
+  };
+
+  const confirmMarketplace = () => {
+    const name = market.name.trim();
+    const source = market.source.trim();
+    const src = marketplaceSource(source);
+    confirmAction({
+      title: 'Thêm marketplace',
+      risk: 'write',
+      body: 'Muse CLI thêm nguồn plugin này (muse plugins marketplace add). Chưa có plugin nào được cài; mỗi lần cài sẽ hỏi lại.',
+      provenance: [
+        ['Tên', name],
+        ['Nguồn', src.label],
+      ],
+      warnings: src.kind === 'unknown' ? ['Không nhận ra dạng nguồn: Muse CLI sẽ kiểm tra và có thể từ chối.'] : src.kind === 'local' ? ['Nguồn là thư mục cục bộ: plugin trong đó không qua kiểm duyệt nào.'] : undefined,
+      confirmLabel: 'Thêm',
+      onConfirm: () => void run('market', { op: 'marketplaceAdd', name, source }, 'Đã thêm marketplace.').then((ok) => ok && setMarket({ name: '', source: '' })),
+    });
+  };
+
   return (
     <div className="ext-tab">
       <div className="card install-card">
@@ -569,14 +677,14 @@ export function PluginsTab() {
           <button
             className="btn primary"
             disabled={!market.name.trim() || !market.source.trim() || !!busy}
-            onClick={() => void run('market', { op: 'marketplaceAdd', name: market.name.trim(), source: market.source.trim() }, 'Đã thêm marketplace.').then((ok) => ok && setMarket({ name: '', source: '' }))}
+            onClick={confirmMarketplace}
           >
             {busy === 'market' ? 'Đang thêm…' : 'Thêm'}
           </button>
         </div>
         <div className="row gap">
           <input className="input grow" placeholder="Cài trực tiếp: <plugin>@<marketplace> hoặc C:\đường\dẫn\plugin" value={target} onChange={(e) => setTarget(e.target.value)} spellCheck={false} />
-          <button className="btn" disabled={!target.trim() || !!busy} onClick={() => void run('install', { op: 'install', target: target.trim() }, 'Đã cài plugin.').then((ok) => ok && setTarget(''))}>
+          <button className="btn" disabled={!target.trim() || !!busy} onClick={() => confirmInstall(target.trim(), 'install', '', () => setTarget(''))}>
             {busy === 'install' ? 'Đang cài…' : 'Cài plugin'}
           </button>
         </div>
@@ -599,7 +707,27 @@ export function PluginsTab() {
                 {str(p.description) && <div className="small muted clamp2">{str(p.description)}</div>}
               </div>
               <div className="ext-actions">
-                <button className="btn tiny" disabled={!!busy} onClick={() => void run(id, { op: enabled ? 'disable' : 'enable', id }, enabled ? 'Đã tắt plugin.' : 'Đã bật plugin.')}>
+                <button
+                  className="btn tiny"
+                  disabled={!!busy}
+                  onClick={() =>
+                    enabled
+                      ? void run(id, { op: 'disable', id }, 'Đã tắt plugin.')
+                      : confirmAction({
+                          title: 'Bật plugin',
+                          risk: 'execute',
+                          body: `Muse CLI bật lại plugin "${id}". Skills, hook và MCP server của plugin có hiệu lực từ session mới.`,
+                          provenance: [
+                            ['Plugin', id],
+                            ...(str(p.version) ? ([['Phiên bản', str(p.version)]] as Array<[string, string]>) : []),
+                            ...(str(p.source) ? ([['Nguồn', str(p.source)]] as Array<[string, string]>) : []),
+                          ],
+                          permissions: PLUGIN_PERMISSIONS,
+                          confirmLabel: 'Bật plugin',
+                          onConfirm: () => void run(id, { op: 'enable', id }, 'Đã bật plugin.'),
+                        })
+                  }
+                >
                   {enabled ? 'Tắt' : 'Bật'}
                 </button>
                 <button className="btn tiny danger ghost" disabled={!!busy} onClick={() => confirm('Gỡ plugin', `Muse CLI sẽ gỡ plugin "${id}".`, 'Gỡ', () => void run(id, { op: 'remove', id }, 'Đã gỡ plugin.'), true)}>
@@ -628,7 +756,7 @@ export function PluginsTab() {
                     {str(p.description) && <div className="small muted clamp2">{str(p.description)}</div>}
                   </div>
                   <div className="ext-actions">
-                    <button className="btn tiny primary" disabled={!!busy} onClick={() => void run(t, { op: 'install', target: t }, 'Đã cài plugin.')}>
+                    <button className="btn tiny primary" disabled={!!busy} onClick={() => confirmInstall(t, t, str(p.version))}>
                       {busy === t ? 'Đang cài…' : 'Cài'}
                     </button>
                   </div>
