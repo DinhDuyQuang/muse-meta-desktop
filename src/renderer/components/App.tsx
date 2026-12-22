@@ -12,6 +12,7 @@ import { Modals } from './Modals';
 import { Toasts } from './Toasts';
 import { StartupScreen } from './StartupScreen';
 import { SandboxNotice } from './SandboxNotice';
+import { ReconnectBanner } from './ReconnectBanner';
 import { Dashboard } from './Dashboard';
 import { TasksScreen, WorkflowsScreen } from './Screens';
 
@@ -78,9 +79,11 @@ export function App() {
     <div className="app">
       <Sidebar />
       <main className="main">
-        {hostStatus === 'ready' ? (
+        {/* While reconnecting, the tabs stay on screen (read-only) under a status bar. */}
+        {hostStatus === 'ready' || hostStatus === 'reconnecting' ? (
           <>
             <TabBar />
+            <ReconnectBanner />
             {screen === 'dashboard' && <Dashboard />}
             {screen === 'workflows' && <WorkflowsScreen />}
             {screen === 'tasks' && <TasksScreen />}

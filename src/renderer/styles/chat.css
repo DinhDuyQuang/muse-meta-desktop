@@ -831,3 +831,35 @@
 .sandbox-notice strong {
   color: var(--yellow);
 }
+
+/* ---------- host reconnecting (under the tab bar) ---------- */
+.reconnect-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--yellow) 45%, var(--border));
+  background: color-mix(in srgb, var(--yellow) 8%, var(--surface));
+  animation: rise var(--dur) ease-out;
+}
+
+.reconnect-text {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.reconnect-text strong {
+  color: var(--yellow);
+}
+
+.reconnect-spin {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--yellow) 25%, transparent);
+  border-top-color: var(--yellow);
+  animation: spin 0.9s linear infinite;
+}

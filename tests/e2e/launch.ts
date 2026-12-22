@@ -109,6 +109,29 @@ export function childCommandLines(pid: number): string[] {
     .filter(Boolean);
 }
 
+/** Pid of the `muse serve` child of the app's main process (direct launch mode), or null. */
+export function servePid(mainPid: number): number | null {
+  const out =
+    process.platform === 'win32'
+      ? execFileSync(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-Command', `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${mainPid}' | ForEach-Object { [string]$_.ProcessId + ' ' + $_.CommandLine }`],
+          { encoding: 'utf8', windowsHide: true },
+        )
+      : execFileSync('ps', ['-o', 'pid=,args=', '--ppid', String(mainPid)], { encoding: 'utf8' });
+  for (const line of out.split(/\r?\n/)) {
+    const m = /^\s*(\d+)\s+(.*)$/.exec(line);
+    if (m && /\bserve\b/.test(m[2])) return Number(m[1]);
+  }
+  return null;
+}
+
+/** Ends a process the hard way, as a crash would. */
+export function killPid(pid: number): void {
+  if (process.platform === 'win32') execFileSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+  else process.kill(pid, 'SIGKILL');
+}
+
 /** Policy-checked read call through the preload bridge, exactly like the renderer. */
 export function mspRead<T = unknown>(page: Page, method: string, params: unknown): Promise<{ ok: true; result: T } | { ok: false; error: { message: string } }> {
   return page.evaluate(

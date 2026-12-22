@@ -1,6 +1,8 @@
 import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import type { RpcErrorShape } from '../shared/ipc';
+import type { LostPhase } from '../shared/host-health';
+import { redact } from '../shared/redact';
 
 /**
  * JSON-RPC 2.0 client for `muse serve` (Muse Session Protocol, MSP v1).
@@ -23,6 +25,17 @@ export class RpcError extends Error {
   }
 }
 
+/** A request that got no answer from the host (see `LostPhase`). */
+export class TransportError extends Error {
+  constructor(
+    message: string,
+    public readonly phase: LostPhase,
+    public readonly timeoutMs?: number,
+  ) {
+    super(message);
+  }
+}
+
 interface Pending {
   resolve: (v: unknown) => void;
   reject: (e: Error) => void;
@@ -36,8 +49,27 @@ export class MspClient extends EventEmitter {
   private buf = '';
   private nextId = 1;
   private pending = new Map<number, Pending>();
+  /** Redacted (src/shared/redact.ts): stderr can echo tokens from the environment or HTTP traces. */
   readonly stderr: string[] = [];
   private exited = false;
+  private lastActivity = Date.now();
+
+  /** Last time a frame went out or came in (heartbeat idleness). */
+  get lastActivityAt(): number {
+    return this.lastActivity;
+  }
+
+  /** Requests waiting for their answer. */
+  get pendingCount(): number {
+    return this.pending.size;
+  }
+
+  private pushStderr(line: string): void {
+    const clean = redact(line);
+    this.stderr.push(clean);
+    if (this.stderr.length > MAX_STDERR_LINES) this.stderr.shift();
+    this.emit('stderr', clean);
+  }
 
   start(spec: SpawnSpec): void {
     const child = spawn(spec.command, spec.args, {
@@ -54,19 +86,18 @@ export class MspClient extends EventEmitter {
     child.stderr.on('data', (chunk: string) => {
       for (const line of chunk.split(/\r?\n/)) {
         if (!line.trim()) continue;
-        this.stderr.push(line);
-        if (this.stderr.length > MAX_STDERR_LINES) this.stderr.shift();
-        this.emit('stderr', line);
+        this.pushStderr(line);
       }
     });
     child.on('error', (err) => {
-      this.stderr.push(`spawn error: ${err.message}`);
-      this.failAll(err);
+      this.pushStderr(`spawn error: ${err.message}`);
+      this.exited = true;
+      this.failAll(new TransportError(redact(err.message), 'lost'));
       this.emit('exit', null, err.message);
     });
     child.on('exit', (code, signal) => {
       this.exited = true;
-      this.failAll(new Error(`muse serve exited (code ${code ?? 'null'}${signal ? `, ${signal}` : ''})`));
+      this.failAll(new TransportError(`muse serve exited (code ${code ?? 'null'}${signal ? `, ${signal}` : ''})`, 'lost'));
       this.emit('exit', code, signal);
     });
     child.stdin.on('error', () => {
@@ -83,6 +114,7 @@ export class MspClient extends EventEmitter {
   }
 
   private onData(chunk: string): void {
+    this.lastActivity = Date.now();
     this.buf += chunk;
     let idx: number;
     while ((idx = this.buf.indexOf('\n')) >= 0) {
@@ -93,7 +125,7 @@ export class MspClient extends EventEmitter {
       try {
         msg = JSON.parse(line);
       } catch {
-        this.stderr.push(`non-JSON stdout: ${line.slice(0, 300)}`);
+        this.pushStderr(`non-JSON stdout: ${line.slice(0, 300)}`);
         continue;
       }
       this.dispatch(msg);
@@ -120,10 +152,16 @@ export class MspClient extends EventEmitter {
   }
 
   private write(frame: object): void {
-    if (!this.child || this.exited) throw new Error('muse serve is not running');
+    if (!this.child || this.exited) throw new TransportError('muse serve is not running', 'notSent');
     this.child.stdin.write(JSON.stringify(frame) + '\n');
+    this.lastActivity = Date.now();
   }
 
+  /**
+   * Responses are matched to requests by `id` only. A response that arrives
+   * after its request timed out, or one for an id this client never sent, is
+   * dropped, so it can never settle a different request.
+   */
   request<T = unknown>(method: string, params?: unknown, timeoutMs = 120_000): Promise<T> {
     const id = this.nextId++;
     const frame: Record<string, unknown> = { jsonrpc: '2.0', id, method };
@@ -132,7 +170,7 @@ export class MspClient extends EventEmitter {
       const timer =
         timeoutMs > 0
           ? setTimeout(() => {
-              if (this.pending.delete(id)) reject(new Error(`${method}: timed out after ${timeoutMs} ms`));
+              if (this.pending.delete(id)) reject(new TransportError(`${method}: timed out after ${timeoutMs} ms`, 'timeout', timeoutMs));
             }, timeoutMs)
           : null;
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
@@ -174,6 +212,17 @@ export class MspClient extends EventEmitter {
    * records (`session/closed` reason `hostShutdown`). Falls back to killing the
    * process tree (launcher mode has cmd -> powershell -> muse-bin).
    */
+  /** Hard stop for a hung host (no orderly shutdown). The 'exit' event follows. */
+  kill(): void {
+    const child = this.child;
+    if (!child || this.exited) return;
+    if (process.platform === 'win32' && child.pid) {
+      execFile('taskkill.exe', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => undefined);
+    } else {
+      child.kill('SIGKILL');
+    }
+  }
+
   async stop(graceMs = 6000): Promise<void> {
     const child = this.child;
     if (!child || this.exited) return;

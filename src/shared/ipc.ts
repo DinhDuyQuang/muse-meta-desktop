@@ -297,6 +297,12 @@ export type HostState =
   | { status: 'idle' }
   | { status: 'starting'; log: string[] }
   | { status: 'ready'; init: InitializeResult; cli: CliInfo; startedAt: number }
+  /**
+   * The host died on its own and Desktop is starting it again (src/shared/host-health.ts).
+   * `nextRetryAt`: when the next attempt starts; `null` while an attempt runs.
+   * Never entered after the user stopped the host.
+   */
+  | { status: 'reconnecting'; attempt: number; maxAttempts: number; nextRetryAt: number | null; reason: string; log: string[]; cli?: CliInfo }
   /** `docker`: Docker is installed but has no usable Muse container yet (engine down or container missing). */
   | { status: 'cli-missing'; cli: CliInfo; docker?: DockerState }
   | { status: 'error'; message: string; log: string[]; cli?: CliInfo };

@@ -312,6 +312,7 @@ const KIND_TEXT: Record<string, string> = {
   methodNotFound: 'Phiên bản Muse CLI hiện tại không hỗ trợ thao tác này (hoặc không cấp cho kết nối này).',
   experimentalRequired: 'Thao tác này thuộc nhóm thử nghiệm của Muse CLI.',
   hostNotReady: 'Muse CLI chưa sẵn sàng.',
+  hostReconnecting: 'Muse CLI đang kết nối lại, thử lại sau giây lát.',
   backpressured: 'Muse CLI đang bận, thử lại sau giây lát.',
   overloaded: 'Muse CLI đang quá tải, thử lại sau.',
 };
@@ -638,10 +639,14 @@ export async function bootstrap(): Promise<void> {
   restoreTabs(prefs);
   const onHost = (h: HostState) => {
     const wasReady = state.host.status === 'ready';
+    const wasReconnecting = state.host.status === 'reconnecting';
     setState({ host: h });
     // Main switched to the Docker runtime by itself (no local CLI, Muse container found): pick up the new prefs.
     if ('cli' in h && h.cli?.source === 'docker' && state.prefs?.runtime !== 'docker') void muse.prefs.get().then((p) => setState({ prefs: p }));
-    if (h.status === 'ready' && !wasReady) void onHostReady();
+    if (h.status === 'ready' && !wasReady) {
+      if (wasReconnecting) toast('Đã kết nối lại Muse CLI. Các session đang mở được tải lại ở chế độ chỉ đọc.', 'ok');
+      void onHostReady();
+    }
     if (h.status !== 'ready' && wasReady) {
       // Host gone: every live view falls back to read mode.
       setState((s) => {
@@ -672,9 +677,14 @@ export async function bootstrap(): Promise<void> {
   }, 5 * 60_000);
 }
 
+/** A host was ready before in this run: the next `ready` follows a reconnect or a restart. */
+let hadHost = false;
+
 /** Everything here is read-only and local to the CLI host (no model call). */
 async function onHostReady(): Promise<void> {
   const prefs = state.prefs;
+  const again = hadHost;
+  hadHost = true;
   // Main builds the registry before reporting `ready`; its event may have gone out before we subscribed.
   void muse.host.capabilities().then((caps) => setState({ caps }));
   const [usage, models, profiles] = await Promise.all([
@@ -695,6 +705,9 @@ async function onHostReady(): Promise<void> {
   void loadRecentSessions();
   // Restored tabs open read-only (session/read): no lease, no durable record.
   for (const t of state.tabs) if (t.sessionId && !state.views[t.sessionId]) void loadView(t.sessionId);
+  // After a reconnect/restart, views already shown are re-read from the new host (still read-only):
+  // they show what the CLI actually recorded, e.g. whether a prompt sent while the host went down landed.
+  if (again) for (const id of Object.keys(state.views)) void loadView(id, true);
 }
 
 export async function refreshAccount(): Promise<void> {
@@ -1006,7 +1019,10 @@ export async function quickStart(text: string, workspace: string, modelId?: stri
   updateActiveTab({ draft });
   setState({ screen: 'chat' });
   if (!text.trim()) return true;
-  return sendPrompt(text.trim(), []);
+  const ok = await sendPrompt(text.trim(), []);
+  // The Dashboard box is gone once the chat shows: keep the prompt in the chat composer instead.
+  if (!ok) seedComposer(text.trim());
+  return ok;
 }
 
 /** Opens a new draft tab ("Session mới") in a workspace (defaults to the active one). */
@@ -1216,14 +1232,19 @@ export async function openSession(id: string): Promise<void> {
   await loadView(id);
 }
 
-/** Loads a session view with `session/read` (no lease, no load, no record). */
-async function loadView(id: string): Promise<void> {
+/**
+ * Loads a session view with `session/read` (no lease, no load, no record).
+ * `refresh`: re-read a view already shown, keeping its content until the new one arrives.
+ */
+async function loadView(id: string, refresh = false): Promise<void> {
   const existing = state.views[id];
-  if (existing && !existing.error) return;
-  setState((s) => ({ views: { ...s.views, [id]: emptyView(id, 'read') } }));
+  if (existing && !existing.error && !refresh) return;
+  if (!existing || existing.error) setState((s) => ({ views: { ...s.views, [id]: emptyView(id, 'read') } }));
   const r = await read<{ session: Session; history: SessionHistory; viewCursor: string; lastTurn?: LastTurn }>('session/read', { sessionId: id, excludeItems: false });
   if (!r.ok) {
-    patchView(id, () => ({ loading: false, error: errorText(r.error) }));
+    // A refresh that fails keeps what was shown, with a note.
+    if (refresh && existing && !existing.error) patchView(id, () => ({ historyNote: `Không tải lại được session sau khi kết nối lại: ${errorText(r.error)}` }));
+    else patchView(id, () => ({ loading: false, error: errorText(r.error) }));
     return;
   }
   const folded = await foldHistory(id, r.result.history, r.result.viewCursor);

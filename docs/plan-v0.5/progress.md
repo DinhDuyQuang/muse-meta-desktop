@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 4
-- **Trạng thái:** Task 3 xong, sẵn sàng bắt đầu Task 4
-- **Commit cuối:** Task 3 (xem bảng)
+- **Task hiện tại:** 5
+- **Trạng thái:** Task 4 xong, sẵn sàng bắt đầu Task 5
+- **Commit cuối:** Task 4 (xem bảng)
 
 ## Đang dở
 
@@ -29,7 +29,7 @@
 | 1 | Hạ tầng kiểm thử | 0 | done | (commit "feat: Vitest + Playwright test infrastructure") | `npm test`: 7 file, 296 test pass (toàn bộ kiểm tra cũ của `check-units.mjs`); `npm run e2e`: 1 pass (host `ready`, `muse serve --provider echo`, `museHome` trong data home tạm); `npm run smoke`: pass (CLI 1.5.1); `npm run build`: pass |
 | 2 | Khảo sát CLI 1.5.0, ma trận tương thích | 0 | done | (commit "feat: CLI 1.5.1 compatibility survey and msp-diff") | `npm test`: 8 file, 309 test pass (13 test mới cho `msp-diff`); `npm run build`: pass; `npm run msp:diff`: 1.4.28 → 1.5.1, 9 breaking (Desktop không dùng), 94 additive, không mất method; khảo sát chỉ đọc + host echo, không lượt model nào |
 | 3 | Registry capability, chặn method không hỗ trợ | 0 | done | (commit "feat: capability registry, block unsupported MSP methods") | `npm test`: 10 file, 333 test pass (24 test mới: registry + `foldEvent`); `npm run e2e`: 3 pass (2 mới trong `capabilities.spec.ts`); `npm run build`: pass; chỉ host echo, không lượt model nào |
-| 4 | Host ổn định (reconnect, heartbeat, redact) | 0 | todo | | |
+| 4 | Host ổn định (reconnect, heartbeat, redact) | 0 | done | (commit "feat: host reconnect, heartbeat, per-method timeouts, redaction") | `npm test`: 13 file, 358 test pass (25 test mới: `redact`, `host-health`, `MspClient` với host giả); `npm run e2e`: 5 pass (2 mới trong `reconnect.spec.ts`: kill `muse serve` ngay sau `turn/start` echo → `reconnecting` → `ready` trên pid mới, một `turn/start`, prompt ghi ≤ 1 lần; `host.stop()` không tự khởi động lại); `npm run build`: pass; chỉ host echo, không lượt model nào |
 | 5 | Nền tảng bảo mật, an toàn extension | 0 | todo | | |
 | 6 | Usage đúng + UsageRing trong khung chat | 0 | todo | | |
 | 7 | Chẩn đoán Workflows | 0 | todo | | |
@@ -101,4 +101,8 @@
 - Task 3: 6 method mới của 1.5.x gắn `since 1.5.1` (bản đã khảo sát, vì không có 1.5.0 để kiểm); không phần nào của Desktop gọi chúng ở Phase 0. Unit test đối chiếu `MspMethod` của `msp.d.ts` và fixture 1.4.28 nên sinh lại schema mà quên cập nhật registry sẽ làm test đỏ.
 - Task 3: nút áp dụng `useCapability`: menu session ở sidebar (Rẽ nhánh, Side chat, Đổi tên; hint "không hỗ trợ" + tooltip lý do), nút Gửi của hộp thoại phản hồi (lý do hiện thành chữ), lệnh `!` shell (toast lý do). Các nút khác vẫn nhận lý do qua toast lỗi vì main từ chối với đúng thông báo đó. Chẩn đoán hiện trạng thái tương thích, phiên bản tối thiểu/đã kiểm thử/schema và bảng "Phương thức bị tắt".
 - Task 3: `foldEvent` (export để test) bỏ qua payload rỗng/sai kiểu và event `item/*` không có `item.itemId`; field và event lạ tiếp tục bị bỏ qua như trước.
+- Task 4: quy tắc thuần ở `src/shared/host-health.ts`. Heartbeat dùng `usage/read` (host trả quan sát usage trong bộ nhớ, không gọi provider, không tốn quota): kiểm tra mỗi 5 giây, chỉ gửi khi không có request đang chờ và không có frame nào trong 30 giây; timeout 10 giây; mọi câu trả lời JSON-RPC (kể cả lỗi) tính là còn sống; 2 lần liên tiếp không trả lời thì kill host và vòng kết nối lại bắt đầu. Kế hoạch không nêu ngưỡng treo; chọn 2 lần (khoảng 70 giây rảnh mà không trả lời) để tránh kill nhầm khi CLI bận.
+- Task 4: kết nối lại chỉ khi host đang `ready` tự thoát (hoặc bị heartbeat kill); lỗi lúc khởi động lần đầu vẫn hiện màn hình lỗi với nút "Thử lại" như trước. Trong lúc thử, `HostManager.publish` giữ trạng thái `reconnecting` thay cho `starting`/`error`. "Kết nối lại ngay" trên thanh trạng thái gọi `host.restart()` (huỷ vòng chờ, khởi động thường).
+- Task 4: request đang chờ khi mất kết nối: `MspClient` trả `TransportError` (`notSent` khi frame chưa gửi, `lost` khi host thoát sau khi gửi, `timeout`); `HostManager` đổi thành `transport` cho method `read` và `outcomeUnknown` cho mọi nhóm khác. Không có chỗ nào gửi lại. Prompt từ ô Dashboard gửi không được được chép vào khung soạn của chat (`seedComposer`), vì ô Dashboard biến mất khi chuyển sang chat. Khi host `ready` lại (sau reconnect hoặc restart), mọi view đã mở được `session/read` lại, giữ nội dung cũ nếu đọc lại lỗi.
+- Task 4: `redact()` áp ở `MspClient` (stderr, stdout không phải JSON), `HostManager.record` (mọi mục nhật ký), lỗi trả về renderer (`RpcError.message`, lỗi transport, `HostState.message`) và `journal()` trong `main/index.ts` (lỗi của lệnh CLI một lần). Không che nội dung notification/kết quả (dữ liệu session).
 - Máy dev: các memory nêu ở bước 3 của "Quy trình chạy tiếp" không có file trên máy; dùng ghi chú shell trong brief. Lệnh `execute_pwsh` chạy foreground hay mất output và chạy lệch thứ tự; chạy lệnh dài bằng tiến trình nền, ghi log ra `%TEMP%` (runner node trong `.agents/`, không commit) rồi đọc file.

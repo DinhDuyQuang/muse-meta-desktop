@@ -14,6 +14,7 @@ import { hooksList, mcpList, mcpRemove, mcpSave, pluginOp, pluginsList, skillRem
 import type { MethodClass } from '../shared/method-policy';
 import { BROWSER_MCP, withProvider, type SettingsEdit } from '../shared/cli-settings';
 import { resolveTheme } from '../shared/themes';
+import { redact } from '../shared/redact';
 import type { McpSaveRequest, PluginOp, SkillAction, SkillInstallRequest, SkillRow } from '../shared/ipc';
 import { listDir, searchFiles } from './files';
 import { transcribe } from './voice';
@@ -119,9 +120,10 @@ async function journal<T extends { ok: boolean; error?: string }>(method: string
   try {
     const r = await run();
     host.record({ at: t0, method, cls, ok: r.ok, ms: Date.now() - t0, error: r.ok ? undefined : r.error?.slice(0, 300) });
-    return r;
+    // CLI output can echo a token (e.g. an MCP header); the renderer only gets the masked text.
+    return r.error ? { ...r, error: redact(r.error) } : r;
   } catch (e) {
-    const error = e instanceof Error ? e.message : String(e);
+    const error = redact(e instanceof Error ? e.message : String(e));
     host.record({ at: t0, method, cls, ok: false, ms: Date.now() - t0, error });
     return { ok: false, error } as unknown as T;
   }
