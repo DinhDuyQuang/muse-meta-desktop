@@ -4,12 +4,16 @@
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
 - **Task hiện tại:** 21
-- **Trạng thái:** Phase 2 đang làm, Task 20 xong, tiếp theo Task 21
+- **Trạng thái:** Phase 2 đang làm, Task 21 đang làm
 - **Commit cuối:** Task 20 (xem bảng)
 
 ## Đang dở
 
-(trống)
+Task 21 (Markdown renderer): code chính đã viết, chưa chạy test.
+
+- Đã làm: devDependencies `rehype-highlight` 7.0.2, `lowlight` 3.3.0, `highlight.js` 11.11.2 (thêm PowerShell, Dockerfile vào bộ `common`); `src/renderer/markdown-stream.ts` (`stabilizeStreaming`, `tableCells`, `safeExternalUrl`); `Markdown.tsx` (prop `streaming`, highlight an toàn, khối code có nút "Sao chép" chép đúng text gốc, link chỉ https, bảng trong `.md-table` cuộn ngang); `ItemView.tsx` truyền `streaming` cho agentMessage/reasoning; style Markdown + màu highlight trong `chat.css`.
+- Bước tiếp theo: unit test `tests/unit/markdown-stream.test.ts` + `tests/unit/markdown.test.tsx` (jsdom: XSS, URL, copy, ổn định khi stream), E2E `tests/e2e/markdown.spec.ts`, rồi `npm test`, `npm run build`, `npm run e2e`.
+- File đang sửa: `tests/unit/markdown-*.test.*`, `tests/e2e/markdown.spec.ts`.
 
 ## Chờ người dùng
 
@@ -47,7 +51,7 @@
 | 18 | Trang Storage | 1 | done | (commit "feat: Settings ▸ Lưu trữ with per-group cleanup and DB tools") | `npm test`: 32 file, 607 test pass (9 test mới trong `storage.test.ts`: một dòng mỗi nhóm theo thứ tự với dung lượng, số file, `original`/`rebuildable`, `clearable`; dọn Cache xoá đúng plan (`removed` = `plan.items`) và mọi file của Thư viện, Thùng rác, thư mục chat chung, Memory, RAG giữ nguyên, DB vẫn mở và `integrity_check` ok; chỉ xoá id đã xác nhận còn trong plan (file mới, `..`, `../library`, id lạ bị bỏ qua, không có id thì không xoá gì); junction trong Cache chỉ bị gỡ link, đích bên ngoài còn nguyên; dọn File tạm giữ tác vụ đang dùng; dọn Thùng rác bỏ qua session đang nạp; Library/Memory/DB và nhóm lạ từ chối, không file nào đổi; nhóm chưa có thư mục = 0 và plan rỗng; `exportDb` ghi bản sao đọc được, từ chối đường dẫn tương đối / không phải `.db` / thư mục không có / DB lỗi); `npm run e2e`: 26 pass (1 mới `storage.spec.ts`: thêm PNG vào Thư viện → Cài đặt ▸ Lưu trữ: thẻ Thư viện "dữ liệu gốc", dung lượng khác 0, không có "Dọn…" mà có "Mở Thư viện"; thẻ Cache "tái tạo được", 2 file; "Dọn…" → hộp thoại "Dọn Cache" liệt kê đúng `cache/du-an-a/ · 2 KB` và `cache/tom-tat.json`, không có gì của Thư viện/chat chung/Memory/DB; xác nhận → `cache/` rỗng, thẻ "0 file", file của `library`, `general`, `memory` y nguyên; "Kiểm tra toàn vẹn" → `ok`; "Mở Thư viện" → ảnh xem trước tải từ `muse-media://library/<id>`); `npm run build`: pass; chỉ host echo |
 | 19 | Phát hành 0.6.0 | 1 | done | (commit "Muse Desktop 0.6.0: …", tag `v0.6.0`) | `package.json`/`package-lock.json` 0.6.0; mục 0.6.0 trong `CHANGELOG.md`; cập nhật `README.md`, `docs/README.md`, `docs/guide.md`, `docs/settings.md`, `docs/architecture.md`. `npm test`: 32 file, 607 test pass; `npm run build`: pass (typecheck, main, renderer); `npm run e2e`: 26 pass (4,1 phút, provider echo); `npm run dist`: `release/MuseDesktop-Setup-0.6.0.exe` (111 796 632 byte) + `release/MuseDesktop-Portable-0.6.0-x64.zip` (153 763 265 byte). GitHub release (người dùng đồng ý): https://github.com/DinhDuyQuang/muse-meta-desktop/releases/tag/v0.6.0, `--prerelease --latest=false`, ghi chú từ mục 0.6.0 của CHANGELOG, 2 file đã tải lên đúng kích thước (Setup 111 796 632 byte, Portable 153 763 265 byte); 0.4.4 vẫn là Latest |
 | 20 | Design tokens và mật độ | 2 | done | (commit "feat: density tokens, Comfortable/Compact, 32 px hit areas") | `design-system/muse-desktop/MASTER.md` (persist, không `--force`) + mục "Áp dụng cho Muse Desktop" với bảng token. Thoải mái (mặc định) gọn hơn 0.6: control 37 → 34 px, sidebar 268 → 256 px, thanh tab 52 → 46 px; Gọn: control 32 px, sidebar 248 px, thanh tab 40 px. `npm test`: 32 file, 607 test pass; `npm run build`: pass (typecheck, main, renderer); `npm run e2e`: 27 pass (3,7 phút; 1 mới `density.spec.ts`: mặc định `comfortable`, sidebar 256 px, nút < 37 px, thanh tab < 52 px; Tab đưa focus về nút có viền `:focus-visible`; ở cả hai mức và zoom 100/125/150 % trên cửa sổ 1920×1040 (vùng nhìn 1920×1040, 1536×832, 1280×693 px CSS) trên Home, chat chung mới và Cài đặt ▸ Giao diện: không phần nào tràn ngang, không icon nào bị bóp, không chữ trong nút tràn hộp, mọi control hiện có vùng bấm ≥ 32 × 32 px (tính cả `::after`); chọn "Gọn" → `data-density=compact`, `userSettings.json` lưu `compact`, sidebar hẹp lại, nút không cao hơn và ≥ 32 px; về "Thoải mái" thì sidebar trở lại 256 px; 18 ảnh chụp cả cửa sổ trong `test-results/`). Lỗi cũ phát hiện nhờ test và đã sửa: nút icon nhỏ (`.icon-btn.tiny`, `.tab-close`) bóp icon 14 → 12 px và 12 → 8 px do padding mặc định của trình duyệt; icon "+" của "Cuộc trò chuyện mới" bị bóp khi sidebar hẹp; nút menu chỉ có icon rộng 25 px; ô "Tìm cài đặt" chỉ bấm được 23 px chiều cao. Chỉ host echo |
-| 21 | Markdown renderer | 2 | todo | | |
+| 21 | Markdown renderer | 2 | in-progress | | |
 | 22 | Context menu | 2 | todo | | |
 | 23 | Xem và sửa ảnh | 2 | todo | | |
 | 24 | Artifact do CLI tạo | 2 | todo | | |

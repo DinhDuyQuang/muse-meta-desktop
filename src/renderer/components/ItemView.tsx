@@ -115,7 +115,7 @@ export function ItemView({ item, sessionId }: { item: Item; sessionId: string })
     case 'agentMessage':
       return (
         <div className={`msg agent ${item.messagePhase === 'commentary' ? 'commentary' : ''}`}>
-          <Markdown text={item.text || ''} />
+          <Markdown text={item.text || ''} streaming={item.status === 'inProgress'} />
           {item.status === 'inProgress' && <span className="cursor-blink" aria-hidden="true" />}
           {item.cutOff && <div className="warn small">Phản hồi bị ngắt giữa chừng.</div>}
           {item.status !== 'inProgress' && item.text && <MediaPreview sessionId={sessionId} text={item.text} />}
@@ -134,7 +134,7 @@ export function ItemView({ item, sessionId }: { item: Item; sessionId: string })
       if (!summary) return item.status === 'inProgress' ? <div className="thinking">Đang suy luận…</div> : null;
       return (
         <Collapsible className="reasoning" head={<span className="muted">{item.status === 'inProgress' ? 'Đang suy luận…' : 'Suy luận'}</span>}>
-          <Markdown text={summary} />
+          <Markdown text={summary} streaming={item.status === 'inProgress'} />
         </Collapsible>
       );
     }
