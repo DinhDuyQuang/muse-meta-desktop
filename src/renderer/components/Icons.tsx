@@ -12,6 +12,8 @@ function base({ size = 16, ...rest }: P, children: React.ReactNode) {
 }
 
 export const IconPlus = (p: P) => base(p, <path d="M12 5v14M5 12h14" />);
+export const IconMinus = (p: P) => base(p, <path d="M5 12h14" />);
+export const IconFit = (p: P) => base(p, <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />);
 export const IconFolder = (p: P) => base(p, <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />);
 export const IconSettings = (p: P) =>
   base(

@@ -14,9 +14,9 @@ import { posix, win32 } from 'node:path';
  * No `electron` import, so the unit tests run it in plain Node.
  */
 
-export type DataKind = 'db' | 'library' | 'analysis' | 'memory' | 'rag' | 'cache' | 'trash' | 'general' | 'audit' | 'backgrounds' | 'cursors';
+export type DataKind = 'db' | 'library' | 'analysis' | 'image-versions' | 'memory' | 'rag' | 'cache' | 'trash' | 'general' | 'audit' | 'backgrounds' | 'cursors';
 
-export const DATA_KINDS: readonly DataKind[] = ['db', 'library', 'analysis', 'memory', 'rag', 'cache', 'trash', 'general', 'audit', 'backgrounds', 'cursors'];
+export const DATA_KINDS: readonly DataKind[] = ['db', 'library', 'analysis', 'image-versions', 'memory', 'rag', 'cache', 'trash', 'general', 'audit', 'backgrounds', 'cursors'];
 
 export interface ResolvedAppPaths {
   dataRoot: string;

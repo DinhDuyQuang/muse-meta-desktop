@@ -209,7 +209,7 @@ test('CHAT-01: context menus by region: composer cuts/copies/pastes text and ima
   // Image: copied by main as an image (1×1), saved byte for byte.
   await img.click({ button: 'right' });
   const imgMenu = menu(page, 'Menu ảnh');
-  expect(await labels(imgMenu)).toEqual(['Sao chép ảnh', 'Lưu ảnh…']);
+  expect(await labels(imgMenu)).toEqual(['Xem ảnh', 'Sao chép ảnh', 'Lưu ảnh…']);
   await imgMenu.getByRole('menuitem', { name: 'Sao chép ảnh' }).click();
   await expect.poll(() => app.evaluate(() => (globalThis as unknown as G).__images)).toEqual([{ type: 'image/png', width: 64, height: 48 }]);
   await img.click({ button: 'right' });

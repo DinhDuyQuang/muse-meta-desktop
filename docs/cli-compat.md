@@ -80,6 +80,12 @@ Typecheck (`npm run typecheck`) pass với `msp.d.ts` của 1.5.1, không cần 
 - Đọc file ngoài workspace bằng tool của model (ví dụ `@đường/dẫn` trong text) phụ thuộc permission profile của session: `:read-only` "Reads files only", `:ask-me` "Edits workspace and temporary files; requires approval for protected writes…", `:unrestricted` không sandbox. **Chưa xác minh** hành vi đọc thật khi sandbox bật, vì cần một turn model (tốn quota).
 - Lưu ý: `permissions.default_profile` trong settings của máy dev đang là `:unrestricted`.
 
+### 2b. Sửa ảnh (Task 23, CHAT-03)
+
+- Schema 1.5.1 **không có method sửa ảnh** nào và `initialize` không báo capability cho Muse Image 2. Desktop sửa ảnh bằng một lượt chat bình thường: `turn/start` với phần `text` (yêu cầu lưu kết quả thành file mới, không ghi đè file gốc) và phần `image` (`base64Data` của ảnh, như mục 2); model dùng công cụ ảnh của CLI để ghi file mới vào workspace.
+- Điều kiện hiện nút "Sửa ảnh…": Muse CLI ≥ 1.5.0 (bản có Muse Image 2 theo changelog 1.5.0) và `turn/start` khả dụng trong registry capability. Dưới 1.5.0, phiên bản không đọc được, hoặc `turn/start` bị tắt → "Chưa hỗ trợ sửa ảnh" kèm lý do.
+- Kết quả chỉ được ghi nhận khi lượt kết thúc `completed` và có một file ảnh mới trong workspace (được nhắc trong các item của lượt hoặc đúng tên Desktop đề xuất, `mtime` sau lúc bắt đầu sửa). Không có thì phiên bản là "Không có ảnh mới". Với provider echo không có công cụ ảnh nên E2E dựng sẵn file kết quả; **chưa kiểm với model thật** (tốn quota, xem `docs/plan-v0.5/progress.md`).
+
 ### 3. Instruction/memory cấp người dùng
 
 - **Có cơ chế chính thức** cho instruction:

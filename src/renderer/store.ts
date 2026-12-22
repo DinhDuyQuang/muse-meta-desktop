@@ -33,6 +33,7 @@ import type {
   LibraryAddResult,
   LibraryFilter,
   LibraryItem,
+  MediaFile,
   RpcErrorShape,
   RpcOutcome,
   SessionPreview,
@@ -44,7 +45,7 @@ import type { DiffLine } from '../shared/extension-risk';
 import { widening } from '../shared/permissions';
 import { uuidv7 } from '../shared/uuid';
 import { act, muse, read } from './api';
-import { samePath } from './format';
+import { baseName, samePath } from './format';
 import type { TaskRow } from './tasks';
 import type { AutoKind } from '../shared/auto-model';
 import { classify as classifyInput, pick as pickAuto } from './auto-model';
@@ -54,6 +55,8 @@ import { afterClose, afterOpen, normalize, showHome as homeNav, type ActiveView,
 import { hasOwnPreview, isHiddenRoot, placeOf, previewText, wsKey } from './session-groups';
 import { ANALYSIS_PROMPT, withAnalyses } from '../shared/analysis';
 import { partFor } from '../shared/attachments';
+import { imageEditSupport } from '../shared/image-edit';
+import { extractMediaPaths } from './media-paths';
 
 export { wsKey };
 
@@ -291,6 +294,10 @@ export interface State {
   libraryPickFor: string | null;
   /** Library items picked for the composer of tab `tabKey`. */
   composerAttach: { items: AttachmentRef[]; nonce: number; tabKey: string } | null;
+  /** The image viewer (CHAT-03): an image of a session's workspace, opened from the chat. */
+  lightbox: { sessionId: string; file: MediaFile } | null;
+  /** Bumped when an image edit starts or settles (the viewer reloads its version chain). */
+  imageEditsRev: number;
   /** The app database (src/main/db.ts); `state: 'error'` shows DbErrorScreen. Null until bootstrap read it. */
   db: DbStatus | null;
 }
@@ -342,6 +349,8 @@ const initial: State = {
   composerMentions: null,
   libraryPickFor: null,
   composerAttach: null,
+  lightbox: null,
+  imageEditsRev: 0,
   db: null,
 };
 
@@ -687,6 +696,7 @@ export function handleNotification(method: string, p: any): void {
     onAnalysisEvent(p.sessionId, run, method, p);
     return;
   }
+  if (method === 'turn/completed') onImageEditTurn(p);
   switch (method) {
     case 'usage/changed':
       // A fresh observation from the host: the figures are current again.
@@ -811,6 +821,7 @@ export async function bootstrap(): Promise<void> {
     if (h.status !== 'ready' && wasReady) {
       // A running analysis cannot finish on a host that is gone.
       abortAnalyses('Mất kết nối Muse CLI trong lúc phân tích.');
+      abortImageEdits('Mất kết nối Muse CLI trong lúc sửa ảnh.');
       // Host gone: every live view falls back to read mode.
       setState((s) => {
         const views: Record<string, SessionView> = {};
@@ -1837,6 +1848,154 @@ export function confirmReplaceLibraryContent(item: LibraryItem): void {
       await Promise.all([loadLibrary(), loadAnalysis(item.id)]);
     },
   });
+}
+
+// ---------------------------------------------------------------------------
+// Image viewer and edits (CHAT-03)
+// ---------------------------------------------------------------------------
+
+export function openLightbox(sessionId: string, file: MediaFile): void {
+  setState({ lightbox: { sessionId, file } });
+}
+
+export function closeLightbox(): void {
+  setState({ lightbox: null });
+}
+
+const bumpImageEdits = () => setState((s) => ({ imageEditsRev: s.imageEditsRev + 1 }));
+
+/** One edit in flight per session (an edit is refused while the session runs a turn). */
+interface ImageEditRun {
+  versionId: string;
+  name: string;
+  turnId: string | null;
+  /** turn/completed that arrived before turn/start answered (echo is that fast). */
+  early: Map<string, any>;
+  settled: boolean;
+}
+
+const imageEdits = new Map<string, ImageEditRun>();
+
+/**
+ * "Sửa ảnh…" in the viewer: always confirmed with the model badge (it uses
+ * quota). Refused with the reason when the CLI cannot edit images
+ * (imageEditSupport) instead of pretending it worked.
+ */
+export function confirmImageEdit(sessionId: string, path: string, request: string): void {
+  const support = imageEditSupport(state.caps);
+  if (!support.ok) {
+    toast(`Chưa hỗ trợ sửa ảnh: ${support.reason}`, 'error');
+    return;
+  }
+  const text = request.trim();
+  if (!text) {
+    toast('Hãy nhập yêu cầu sửa ảnh.', 'error');
+    return;
+  }
+  const name = baseName(path);
+  confirmAction({
+    title: 'Sửa ảnh',
+    risk: 'write',
+    usesModel: true,
+    body:
+      `Muse Desktop gửi "${name}" kèm yêu cầu của bạn trong cuộc trò chuyện này. Muse Image 2 lưu ảnh đã sửa thành một file mới trong thư mục làm việc; ` +
+      'file gốc giữ nguyên và Desktop giữ một bản sao để bạn quay lại bản gốc. Lượt này dùng model và tính vào mức sử dụng.',
+    details: [`Ảnh: ${path}`, `Yêu cầu: ${text}`],
+    confirmLabel: 'Sửa ảnh',
+    onConfirm: () => runImageEdit(sessionId, path, text),
+  });
+}
+
+async function runImageEdit(sessionId: string, path: string, request: string): Promise<void> {
+  const h = state.host;
+  if (h.status !== 'ready') {
+    toast('Muse CLI chưa sẵn sàng, chưa sửa ảnh được.', 'error');
+    return;
+  }
+  if (state.views[sessionId]?.activeTurnId || imageEdits.has(sessionId)) {
+    toast('Cuộc trò chuyện này đang có lượt chạy. Hãy chờ xong rồi sửa ảnh.', 'error');
+    return;
+  }
+  if (!(await ensureLive(sessionId))) return;
+  const b = await muse.imageVersions.begin(sessionId, path, request);
+  if (!b.ok) {
+    toast(`Không bắt đầu sửa ảnh được: ${b.error}`, 'error');
+    return;
+  }
+  const name = baseName(path);
+  const run: ImageEditRun = { versionId: b.version.id, name, turnId: null, early: new Map(), settled: false };
+  imageEdits.set(sessionId, run);
+  bumpImageEdits();
+  const r = await act<{ turnId: string; disposition: string }>('turn/start', {
+    commandId: uuidv7(),
+    sessionId,
+    input: [{ type: 'text', text: b.text }, b.part],
+    displayText: `Sửa ảnh ${name}: ${request}`,
+  });
+  if (!r.ok) {
+    imageEdits.delete(sessionId);
+    await muse.imageVersions.fail(b.version.id, errorText(r.error));
+    fail(r, 'Không gửi được yêu cầu sửa ảnh');
+    bumpImageEdits();
+    return;
+  }
+  run.turnId = r.result.turnId;
+  await muse.imageVersions.setRun(b.version.id, { turnId: r.result.turnId, modelId: state.views[sessionId]?.modelId ?? undefined, cliVersion: h.init.serverInfo?.version || h.cli.version });
+  const early = run.early.get(r.result.turnId);
+  if (early) void settleImageEdit(sessionId, run, early);
+  else {
+    patchView(sessionId, () => ({ activeTurnId: r.result.turnId, turnError: undefined }));
+    toast(`Đang sửa "${name}"…`);
+  }
+}
+
+/** turn/completed of a session with an edit in flight. */
+function onImageEditTurn(p: any): void {
+  const run = typeof p?.sessionId === 'string' ? imageEdits.get(p.sessionId) : undefined;
+  if (!run || typeof p.turnId !== 'string') return;
+  if (run.turnId === null) run.early.set(p.turnId, p);
+  else if (run.turnId === p.turnId) void settleImageEdit(p.sessionId, run, p);
+}
+
+/** Paths of image/video files the turn's items name (agent text, tool arguments and output; not the request itself). */
+async function turnMediaPaths(sessionId: string, turnId: string): Promise<string[]> {
+  type Row = Item & { text?: string; args?: string; visibleOutput?: string; turnId?: string | null };
+  const v = state.views[sessionId];
+  let items: Row[] = v ? (v.order.map((id) => v.items[id]) as Row[]) : [];
+  if (!items.some((it) => it?.turnId === turnId)) {
+    const r = await read<{ history: SessionHistory; viewCursor: string }>('session/read', { sessionId, excludeItems: false });
+    if (r.ok) {
+      const f = await foldHistory(sessionId, r.result.history, r.result.viewCursor);
+      items = (f.order ?? []).map((id) => f.items?.[id]) as Row[];
+    }
+  }
+  const text = items
+    .filter((it) => it && it.turnId === turnId && it.kind !== 'userMessage')
+    .map((it) => [it.text, it.args, it.visibleOutput].filter(Boolean).join('\n'))
+    .join('\n');
+  return extractMediaPaths(text, 20);
+}
+
+async function settleImageEdit(sessionId: string, run: ImageEditRun, p: { turnId?: string; terminal?: string; error?: { message?: string }; failed?: string }): Promise<void> {
+  if (run.settled) return;
+  run.settled = true;
+  imageEdits.delete(sessionId);
+  const broke = p.failed ?? (p.terminal && p.terminal !== 'completed' ? `lượt sửa ảnh kết thúc (${p.terminal})${p.error?.message ? `: ${p.error.message}` : ''}` : null);
+  if (broke || !run.turnId) {
+    await muse.imageVersions.fail(run.versionId, broke || 'không rõ lượt sửa ảnh');
+    toast(`Sửa "${run.name}" không thành công: ${broke || 'không rõ lượt sửa ảnh'}`, 'error');
+  } else {
+    const r = await muse.imageVersions.complete(run.versionId, await turnMediaPaths(sessionId, run.turnId));
+    if (!r.ok || !r.version) toast(`Không ghi được kết quả sửa ảnh: ${r.error || 'lỗi'}`, 'error');
+    else if (r.version.status === 'done') toast(`Đã tạo bản sửa của "${run.name}": ${baseName(r.version.resultPath || '')}. Ảnh gốc giữ nguyên.`, 'ok');
+    else toast(`Muse không tạo ảnh mới cho "${run.name}". Ảnh gốc giữ nguyên.`, 'info');
+  }
+  bumpImageEdits();
+}
+
+/** Host gone or restarted: edits in flight can no longer settle from their turn. */
+function abortImageEdits(reason: string): void {
+  for (const [sid, run] of [...imageEdits]) void settleImageEdit(sid, run, { failed: reason });
 }
 
 /** A Library item as a composer chip (LIB-02): the turn references it, main builds the part at send time. */

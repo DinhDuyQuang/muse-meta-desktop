@@ -16,6 +16,7 @@ import { SandboxNotice } from './SandboxNotice';
 import { ReconnectBanner } from './ReconnectBanner';
 import { Home } from './Dashboard';
 import { Popups } from './Popups';
+import { ImageViewer } from './ImageViewer';
 
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 const subscribeDark = (cb: () => void) => {
@@ -90,6 +91,7 @@ export function App() {
             <ReconnectBanner />
             {view === 'home' ? <Home /> : <Chat />}
             <Popups />
+            <ImageViewer />
           </>
         ) : (
           <StartupScreen />

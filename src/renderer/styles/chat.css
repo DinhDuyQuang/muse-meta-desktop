@@ -1134,6 +1134,244 @@
   min-width: 0;
 }
 
+/* The preview image opens the viewer (CHAT-03). */
+.media-open {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+  max-width: 100%;
+}
+
+.media-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* ---------- Image viewer (CHAT-03) ---------- */
+.modal.dialog.lightbox {
+  width: min(1400px, 100%);
+  height: calc(100vh - 48px);
+}
+
+.lightbox .modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: var(--pad-modal-x);
+}
+
+.lb {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: var(--gap);
+  height: 100%;
+  min-height: 0;
+}
+
+.lb-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.lb-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lb-zoom {
+  min-width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.lb-spacer {
+  flex: 1;
+}
+
+.lb-toolbar .btn[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+}
+
+.lb-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  /* checkerboard so transparent pixels read as transparent */
+  background-color: var(--surface);
+  background-image: conic-gradient(var(--surface2) 25%, transparent 0 50%, var(--surface2) 0 75%, transparent 0);
+  background-size: 20px 20px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.lb-stage.dragging {
+  cursor: grabbing;
+}
+
+.lb-stage:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.lb-stage img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  max-width: none;
+  transform-origin: center;
+  transition: transform var(--dur-fast) var(--ease);
+  pointer-events: none;
+}
+
+.lb-stage.dragging img {
+  transition: none;
+}
+
+.lb-empty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+  cursor: default;
+}
+
+.lb-hint {
+  margin: 0;
+}
+
+.lb-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.lb-section h3 {
+  margin: 0 0 8px;
+  font-size: 0.94em;
+}
+
+.lb-versions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.lb-version {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--ctl-h);
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+
+.lb-version:hover {
+  background: var(--surface2);
+}
+
+.lb-version[aria-current='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.lb-version img,
+.lb-thumb-empty {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r-sm);
+  object-fit: cover;
+  background: var(--surface2);
+}
+
+.lb-version-text {
+  display: grid;
+  min-width: 0;
+}
+
+.lb-version-title {
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+}
+
+.pill.lb-status.done {
+  background: color-mix(in srgb, var(--green) 12%, var(--surface));
+  color: var(--green);
+}
+
+.pill.lb-status.noResult {
+  background: color-mix(in srgb, var(--yellow) 14%, var(--surface));
+  color: var(--fg);
+}
+
+.lb-edit {
+  display: grid;
+  gap: 6px;
+}
+
+.lb-edit textarea {
+  resize: vertical;
+  min-height: 72px;
+}
+
+.lb-edit p,
+.lb-note {
+  margin: 0;
+}
+
+.lb-unsupported {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--r-ctl);
+  background: var(--surface2);
+}
+
+@media (max-width: 980px) {
+  .lb {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .lb-side {
+    max-height: 38vh;
+  }
+}
+
 .suggest {
   position: absolute;
   left: 24px;

@@ -3,7 +3,7 @@ import type { MediaFile } from '../../shared/ipc';
 import { muse } from '../api';
 import { baseName } from '../format';
 import { extractMediaPaths } from '../media-paths';
-import { toast } from '../store';
+import { openLightbox, toast } from '../store';
 import { IconDownload } from './Icons';
 import { useChatMenu } from './ChatMenu';
 import type { MenuEntry } from './Menu';
@@ -48,6 +48,8 @@ export function MediaPreview({ sessionId, text }: { sessionId: string; text: str
   const imageMenu = (f: MediaFile): MenuEntry[] => {
     const decodable = /\.(png|jpe?g)$/i.test(f.path);
     return [
+      { label: 'Xem ảnh', onClick: () => openLightbox(sessionId, f) },
+      'sep',
       { label: 'Sao chép ảnh', disabled: !decodable, title: decodable ? undefined : 'Chỉ chép được ảnh PNG hoặc JPEG vào clipboard; dùng "Lưu ảnh…"', onClick: () => void copyImage(f) },
       { label: 'Lưu ảnh…', onClick: () => void save(f) },
     ];
@@ -58,7 +60,9 @@ export function MediaPreview({ sessionId, text }: { sessionId: string; text: str
       {files.map((f) => (
         <figure key={f.path} className={`media-preview ${f.kind}`}>
           {f.kind === 'image' ? (
-            <img src={f.url} alt={baseName(f.path)} loading="lazy" onContextMenu={(e) => menu.open(e, 'Menu ảnh', imageMenu(f))} />
+            <button type="button" className="media-open" aria-label={`Xem ảnh ${baseName(f.path)}`} title="Xem ảnh" onClick={() => openLightbox(sessionId, f)}>
+              <img src={f.url} alt={baseName(f.path)} loading="lazy" onContextMenu={(e) => menu.open(e, 'Menu ảnh', imageMenu(f))} />
+            </button>
           ) : (
             <video src={f.url} controls preload="metadata" aria-label={baseName(f.path)} />
           )}

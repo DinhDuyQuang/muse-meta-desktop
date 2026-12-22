@@ -151,6 +151,10 @@ Mọi file đính kèm đi qua **Thư viện**: ảnh dán (Ctrl+V), file kéo t
 
 **Xem ảnh và video Muse tạo ra:** khi câu trả lời hoặc kết quả công cụ nhắc tới một file ảnh/video trong dự án (png, jpg, gif, webp, mp4, webm, mov; đường dẫn tuyệt đối hoặc tương đối với dự án, không có dấu cách), Desktop hiện ảnh hoặc trình phát ngay trong khung chat, có nút **Tải về** (chọn nơi lưu). Desktop chỉ hiện file nằm trong thư mục dự án của session đó.
 
+**Trình xem ảnh:** bấm vào ảnh (hoặc chuột phải ▸ **Xem ảnh**) để mở ảnh lớn. Cuộn chuột hoặc `+` `−` để phóng to/thu nhỏ quanh con trỏ, kéo hoặc phím mũi tên để di chuyển, `0` hoặc **Vừa khung** để thấy cả ảnh, `1` hoặc **100%** để xem kích thước thật (bấm đúp để đổi giữa hai chế độ), `Esc` để đóng. Thanh công cụ có **Sao chép** (png, jpg) và **Tải về**.
+
+**Sửa ảnh (Muse Image 2, Muse CLI 1.5.0 trở lên):** trong trình xem ảnh, nhập yêu cầu ở mục **Chỉnh sửa** rồi bấm **Sửa ảnh…** và xác nhận (hộp thoại có nhãn "Dùng model": lượt này tính vào mức sử dụng). Desktop gửi một lượt trong chính cuộc trò chuyện đó, kèm ảnh và yêu cầu lưu kết quả thành file mới cạnh ảnh gốc (ví dụ `meo-v1.png`). Ảnh gốc không bị ghi đè: trước khi gửi, Desktop giữ một bản sao trong `%LOCALAPPDATA%\Muse Desktop\data\image-versions`. Khi lượt chạy xong, ảnh mới (file ảnh mà câu trả lời nhắc tới, được ghi sau lúc bắt đầu sửa) thành **Bản 1**, **Bản 2**… trong mục **Phiên bản**; **Bản gốc** hoặc **Về bản gốc** luôn hiện ảnh như lúc trước khi sửa. Lượt kết thúc mà không có ảnh mới thì phiên bản ghi "Không có ảnh mới" (Muse CLI hoặc model chưa sửa được ảnh này); Desktop không giả kết quả. Nếu Muse CLI cũ hơn 1.5.0 hoặc không nhận lượt chat mới, mục Chỉnh sửa ghi "Chưa hỗ trợ sửa ảnh" kèm lý do. Sửa được ảnh png, jpg, gif, webp tối đa 8 MB; mỗi ảnh một lượt sửa một lúc, và chỉ khi cuộc trò chuyện không có lượt nào đang chạy.
+
 ## Menu chuột phải trong khung chat
 
 Chuột phải (hoặc `Shift+F10` khi đang ở khung soạn) mở menu theo vùng; phím mũi tên chọn mục, `Esc` đóng menu và trả con trỏ về chỗ cũ.
@@ -158,7 +162,7 @@ Chuột phải (hoặc `Shift+F10` khi đang ở khung soạn) mở menu theo v�
 - **Khung soạn:** Cắt, Sao chép (khi có chữ được chọn), Dán (khi clipboard có chữ), **Dán ảnh** (ảnh png/jpg/gif/webp trong clipboard được lưu vào Thư viện và thành chip đính kèm, như Ctrl+V), Chọn tất cả. Cắt và Dán đi qua khung soạn nên `Ctrl+Z` hoàn tác được.
 - **Tin nhắn** (của bạn và của Muse): Sao chép tin nhắn (toàn bộ nội dung gốc); nếu bạn đã bôi đen một đoạn thì có thêm Sao chép phần đã chọn.
 - **Khối mã:** Sao chép mã, chép đúng mã trong khối (không lẫn tên ngôn ngữ hay chữ của nút).
-- **Ảnh Muse tạo ra:** Sao chép ảnh (png, jpg; ảnh được chép dạng PNG để dán vào app khác), Lưu ảnh… (chọn nơi lưu). Desktop kiểm file nằm trong thư mục dự án của session trước khi chép hoặc lưu. Ảnh gif, webp chỉ lưu được.
+- **Ảnh Muse tạo ra:** Xem ảnh (mở trình xem ảnh), Sao chép ảnh (png, jpg; ảnh được chép dạng PNG để dán vào app khác), Lưu ảnh… (chọn nơi lưu). Desktop kiểm file nằm trong thư mục dự án của session trước khi chép hoặc lưu. Ảnh gif, webp chỉ lưu được.
 - Phần còn lại của khung chat chỉ có Sao chép phần đã chọn khi có chữ được bôi đen. Các vùng chỉ đọc không có Cắt hay Dán.
 
 ## Tạo video bằng skill blender
