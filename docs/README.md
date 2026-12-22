@@ -1,7 +1,7 @@
 # Tài liệu Muse Desktop
 
 - [Nhật ký thay đổi](../CHANGELOG.md): thay đổi từ bản 0.5.0.
-- [Hướng dẫn sử dụng](guide.md): Dashboard, vòng tròn hạn mức, kết nối lại, Quyền & Sandbox, Chẩn đoán, Workflows, File Explorer và tag `@file`, nói thay vì gõ và đọc to, ảnh/video trong chat, tạo video bằng skill blender, chế độ model "Tự động".
+- [Hướng dẫn sử dụng](guide.md): Trang chủ, cuộc trò chuyện mới và chat chung, sidebar (Dự án, Gần đây), popup Workflows/Tác vụ nền/Lịch sử, Thùng rác, Thư viện và phân tích file, Lưu trữ, vòng tròn hạn mức, kết nối lại, Quyền & Sandbox, Chẩn đoán, Workflows, File Explorer và tag `@file`, nói thay vì gõ và đọc to, ảnh/video trong chat, tạo video bằng skill blender, chế độ model "Tự động".
 - [Kiến trúc](architecture.md): cấu trúc mã nguồn, quy tắc vận hành, luồng nghiệp vụ, dữ kiện về Muse CLI đã xác minh.
 - [Cài đặt (`userSettings.json`)](settings.md): vị trí file, các khoá, mặc định model/effort, tin cậy và sandbox.
 - [Chạy Muse CLI trên Docker](docker.md): `docker compose up -d`, đăng nhập trong container, mount dự án, chuyển đường dẫn `E:\x` ↔ `/host/e/x`, giới hạn, xử lý sự cố.

@@ -1,4 +1,4 @@
-# Hướng dẫn sử dụng Muse Desktop (v0.5)
+# Hướng dẫn sử dụng Muse Desktop (v0.6)
 
 Muse Desktop là giao diện cửa sổ cho Muse Code CLI. Mọi việc thực thi (model, công cụ, file) vẫn do CLI làm; Desktop hiển thị và gửi lệnh của bạn. Thao tác nào có thể dùng model (tính vào hạn mức) đều cần bạn bấm, và các thao tác tốn hạn mức ngoài lượt chat thường đều hỏi xác nhận trước.
 
@@ -87,7 +87,15 @@ Cài đặt ▸ **Chẩn đoán**:
 - Phiên bản Muse CLI, trạng thái tương thích (tối thiểu 1.4.28, đã kiểm thử 1.5.1), quyền được cấp.
 - **Phương thức bị tắt:** chức năng Muse CLI không hỗ trợ và lý do (CLI cũ hơn, thiếu quyền, hoặc CLI báo không có phương thức này). Nút tương ứng trong app bị tắt kèm lý do.
 - **Workflows:** workflow engine khả dụng, chỉ khi được yêu cầu, tắt, khả dụng một phần hay không khả dụng, kèm lý do (chế độ `run.workflow_trigger_mode`, các method `workflow/*`).
+- **Dữ liệu ứng dụng:** thư mục dữ liệu của Desktop, đường dẫn và trạng thái cơ sở dữ liệu (`app.db`), phiên bản schema, kết quả `integrity_check`, bản sao lưu mới nhất và nút **Sao lưu ngay**.
+- **File tạm:** mọi tác vụ tạm trong thư mục tạm duy nhất của Desktop (`%LOCALAPPDATA%\Muse Desktop\temp`), kèm chủ sở hữu và hạn; **Xoá** một tác vụ không còn dùng hoặc **Dọn file hết hạn**. Desktop không tạo file tạm trong dự án.
 - Nhật ký thao tác với Muse CLI, stderr và nhật ký kiểm toán.
+
+Nếu cơ sở dữ liệu của Desktop bị hỏng, vùng chính hiện màn hình lỗi (sidebar vẫn dùng được, Muse CLI vẫn chạy): **Khôi phục từ backup** (chọn một bản sao lưu), **Tạo cơ sở dữ liệu mới** (có xác nhận) hoặc **Thử lại**. File cũ không bị xoá mà được đổi tên thành `app.db.broken-…` hoặc `app.db.before-restore-…`. Desktop tự sao lưu trước mỗi lần nâng cấp schema và giữ 5 bản gần nhất.
+
+## Lưu trữ
+
+Cài đặt ▸ **Lưu trữ** đo dữ liệu của chính Muse Desktop theo nhóm: Thư viện, Memory, RAG, Cache, Thùng rác, File tạm và cơ sở dữ liệu. Mỗi thẻ có dung lượng, số file và nhãn **dữ liệu gốc** (mất là mất hẳn) hoặc **tái tạo được**. **Dọn…** liệt kê chính xác từng mục sẽ bị xoá trước khi bạn xác nhận, và chỉ xoá đúng các mục đó. Thư viện, Memory và cơ sở dữ liệu không có nút dọn (Thư viện xoá từng file trong popup Thư viện). Thẻ cơ sở dữ liệu có **Sao lưu ngay**, **Xuất bản sao lưu…** và **Kiểm tra toàn vẹn**. Chi tiết từng nhóm: [settings.md](settings.md#lưu-trữ).
 
 ## Workflows
 

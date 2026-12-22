@@ -8,7 +8,7 @@ Muse Desktop lưu cài đặt của riêng nó dạng JSON, giống `settings.js
 
 Muse CLI không đọc file này, và file này không ghi đè cấu hình của CLI (`%USERPROFILE%\.config\muse\settings.json`). Bạn có thể sửa bằng tay; Desktop theo dõi file và nạp lại ngay khi bạn lưu. Nếu JSON không hợp lệ, Desktop giữ giá trị cũ. Giá trị sai kiểu hoặc ngoài phạm vi được thay bằng mặc định.
 
-Trạng thái giao diện mà app ghi thường xuyên (tab đang mở, nhóm đang mở rộng, lần đo hạn mức gần nhất) nằm ở file khác: `%APPDATA%\Muse Desktop\state.json`.
+Trạng thái giao diện mà app ghi thường xuyên (nhóm đang mở rộng, nhóm "Dự án" đang thu gọn hay không `projectsCollapsed`, lần đo hạn mức gần nhất) nằm ở file khác: `%APPDATA%\Muse Desktop\state.json`. Từ 0.6, app luôn mở ở Trang chủ: `openTabs`/`activeTabIndex` do bản cũ ghi vẫn nằm nguyên trong file nhưng không còn được đọc.
 
 Lần đầu chạy bản 0.4 trở lên, Desktop chuyển dữ liệu từ `%APPDATA%\Muse Desktop\desktop-prefs.json` (bản cũ) sang hai file trên và không xoá file cũ. Từ 0.5, lựa chọn tin cậy và sandbox (`hostFlags`) đã lưu trong file cũ được giữ nguyên; chỉ file chưa có lựa chọn nào mới nhận giá trị mặc định. `autoApprove` không bao giờ được bật khi chuyển dữ liệu.
 
@@ -42,6 +42,9 @@ Lần đầu chạy bản 0.4 trở lên, Desktop chuyển dữ liệu từ `%AP
 | `skillInstallScope` | `"user"` | Phạm vi chọn lần trước khi cài skill: `user` hoặc `project` |
 | `explorerOpen` | `true` | Hiện File Explorer bên phải khung chat (`Ctrl+Shift+E`) |
 | `explorerWidth` | `300` | Độ rộng File Explorer, 220–560 px |
+| `projectSort` | `"recent"` | Thứ tự dự án ở sidebar: `recent` (lần dùng gần nhất) hoặc `name` (theo tên) |
+| `hideEmptyProjects` | `false` | Ẩn dự án đã nạp mà chưa có cuộc trò chuyện nào |
+| `projectIcons` | `{}` | Biểu tượng người dùng chọn cho từng dự án: khoá là đường dẫn tuyệt đối của dự án, giá trị là id biểu tượng (`node`, `typescript`, `python`, `rust`, `go`…). Dự án không có trong đây dùng biểu tượng tự nhận diện; tối đa 200 mục |
 | `autoModel.enabled` | `false` | Chế độ model "Tự động": trước mỗi lượt Desktop chọn model và mức suy luận theo loại yêu cầu ([guide.md](guide.md#chế-độ-model-tự-động)) |
 | `autoModel.rules.text` | `{ "model": "muse-spark-1.3", "effort": "medium" }` | Tin nhắn ngắn |
 | `autoModel.rules.code` | `{ "model": "muse-wonder-1.0", "effort": "high" }` | Code / việc phức tạp |

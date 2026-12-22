@@ -2,6 +2,68 @@
 
 Ghi chú của các bản trước 0.5.0: xem mục Releases trên GitHub.
 
+## 0.6.0 (22/12/2026)
+
+Phase 1 của kế hoạch v0.5 → v0.11: điều hướng mới và nền dữ liệu riêng của Desktop. Đã kiểm thử với Muse Code CLI 1.5.1, vẫn hỗ trợ từ 1.4.28.
+
+### Trang chủ và tab
+
+- App luôn mở ở **Trang chủ**, không mở lại tab của lần trước và không có ô chat. Trang chủ có "Cuộc trò chuyện mới", hạn mức 5 giờ/tuần, lối tắt Workflows/Tác vụ nền, trạng thái runtime (phiên bản CLI, máy này hay Docker, sandbox, tự động cho phép) và cuộc trò chuyện gần đây.
+- Trang chủ không phải tab: nút **Trang chủ** đầu thanh tab và logo ở sidebar đưa về Trang chủ mà không đóng tab nào. Đóng tab cuối thì tự về Trang chủ. Bỏ tab Dashboard và ô bắt đầu nhanh.
+- Danh sách tab của bản cũ trong `state.json` được giữ nguyên trong file nhưng không còn được mở lại.
+
+### Chat chung, Dự án và Gần đây
+
+- **Cuộc trò chuyện mới** mở popover chọn nơi chat chạy. Mặc định "Không chọn dự án (chat chung)": Muse CLI làm việc trong `%LOCALAPPDATA%\Muse Desktop\data\general`, không đụng tới dự án nào. Hoặc chọn một dự án đã ghim, hoặc "Thêm dự án…".
+- Sidebar mới: logo, Cuộc trò chuyện mới, Workflows, Tác vụ nền, Lịch sử, Thư viện, Thùng rác (kèm số mục), nhóm **Dự án**, nhóm **Gần đây**. Không còn nhóm "Khác", ô tìm session theo tên và mục File Explorer (File Explorer vẫn ở bên phải, `Ctrl+Shift+E`).
+- **Dự án:** thu gọn được, sắp xếp theo lần dùng gần nhất hoặc theo tên, ẩn dự án chưa có chat, nút `+` để ghim thư mục. Mỗi dự án có biểu tượng tự nhận ra theo loại (Node.js, TypeScript, Python, Rust, Go, Java, .NET, Flutter, Ruby, PHP, C/C++, Docker); chuột phải ▸ **Đổi biểu tượng…** để chọn khác.
+- **Gần đây:** chat chung và chat ở thư mục chưa ghim (có nhãn tên thư mục). Chuột phải ▸ **Ghim thành dự án** chuyển cả thư mục vào nhóm Dự án. Session cũ ở thư mục chưa ghim nay nằm ở đây.
+- Tiêu đề dòng chat lấy từ tên/tiêu đề/tin nhắn đầu tiên mà Muse CLI trả, được lưu tạm trong cơ sở dữ liệu của Desktop để lần sau hiện ngay.
+- Menu chuột phải chung (cả `Shift+F10`), đi bằng phím mũi tên, Esc trả focus.
+
+### Popup
+
+- Workflows, Tác vụ nền, **Lịch sử**, Thư viện và Thùng rác mở dạng popup: nút Đóng, Esc, bấm ra ngoài để đóng; Tab chỉ đi trong popup; mở lại giữ bộ lọc và vị trí cuộn.
+- **Lịch sử:** mọi cuộc trò chuyện, mới nhất trước, lọc theo Tất cả / Chat chung / từng dự án, "Tải thêm".
+
+### Thùng rác
+
+- Xoá một chat chuyển thư mục của nó vào Thùng rác của Muse Desktop (`%LOCALAPPDATA%\Muse Desktop\data\trash`), không còn dùng Thùng rác của Windows. Tự xoá vĩnh viễn sau 7 ngày (kiểm tra lúc mở app và mỗi 6 giờ, bỏ qua chat Muse CLI đang mở).
+- Popup Thùng rác: tiêu đề, phạm vi (Chat chung / dự án / thư mục), thời điểm xoá, số ngày còn lại. **Khôi phục** đưa chat về đúng chỗ cũ. **Xoá vĩnh viễn** và **Dọn sạch thùng rác** luôn hỏi lại.
+- Chuyển giữa hai ổ đĩa thì chép, kiểm tra từng file rồi mới xoá bản gốc; app bị tắt giữa chừng thì lần mở sau hoàn tất hoặc quay lại, không mất chat.
+
+### Thư viện
+
+- Popup **Thư viện** giữ file trong `%LOCALAPPDATA%\Muse Desktop\data\library`, không nằm trong dự án nào nên không hiện trong `git status`. Cùng nội dung chỉ lưu một lần (sha256), kể cả khi tên khác.
+- Thêm file bằng nút, kéo thả hoặc dán; ảnh thu nhỏ; tìm theo tên (không cần gõ dấu), lọc theo loại, ngày, tag, dung lượng; xem trước ảnh/video; đổi tên, gắn tag; xoá có xác nhận (file đang được chat dùng thì không xoá được).
+- Mọi file đính kèm (dán, kéo thả, "Từ máy tính…") vào Thư viện trước. Nút kẹp giấy ▸ **Từ Thư viện…** gửi lại file đã có vào chat bất kỳ mà không chọn lại file gốc. Desktop băm lại file trước khi gửi.
+- Muse CLI 1.5.1 chỉ nhận ảnh (png, jpg, gif, webp ≤ 8 MB) và video (mp4, mov ≤ 50 MB) trong một lượt chat. File loại khác vẫn lưu được trong Thư viện nhưng bị tắt khi chọn để gửi, kèm lý do; Desktop không chép chúng vào dự án.
+
+### Phân tích file
+
+- **Phân tích** ảnh/video trong Thư viện (hỏi xác nhận, nhãn "Dùng model"): Desktop gửi file kèm một yêu cầu cố định trong một cuộc trò chuyện riêng (không hiện ở sidebar, Lịch sử, Trang chủ) và lưu câu trả lời thành phiên bản. **Phân tích lại** tạo phiên bản mới; **Lịch sử phân tích** giữ mọi phiên bản.
+- **Thay file…** đổi nội dung của mục (giữ tên, tag); bản phân tích cũ có nhãn "Cũ: file đã đổi".
+- Đính kèm file có bản phân tích hiện hành vào chat: nút **Kèm phân tích** trên chip (mặc định tắt) thêm nội dung phân tích vào tin nhắn.
+
+### Lưu trữ và dữ liệu của Desktop
+
+- Cơ sở dữ liệu riêng (SQLite có sẵn trong Electron, `%LOCALAPPDATA%\Muse Desktop\data\db\app.db`), tự sao lưu trước mỗi lần nâng cấp schema (giữ 5 bản). DB hỏng thì màn hình lỗi có **Khôi phục từ backup** và **Tạo cơ sở dữ liệu mới**; file cũ được đổi tên, không bị xoá.
+- Cài đặt ▸ **Lưu trữ**: dung lượng và số file của Thư viện, Memory, RAG, Cache, Thùng rác, File tạm, cơ sở dữ liệu; nhãn "dữ liệu gốc"/"tái tạo được"; **Dọn…** liệt kê chính xác từng mục trước khi xoá; **Sao lưu ngay**, **Xuất bản sao lưu…**, **Kiểm tra toàn vẹn**.
+- Mọi file tạm nằm trong một thư mục (`%LOCALAPPDATA%\Muse Desktop\temp`), mỗi tác vụ có manifest, dọn khi mở app và mỗi giờ, không xoá file đang dùng. Desktop không còn tạo file tạm trong dự án; trong container Docker chỉ dùng `/tmp/muse-desktop/<tác vụ>`.
+- Cài đặt ▸ Chẩn đoán có thêm **Dữ liệu ứng dụng** (đường dẫn, trạng thái DB, bản sao lưu) và **File tạm**.
+
+### Cho nhà phát triển
+
+- `npm test`: 32 file, 607 test. `npm run e2e`: 26 test (provider `echo`, không tốn hạn mức).
+- Không thêm dependency native: `node:sqlite` của Electron 44 có FTS5, nên không cần `better-sqlite3`.
+
+### Đã biết
+
+- "Phân tích" mới kiểm thử bằng provider `echo`, chưa chạy với model thật nên chất lượng câu trả lời của yêu cầu phân tích chưa được đánh giá.
+- Đường chạy trên Docker (mount thư mục chat chung, file tạm trong container) mới kiểm tra bằng typecheck và unit test, chưa chạy với container thật.
+- Memory, RAG và Cache chưa có dữ liệu (Phase 3); trang Lưu trữ hiện 0 cho tới khi các tính năng đó có.
+- Điều khiển workflow vẫn chưa chạy với workflow thật của Muse CLI (như 0.5.0).
+
 ## 0.5.0 (22/12/2026)
 
 Bản đầu tiên của kế hoạch v0.5 → v0.11 (Phase 0: tương thích và an toàn). Đã kiểm thử với Muse Code CLI 1.5.1, vẫn hỗ trợ từ 1.4.28.
