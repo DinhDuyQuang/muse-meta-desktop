@@ -2,7 +2,7 @@
 
 Muse Desktop là ứng dụng giao diện (Windows) cho **Muse Code CLI**. CLI vẫn là thành phần thực thi chính; ứng dụng chỉ thêm lớp giao diện và dùng chung cấu hình, session với CLI. Bạn vẫn chạy `muse` trong CMD/PowerShell như trước.
 
-Phiên bản hiện tại: **0.4.4**. Các thay đổi của bản 0.4 và trạng thái từng yêu cầu: [docs/requirements-v0.4.md](docs/requirements-v0.4.md).
+Phiên bản hiện tại: **0.5.0** (đã kiểm thử với Muse Code CLI 1.5.1, hỗ trợ từ 1.4.28). Thay đổi từng bản: [CHANGELOG.md](CHANGELOG.md). Kế hoạch v0.5 → v0.11 và tiến độ: [docs/plan-v0.5/](docs/plan-v0.5/plan.md).
 
 ## Cài đặt
 
@@ -30,12 +30,15 @@ Cho máy không cho phép cài phần mềm: tải `MuseDesktop-Portable-<versio
 - Nhiều dự án (thư mục), mỗi dự án có danh sách session riêng; mở nhiều session cùng lúc thành tab.
 - Chat với Muse qua `muse serve` (Muse Session Protocol): streaming, tool call, phê duyệt, câu hỏi, subagent, todo, goal.
 - Lệnh slash của TUI, skills, `!lệnh` để chạy shell; chức năng chỉ có trong TUI có nút "Mở trong terminal".
-- Usage (`/usage`) từ dữ liệu CLI đã ghi nhận, không gửi yêu cầu thêm tới model: cửa sổ 5 giờ và hạn mức tuần (% đã dùng, thời điểm đặt lại) ở header và bảng Usage.
+- Hạn mức (`/usage`) từ dữ liệu CLI, không gửi yêu cầu thêm tới model: vòng tròn cạnh nút Gửi hiện % của khối gần chạm hạn mức nhất; popover có cửa sổ 5 giờ và hạn mức tuần (% đã dùng, giờ đặt lại theo múi giờ của bạn, thời điểm lấy số liệu).
+- Tự kết nối lại khi Muse CLI thoát hoặc treo, không gửi lại yêu cầu nào.
+- Cài đặt ▸ Quyền & Sandbox: trạng thái sandbox và tin cậy theo runtime và dự án; mở rộng quyền luôn hỏi xác nhận; nhật ký kiểm toán (đã che secret) ở Cài đặt ▸ Chẩn đoán.
+- Cài đặt ▸ Chẩn đoán: phiên bản CLI, tương thích, phương thức bị tắt kèm lý do, trạng thái workflow engine.
 - Kiểm tra và cập nhật Muse Code CLI (Cài đặt ▸ CLI/Runtime, hoặc bảng Trạng thái): đọc manifest kênh phát hành, cập nhật bằng chính launcher chính thức (`.muse-launcher.ps1`).
 - Cài đặt Muse CLI (ghi qua chính CLI, có xác nhận), tài khoản, quyền, MCP/plugins/hooks, 24 theme giống TUI.
 - Xoá session: chuyển thư mục session vào Thùng rác của Windows (CLI không có lệnh xoá).
 - Dashboard khi mở app: lời chào, bắt đầu nhanh, hạn mức 5 giờ/tuần của cả tài khoản, workflow và tác vụ nền đang chạy, session gần đây.
-- Workflows: theo dõi nhiều workflow cùng lúc, tạm dừng/tiếp tục/huỷ, bỏ qua hoặc chạy lại từng bước.
+- Workflows: theo dõi nhiều workflow cùng lúc, tạm dừng/tiếp tục/huỷ, bỏ qua hoặc chạy lại từng bước; báo lý do khi Muse CLI tắt workflow.
 - File Explorer của dự án, chọn nhiều file/thư mục và tag vào chat (`@đường/dẫn`).
 - Giọng nói: nút micro (chuyển thành chữ bằng `muse voice transcribe`) và nút đọc to câu trả lời.
 - Ảnh và video: dán/kéo ảnh, đính kèm video mp4/mov, xem ảnh/video Muse tạo ngay trong chat và tải về; tạo video bằng skill `blender`.

@@ -1,6 +1,6 @@
-# Kiến trúc Muse Desktop (v0.4, đang phát triển)
+# Kiến trúc Muse Desktop (v0.5)
 
-Tài liệu mô tả mã nguồn hiện tại. Mọi chi tiết giao thức ở đây đã được đối chiếu với `src/shared/msp/msp.d.ts` (sinh từ Muse Code CLI 1.4.x).
+Tài liệu mô tả mã nguồn hiện tại (bản 0.5.0). Mọi chi tiết giao thức ở đây đã được đối chiếu với `src/shared/msp/msp.d.ts` (sinh từ Muse Code CLI 1.5.1; khác biệt với 1.4.28 ở [cli-compat.md](cli-compat.md)).
 
 ## Tổng quan
 

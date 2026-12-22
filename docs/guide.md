@@ -1,4 +1,4 @@
-# Hướng dẫn sử dụng Muse Desktop (v0.4)
+# Hướng dẫn sử dụng Muse Desktop (v0.5)
 
 Muse Desktop là giao diện cửa sổ cho Muse Code CLI. Mọi việc thực thi (model, công cụ, file) vẫn do CLI làm; Desktop hiển thị và gửi lệnh của bạn. Thao tác nào có thể dùng model (tính vào hạn mức) đều cần bạn bấm, và các thao tác tốn hạn mức ngoài lượt chat thường đều hỏi xác nhận trước.
 
@@ -10,6 +10,44 @@ App luôn mở ở Dashboard (tab đầu tiên, không đóng được):
 - Ô bắt đầu nhanh: gõ yêu cầu, chọn dự án, model và mức suy luận, rồi bấm **Bắt đầu** để mở session mới và gửi luôn.
 - Ô KPI: cửa sổ 5 giờ và hạn mức tuần của cả tài khoản, workflow đang chạy, tác vụ nền.
 - Workflow đang chạy và Session gần đây của mọi dự án. Bấm một dòng để mở session.
+
+## Hạn mức (vòng tròn cạnh nút Gửi)
+
+Trong khung chat, vòng tròn cạnh nút Gửi hiện % đã dùng của khối gần chạm hạn mức nhất (cửa sổ 5 giờ hoặc tuần). Màu thường dưới 70 %, cảnh báo từ 70 %, nguy hiểm từ 90 %. Số liệu là của cả tài khoản (mọi session, mọi đoạn chat) và giống hệt số ở Dashboard.
+
+- Di chuột lên vòng tròn để xem nhanh; bấm vào (hoặc gõ `/usage`) để ghim popover. Esc, bấm ra ngoài hoặc bấm lại vòng tròn để đóng.
+- Popover có khối 5 giờ và tuần (thanh %, giờ đặt lại theo múi giờ của bạn, kèm UTC±hh:mm), thời điểm lấy số liệu và nút **Làm mới**. Desktop tự làm mới mỗi 5 phút bằng `usage/refresh`, không dùng model.
+- **Dữ liệu cũ:** số liệu lấy từ lần chạy trước, lần làm mới gần nhất lỗi, hoặc cũ hơn 15 phút.
+- % có thể vượt 100 % nếu Muse CLI báo như vậy. Khối đã qua giờ đặt lại không hiện % tới khi có số liệu mới.
+- "Máy chủ chưa gửi số liệu" thường gặp ở đầu một cửa sổ mới, trước lượt dùng đầu tiên. Tài khoản không có gói đăng ký thì không có hạn mức 5 giờ và tuần.
+
+Token, chi phí và ngữ cảnh của session đang mở nằm trong bảng **Trạng thái** (bấm thanh "Ngữ cảnh" trên header).
+
+## Khi mất kết nối với Muse CLI
+
+Nếu `muse serve` thoát hoặc bị treo, thanh **Mất kết nối với Muse CLI. Đang kết nối lại** hiện dưới thanh tab, kèm lần thử và đếm ngược. Desktop thử lại sau 1, 2, 4, 8, 16, 30 giây; bấm **Kết nối lại ngay** để khỏi chờ. Hết 6 lần, Desktop báo lỗi kèm hướng dẫn.
+
+- Trong lúc chờ, tab và nội dung chat vẫn hiện (chỉ đọc).
+- Desktop **không tự gửi lại** yêu cầu nào. Lệnh đang chờ lúc mất kết nối được báo "không rõ kết quả"; tin nhắn chưa gửi được nằm lại trong khung soạn để bạn xem rồi gửi lại nếu cần.
+- Khi kết nối lại xong, các tab đang mở được đọc lại để hiện đúng những gì Muse CLI đã ghi.
+- Desktop kiểm tra kết nối định kỳ khi rảnh, không dùng model.
+
+## Quyền & Sandbox
+
+Cài đặt ▸ **Quyền & Sandbox** hiện quyền Muse CLI đang chạy với: sandbox (bật, tắt hoặc không khả dụng), tin cậy dự án, chế độ phê duyệt, mạng trong sandbox, và bảng theo từng dự án đã ghim (tin cậy, giới hạn của session gần nhất).
+
+- Mở rộng quyền (tắt sandbox, tin cậy mọi dự án, bật mạng trong sandbox, bật **Tự động cho phép**) luôn hỏi xác nhận. Tắt sandbox và bật Tự động cho phép còn phải tick ô "Tôi hiểu rủi ro…". Thu hẹp quyền áp dụng ngay.
+- Các thao tác cài skill/MCP/plugin, xoá session, cập nhật CLI, mở session trong terminal, đổi runtime dùng chung một hộp thoại xác nhận: nguồn, phiên bản, quyền, cảnh báo và thay đổi (secret đã che).
+- Mọi thao tác này được ghi vào nhật ký kiểm toán (đã che secret), xem ở Cài đặt ▸ Chẩn đoán ▸ **Nhật ký kiểm toán**. Chi tiết: [settings.md](settings.md#quyền--sandbox).
+
+## Chẩn đoán
+
+Cài đặt ▸ **Chẩn đoán**:
+
+- Phiên bản Muse CLI, trạng thái tương thích (tối thiểu 1.4.28, đã kiểm thử 1.5.1), quyền được cấp.
+- **Phương thức bị tắt:** chức năng Muse CLI không hỗ trợ và lý do (CLI cũ hơn, thiếu quyền, hoặc CLI báo không có phương thức này). Nút tương ứng trong app bị tắt kèm lý do.
+- **Workflows:** workflow engine khả dụng, chỉ khi được yêu cầu, tắt, khả dụng một phần hay không khả dụng, kèm lý do (chế độ `run.workflow_trigger_mode`, các method `workflow/*`).
+- Nhật ký thao tác với Muse CLI, stderr và nhật ký kiểm toán.
 
 ## Workflows
 
@@ -24,6 +62,10 @@ Sidebar ▸ **Workflows** (hoặc "Xem tất cả" trên Dashboard) liệt kê m
 | Chạy lại bước lỗi (hỏi xác nhận) | `workflow/childControl` `retry` | Có |
 
 Các lệnh chỉ là "đã nhận"; trạng thái mới hiện khi Muse CLI cập nhật workflow. Nếu bước vừa đổi lần chạy (attempt) trước khi lệnh tới, Desktop báo "Bước này vừa thay đổi, hãy thử lại" và không tự đoán lần chạy mới. Workflow của session chưa mở trên Desktop không hiện ở đây.
+
+- Tạm dừng và Huỷ nạp session mà không để Muse CLI tự chạy tiếp lượt bị gián đoạn, nên không dùng model.
+- Run của session chưa nạp (ví dụ sau khi Muse CLI khởi động lại) có nhãn **Chưa nạp**. Run không có id riêng không có nút điều khiển.
+- Khi Muse CLI tắt workflow, màn hình này hiện thông báo và lý do; xem thêm ở Cài đặt ▸ Chẩn đoán ▸ Workflows.
 
 ## File Explorer và tag file vào chat
 
