@@ -153,6 +153,9 @@ Checklist chạy một workflow thật trên CLI (tốn quota, chỉ chạy khi 
 
 - Item có danh sách `ModelVisibleContent` (`type: "image"`, `mediaType`, `path`, `sourceToolName`, `width`/`height`, `outputRef`). Bytes lấy bằng `item/readOutput { sessionId, itemId, outputRef: outputRef.id }` (lớp `read`), trả `encoding: "base64"`, `mediaType`, có phân trang `offsetBytes`/`lengthBytes` (tối đa 6 MiB mỗi lần). Không đổi giữa 1.4.28 và 1.5.1.
 
+- Task 24 (CHAT-05): Desktop hiện ảnh này trong khung chat qua `muse-media://toolimg/<sessionId>/<itemId>/<outputRef.id>`; main đọc mọi trang bằng `item/readOutput` (`offsetBytes` tăng theo số byte đã nhận, tới `eof`), chỉ nhận `encoding: "base64"` và `mediaType` PNG/JPEG/GIF/WebP, tối đa 32 MiB. Chỉ kiểm bằng unit test với host giả (provider echo không gọi công cụ nào nên không có `modelVisibleContent`).
+- Muse Video 2 (changelog 1.5.0) lưu video vào `generated_videos/` của thư mục làm việc. Schema 1.5.1 không có method hay item riêng cho video tạo ra; Desktop tìm đường dẫn trong text của câu trả lời và của công cụ như với ảnh. Câu chữ thật của một lượt Muse Video 2 **chưa xác minh** (tốn quota).
+
 ### 9. Schema hooks trong `settings/readSchema`
 
 - **Không có.** `settings/readSchema` (1.5.1) chỉ trả 16 key do host quản lý: `contributor_mode_enabled`, `model`, `permissions.default_profile`, `provider`, `reasoning_effort`, `run.system_prompt_append`, `run.workflow_trigger_mode`, các `skills.activation.*`, `tools.artifact.enabled`, `tools.web_fetch.enabled`, `tools.web_search.mode`, `tui.auto_session_title_enabled`. Có `sessionId` hay không cũng 16 key.

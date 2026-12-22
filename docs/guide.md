@@ -149,7 +149,11 @@ Mọi file đính kèm đi qua **Thư viện**: ảnh dán (Ctrl+V), file kéo t
 - **File khác** (pdf, txt, âm thanh…) vẫn lưu được trong Thư viện nhưng không gửi được trong chat: Muse CLI 1.5.1 chỉ nhận ảnh và video trong một lượt chat. Trong chế độ chọn, các file đó bị tắt kèm lý do; Desktop không chép chúng vào thư mục dự án.
 - Thư viện ghi lại lượt chat nào đã gửi file nào; file đang được chat dùng không xoá được. Khi một cuộc trò chuyện bị xoá vĩnh viễn khỏi Thùng rác, các tham chiếu của nó bị bỏ, file vẫn ở Thư viện.
 
-**Xem ảnh và video Muse tạo ra:** khi câu trả lời hoặc kết quả công cụ nhắc tới một file ảnh/video trong dự án (png, jpg, gif, webp, mp4, webm, mov; đường dẫn tuyệt đối hoặc tương đối với dự án, không có dấu cách), Desktop hiện ảnh hoặc trình phát ngay trong khung chat, có nút **Tải về** (chọn nơi lưu). Desktop chỉ hiện file nằm trong thư mục dự án của session đó.
+**Xem ảnh và video Muse tạo ra:** khi câu trả lời hoặc kết quả công cụ nhắc tới một file ảnh/video trong thư mục làm việc của chat (png, jpg, gif, webp, mp4, webm, mov), Desktop hiện ảnh hoặc trình phát ngay trong khung chat, có nút **Tải về** (chọn nơi lưu). Đường dẫn có thể tuyệt đối hoặc tương đối với thư mục làm việc; đường dẫn có dấu cách được nhận khi nằm trong dấu nháy (`"…"`, `` `…` ``), trong link Markdown, trong `file:///…`, hoặc là đường dẫn tuyệt đối. Video của **Muse Video 2** nằm trong `generated_videos/`: khi câu trả lời chỉ ghi tên file video, Desktop tìm cả trong thư mục đó. Chat chung dùng thư mục `%LOCALAPPDATA%\Muse Desktop\data\general`, nên ảnh/video Muse tạo trong chat chung cũng hiện. Ảnh mà công cụ trả về cho model (ví dụ ảnh chụp màn hình) hiện kèm nhãn "từ công cụ", có **Tải về**, kể cả khi file gốc không nằm trong thư mục làm việc (Desktop đọc ảnh từ Muse CLI, không đọc file trên đĩa).
+
+**File 3D (glb, fbx, usdz):** Desktop chưa có trình xem 3D; file hiện thành thẻ "Mô hình 3D" có **Mở** (mở bằng ứng dụng Windows gắn với loại file đó, ví dụ 3D Viewer hoặc Blender) và **Tải về**.
+
+Desktop chỉ hiện và chỉ phục vụ file có đường dẫn thật (sau khi theo link/junction) nằm trong thư mục làm việc của session đó; file ở ngoài không hiện.
 
 **Trình xem ảnh:** bấm vào ảnh (hoặc chuột phải ▸ **Xem ảnh**) để mở ảnh lớn. Cuộn chuột hoặc `+` `−` để phóng to/thu nhỏ quanh con trỏ, kéo hoặc phím mũi tên để di chuyển, `0` hoặc **Vừa khung** để thấy cả ảnh, `1` hoặc **100%** để xem kích thước thật (bấm đúp để đổi giữa hai chế độ), `Esc` để đóng. Thanh công cụ có **Sao chép** (png, jpg) và **Tải về**.
 

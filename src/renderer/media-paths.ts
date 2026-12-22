@@ -19,8 +19,10 @@
 const EXT = '(?:png|jpe?g|gif|webp|mp4|webm|mov|glb|fbx|usdz)';
 const END = `\\.${EXT}(?![A-Za-z0-9])`;
 const ABS = new RegExp(`[A-Za-z]:[\\\\/][^\\s"'\`<>|*?()\\[\\]]*?${END}`, 'gi');
-/** Absolute path whose folder or file names contain spaces (never across a quote, a newline or another drive letter). */
-const ABS_SPACED = new RegExp(`[A-Za-z]:[\\\\/](?:[^\\n"'\`<>|*?:\\\\/]+[\\\\/])*[^\\n"'\`<>|*?:\\\\/]*?${END}`, 'gi');
+/** One character of a folder/file name that may hold spaces: never a quote, newline, drive colon, or the end of a sentence/list item (`. `, `, `). */
+const SP = `(?:(?![.,;!?]\\s)[^\\n"'\`<>|*?:\\\\/])`;
+/** Absolute path whose folder or file names contain spaces. */
+const ABS_SPACED = new RegExp(`[A-Za-z]:[\\\\/](?:${SP}+[\\\\/])*${SP}*?${END}`, 'gi');
 const REL = new RegExp(`(?<![A-Za-z0-9_/\\\\:.@-])(?:\\.{1,2}[\\\\/])?(?:[A-Za-z0-9_@.-]+[\\\\/])*[A-Za-z0-9_@-][A-Za-z0-9_@.-]*${END}`, 'gi');
 const URL_RE = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi;
 /** `file:///E:/x/a%20b.png` (the one URL form that names a local file). */
@@ -71,7 +73,11 @@ export function extractMediaPaths(text: string, max = 6): string[] {
     add(p);
     return blank(m);
   });
-  for (const m of rest.match(ABS_SPACED) || []) if (/\s/.test(m)) add(m);
+  rest = rest.replace(ABS_SPACED, (m) => {
+    if (!/\s/.test(m)) return m;
+    add(m);
+    return blank(m);
+  });
   for (const m of rest.match(ABS) || []) add(m);
   rest = rest.replace(ABS, blank);
   for (const m of rest.match(REL) || []) add(m);
