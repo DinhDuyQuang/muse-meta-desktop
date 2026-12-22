@@ -136,8 +136,26 @@ export function servePid(mainPid: number): number | null {
 
 /** Ends a process the hard way, as a crash would. */
 export function killPid(pid: number): void {
-  if (process.platform === 'win32') execFileSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-  else process.kill(pid, 'SIGKILL');
+  if (process.platform !== 'win32') {
+    process.kill(pid, 'SIGKILL');
+    return;
+  }
+  try {
+    execFileSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+  } catch (e) {
+    // taskkill /T exits non-zero when a process of the tree ends while it walks it
+    // (launcher mode: cmd -> powershell -> muse-bin). Only a root still alive is a failure.
+    if (pidAlive(pid)) throw e;
+  }
+}
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Policy-checked read call through the preload bridge, exactly like the renderer. */

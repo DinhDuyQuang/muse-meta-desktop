@@ -39,6 +39,8 @@ const ENTRY_ID = /^[a-z0-9]{6,12}-[0-9a-f]{8}$/;
 const STORED = /^(session|view-\d{1,3})$/;
 const PROBE_ATTEMPTS = 20;
 const PROBE_DELAY_MS = 400;
+/** Error codes Windows gives for a rename of a directory with open handles. */
+const BUSY = new Set(['EBUSY', 'EPERM', 'EACCES']);
 const MAX_TITLE = 200;
 
 export interface TrashItem {
@@ -186,8 +188,7 @@ export class AppTrash {
         this.rename(dir, probe);
         renamed = true;
       } catch (e) {
-        const c = code(e);
-        if (c !== 'EBUSY' && c !== 'EPERM' && c !== 'EACCES') return { ok: false, reason: 'failed', error: errText(e) };
+        if (!BUSY.has(code(e) ?? '')) return { ok: false, reason: 'failed', error: errText(e) };
         await this.sleep(PROBE_DELAY_MS);
       }
     }
@@ -237,11 +238,23 @@ export class AppTrash {
       rmTree(entry);
       return { ok: false, reason: 'failed', error: errText(e) };
     }
-    try {
-      this.move(dir, join(entry, 'session'));
-    } catch (e) {
-      rmTree(entry);
-      return { ok: false, reason: 'failed', error: errText(e) };
+    // The probe passed, but a host that just started (or a session/read of an
+    // open tab) can open the folder again before the real move: retry the same way.
+    const target = join(entry, 'session');
+    for (let attempt = 1; ; attempt++) {
+      try {
+        this.move(dir, target);
+        break;
+      } catch (e) {
+        const busy = BUSY.has(code(e) ?? '') && exists(dir) && !exists(target);
+        if (busy && attempt < PROBE_ATTEMPTS) {
+          await this.sleep(PROBE_DELAY_MS);
+          continue;
+        }
+        rmTree(entry);
+        if (busy) return { ok: false, reason: 'inUse', error: 'Session đang được một tiến trình Muse khác mở (ví dụ terminal). Hãy đóng nó trước.' };
+        return { ok: false, reason: 'failed', error: errText(e) };
+      }
     }
     // View caches: best effort (the CLI rebuilds them if ever needed).
     const kept: TrashItem[] = [items[0]];

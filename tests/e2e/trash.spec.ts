@@ -33,7 +33,8 @@ async function deleteFromSidebar(page: Page, text: string, userData: string): Pr
   await expect(confirm).toContainText('tự xoá vĩnh viễn sau 7 ngày');
   await confirm.getByRole('button', { name: 'Chuyển vào Thùng rác' }).click();
   // A chat loaded on this host is released first by a host restart, so the list may blink meanwhile.
-  await expect.poll(() => entries(userData).length, { timeout: 30_000 }).toBe(1);
+  const errToast = page.locator('.toast.error');
+  await expect.poll(async () => entries(userData).length || ((await errToast.count()) ? await errToast.first().textContent() : 0), { timeout: 30_000 }).toBe(1);
   await expect(page.getByText(/Đã chuyển session vào Thùng rác/).last()).toBeVisible();
   await waitForHostReady(page);
   await expect(page.locator('aside.sidebar .recent-group')).toBeVisible();

@@ -102,6 +102,40 @@ describe('AppTrash.moveToTrash', () => {
     expect(existsSync(f.logPath)).toBe(true);
   });
 
+  it('a folder opened again between the probe and the move (fresh host, re-read tab) is retried, not failed', async () => {
+    const f = fixture();
+    const busy = Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
+    let refusals = 2;
+    const trash = new AppTrash(f.root, {
+      sleep: noSleep,
+      rename: (from, to) => {
+        if (from === f.dir && to.endsWith('session') && refusals-- > 0) throw busy;
+        renameSync(from, to);
+      },
+    });
+    const r = await trash.moveToTrash({ sessionId: ID, logPath: f.logPath }, f.museHome, general);
+    expect(r.ok).toBe(true);
+    expect(refusals).toBe(-1);
+    expect(existsSync(f.dir)).toBe(false);
+    expect(manifestOf(f.root, r.id!).state).toBe('trashed');
+  });
+
+  it('a folder that stays busy after the probe is reported as inUse, left in place, no entry kept', async () => {
+    const f = fixture();
+    const busy = Object.assign(new Error('busy'), { code: 'EBUSY' });
+    const trash = new AppTrash(f.root, {
+      sleep: noSleep,
+      rename: (from, to) => {
+        if (from === f.dir && !to.endsWith('.muse-desktop-probe')) throw busy;
+        renameSync(from, to);
+      },
+    });
+    const r = await trash.moveToTrash({ sessionId: ID, logPath: f.logPath }, f.museHome, general);
+    expect(r).toMatchObject({ ok: false, reason: 'inUse' });
+    expect(existsSync(f.logPath)).toBe(true);
+    expect(existsSync(f.root) ? readdirSync(f.root) : []).toEqual([]);
+  });
+
   it('across volumes (EXDEV): copies, verifies, then deletes the source', async () => {
     const f = fixture();
     const exdev = Object.assign(new Error('cross-device'), { code: 'EXDEV' });
