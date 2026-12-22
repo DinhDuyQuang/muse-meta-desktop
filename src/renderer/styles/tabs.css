@@ -2,8 +2,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 52px;
-  padding: 0 14px 0 18px;
+  height: var(--tabbar-h);
+  padding: 0 12px 0 14px;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
   position: relative;
@@ -17,7 +17,7 @@
   overflow-x: auto;
   scrollbar-width: none;
   min-width: 0;
-  padding: 6px 2px;
+  padding: 4px 4px;
 }
 
 .tabs-scroll::-webkit-scrollbar {
@@ -30,7 +30,8 @@
   gap: 8px;
   min-width: 0;
   max-width: 230px;
-  padding: 6px 8px 6px 12px;
+  min-height: var(--hit-min);
+  padding: var(--item-py) 8px var(--item-py) 12px;
   border-radius: var(--r-ctl);
   cursor: pointer;
   color: var(--muted);
@@ -43,8 +44,8 @@
 /* Home is not a tab: an icon button before the tabs, pressed while Home shows. */
 .tab-home {
   flex-shrink: 0;
-  width: 34px;
-  height: 34px;
+  width: var(--ctl-h);
+  height: var(--ctl-h);
   border-radius: var(--r-ctl);
 }
 

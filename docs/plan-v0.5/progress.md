@@ -10,9 +10,9 @@
 ## Đang dở
 
 Task 20 (Design tokens và mật độ, UI-04):
-- Đã làm: `design-system/muse-desktop/MASTER.md` sinh bằng `ui-ux-pro-max --design-system --persist` (MASTER chưa có trước đó, không dùng `--force`), thêm mục "Áp dụng cho Muse Desktop" với bảng token mật độ.
-- Bước tiếp theo: sửa `src/renderer/styles/tokens.css` (token `--hit-min`, `--ctl-h`, `--ctl-h-sm`, `--item-py`, `--pad-modal-x`, `--tabbar-h`, `--header-h`, giá trị Thoải mái gọn hơn 0.6), áp token vào `controls.css`, `sidebar.css`, `tabs.css`, `chat.css`, `modal.css`, `settings.css`; viết `tests/e2e/density.spec.ts` (zoom 100/125/150 %, hai mức, vùng bấm ≥ 32px, không tràn ngang, focus ring, ảnh chụp); cập nhật `docs/settings.md`, `docs/architecture.md`.
-- File đang sửa: `design-system/muse-desktop/MASTER.md`, `docs/plan-v0.5/progress.md`.
+- Đã làm: `design-system/muse-desktop/MASTER.md` sinh bằng `ui-ux-pro-max --design-system --persist` (MASTER chưa có trước đó, không dùng `--force`), thêm mục "Áp dụng cho Muse Desktop" với bảng token mật độ. Token mới trong `tokens.css` (`--hit-min`, `--ctl-h`, `--ctl-h-sm`, `--item-py`, `--pad-modal-x`, `--tabbar-h`, `--header-h`; Thoải mái gọn hơn 0.6) và đã áp vào `controls.css` (min-height control, `::after` mở vùng bấm cho control nhỏ), `sidebar.css`, `tabs.css`, `chat.css`, `modal.css`, `settings.css`; gợi ý "Mật độ" trong `Settings.tsx`. Chưa chạy test.
+- Bước tiếp theo: viết `tests/e2e/density.spec.ts` (zoom 100/125/150 %, hai mức, vùng bấm ≥ 32px, không tràn ngang, focus ring, ảnh chụp); cập nhật `docs/settings.md`, `docs/architecture.md`; chạy `npm test`, `npm run e2e`, `npm run build`.
+- File đang sửa: `tests/e2e/density.spec.ts`, `docs/settings.md`, `docs/architecture.md`.
 
 ## Chờ người dùng
 

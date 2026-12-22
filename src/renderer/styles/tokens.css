@@ -45,18 +45,27 @@
   --r-xl: 16px;
   --r-pill: 999px;
 
-  /* spacing (data-density) */
-  --gap: 14px;
-  --pad-card: 16px;
-  --pad-page-y: 26px;
-  --pad-page-x: 30px;
-  --row-py: 9px;
-  --nav-py: 8px;
-  --ctl-py: 7px;
-  --ctl-px: 14px;
+  /* density (data-density): "comfortable" is the default and already tighter
+     than 0.6; see design-system/muse-desktop/MASTER.md. Every control keeps a
+     hit area of at least --hit-min. */
+  --hit-min: 32px;
+  --ctl-h: 34px;
+  --ctl-h-sm: 30px;
+  --ctl-py: 6px;
+  --ctl-px: 13px;
+  --nav-py: 6px;
+  --item-py: 6px;
+  --row-py: 8px;
+  --gap: 12px;
+  --pad-card: 14px;
+  --pad-page-y: 22px;
+  --pad-page-x: 26px;
+  --pad-modal-x: 20px;
 
   /* layout */
-  --sidebar-w: 268px;
+  --sidebar-w: 256px;
+  --tabbar-h: 46px;
+  --header-h: 54px;
   --chat-width: 820px;
 
   /* motion (zeroed for reduced motion) */
@@ -96,14 +105,21 @@
 }
 
 :root[data-density='compact'] {
-  --gap: 10px;
-  --pad-card: 12px;
-  --pad-page-y: 18px;
-  --pad-page-x: 22px;
-  --row-py: 6px;
-  --nav-py: 6px;
+  --ctl-h: 32px;
+  --ctl-h-sm: 28px;
   --ctl-py: 5px;
-  --ctl-px: 11px;
+  --ctl-px: 10px;
+  --nav-py: 5px;
+  --item-py: 4px;
+  --row-py: 5px;
+  --gap: 8px;
+  --pad-card: 10px;
+  --pad-page-y: 16px;
+  --pad-page-x: 20px;
+  --pad-modal-x: 16px;
+  --sidebar-w: 236px;
+  --tabbar-h: 40px;
+  --header-h: 46px;
 }
 
 :root[data-chat-width='narrow'] {

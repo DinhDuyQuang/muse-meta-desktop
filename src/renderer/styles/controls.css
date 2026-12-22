@@ -8,6 +8,7 @@
   background: var(--surface);
   color: var(--fg);
   border-radius: var(--r-ctl);
+  min-height: var(--ctl-h);
   padding: var(--ctl-py) var(--ctl-px);
   white-space: nowrap;
   font-weight: 500;
@@ -58,15 +59,46 @@
 }
 
 .btn.small {
-  padding: 4px 11px;
+  min-height: var(--ctl-h-sm);
+  padding: 3px 10px;
   font-size: 0.9em;
 }
 
 .btn.tiny {
+  min-height: 0;
   padding: 2px 8px;
   font-size: 0.82em;
   border-radius: var(--r-xs);
   gap: 4px;
+}
+
+/* Small controls keep their look but get a hit area of at least --hit-min
+   (UI-04): an invisible ::after grows to --hit-min around the control. */
+.btn.small,
+.btn.tiny,
+.icon-btn.tiny,
+.link-btn,
+.chip-btn,
+.segmented button,
+.switch,
+.tab-close,
+.section-toggle {
+  position: relative;
+}
+
+.btn.small::after,
+.btn.tiny::after,
+.icon-btn.tiny::after,
+.link-btn::after,
+.chip-btn::after,
+.segmented button::after,
+.switch::after,
+.tab-close::after,
+.section-toggle::after {
+  content: '';
+  position: absolute;
+  inset-block: min(0px, calc((100% - var(--hit-min)) / 2));
+  inset-inline: min(0px, calc((100% - var(--hit-min)) / 2));
 }
 
 .btn.block {
@@ -80,8 +112,8 @@
   border: 0;
   background: transparent;
   color: var(--muted);
-  width: 32px;
-  height: 32px;
+  width: var(--hit-min);
+  height: var(--hit-min);
   border-radius: var(--r-sm);
   flex-shrink: 0;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -321,6 +353,7 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--r-ctl);
+  min-height: var(--ctl-h);
   padding: var(--ctl-py) 11px;
   min-width: 0;
   color: var(--fg);
@@ -340,6 +373,7 @@ textarea::placeholder {
 }
 
 .input.small {
+  min-height: var(--ctl-h-sm);
   padding: 3px 8px;
   font-size: 0.9em;
 }
@@ -363,7 +397,8 @@ input[type='checkbox'] {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--r-ctl);
-  padding: 5px 10px;
+  min-height: var(--ctl-h);
+  padding: 4px 10px;
   color: var(--muted);
   transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
@@ -404,7 +439,7 @@ input[type='checkbox'] {
 .segmented {
   display: inline-flex;
   flex-wrap: wrap;
-  padding: 3px;
+  padding: 2px;
   gap: 2px;
   border-radius: calc(var(--r-ctl) + 2px);
   background: var(--surface2);
@@ -417,7 +452,8 @@ input[type='checkbox'] {
   gap: 6px;
   border: 0;
   background: transparent;
-  padding: 5px 12px;
+  min-height: var(--ctl-h-sm);
+  padding: 3px 12px;
   border-radius: var(--r-sm);
   color: var(--muted);
   font-weight: 500;
@@ -429,7 +465,8 @@ input[type='checkbox'] {
 }
 
 .segmented.small button {
-  padding: 3px 9px;
+  min-height: calc(var(--ctl-h-sm) - 4px);
+  padding: 2px 9px;
   font-size: 0.9em;
 }
 
@@ -511,7 +548,7 @@ input[type='checkbox'] {
 .card {
   border: 1px solid var(--border);
   border-radius: var(--r-card);
-  padding: 10px 14px;
+  padding: calc(var(--pad-card) - 4px) var(--pad-card);
   background: var(--surface);
 }
 
@@ -564,7 +601,7 @@ input[type='checkbox'] {
   display: flex;
   align-items: center;
   gap: 18px;
-  padding: 12px 16px;
+  padding: calc(var(--pad-card) - 4px) var(--pad-card);
 }
 
 .ui-field + .ui-field {
@@ -696,6 +733,7 @@ input[type='checkbox'] {
   border: 1px solid transparent;
   background: transparent;
   border-radius: var(--r-sm);
+  min-height: var(--hit-min);
   padding: 4px 6px;
   color: inherit;
   display: inline-flex;
@@ -751,7 +789,8 @@ input[type='checkbox'] {
   border: 0;
   background: transparent;
   text-align: left;
-  padding: 7px 9px;
+  min-height: var(--ctl-h);
+  padding: var(--item-py) 9px;
   border-radius: var(--r-sm);
   color: var(--fg);
 }
@@ -823,7 +862,7 @@ input[type='checkbox'] {
   color: var(--muted);
   font-weight: 500;
   border-bottom: 1px solid var(--border);
-  padding: 7px 10px;
+  padding: calc(var(--row-py) - 1px) 10px;
   position: sticky;
   top: 0;
   background: var(--surface);
@@ -831,7 +870,7 @@ input[type='checkbox'] {
 
 .table td {
   border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-  padding: 7px 10px;
+  padding: calc(var(--row-py) - 1px) 10px;
   vertical-align: top;
 }
 

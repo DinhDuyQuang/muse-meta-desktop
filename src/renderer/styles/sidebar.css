@@ -6,8 +6,8 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 14px 12px 12px;
-  gap: 12px;
+  padding: var(--gap) 10px 10px;
+  gap: var(--gap);
 }
 
 /* The brand is the way back to Home. */
@@ -50,6 +50,7 @@
   background: transparent;
   color: var(--fg);
   text-align: left;
+  min-height: var(--ctl-h);
   padding: var(--nav-py) 10px;
   border-radius: var(--r-ctl);
   transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
@@ -149,7 +150,8 @@
   gap: 8px;
   border: 0;
   background: transparent;
-  padding: 6px 8px;
+  min-height: var(--hit-min);
+  padding: var(--item-py) 8px;
   text-align: left;
   color: var(--fg);
   border-radius: var(--r-sm);
@@ -203,7 +205,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 4px 5px 16px;
+  min-height: var(--hit-min);
+  padding: var(--item-py) 4px var(--item-py) 16px;
   border-radius: var(--r-sm);
   cursor: pointer;
   color: var(--muted);
@@ -347,7 +350,8 @@
 }
 
 .sidebar .dropdown-item {
-  padding: 6px 9px;
+  min-height: var(--hit-min);
+  padding: var(--item-py) 9px;
   font-size: 0.92em;
 }
 
@@ -401,8 +405,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
-  padding: 6px 10px;
+  min-height: calc(var(--ctl-h) + 4px);
+  padding: var(--item-py) 10px;
   border-radius: var(--r-ctl);
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease);
@@ -449,8 +453,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 6px 10px;
+  min-height: var(--ctl-h);
+  padding: var(--item-py) 10px;
   border: 1px dashed var(--border);
   border-radius: var(--r-ctl);
   background: transparent;

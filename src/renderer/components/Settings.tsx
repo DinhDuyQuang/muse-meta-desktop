@@ -445,7 +445,7 @@ function AppearanceTab() {
       </CardGroup>
 
       <div className="settings-group">
-        <Field label="Mật độ" hint="Gọn: khoảng cách nhỏ hơn, hiện được nhiều nội dung hơn.">
+        <Field label="Mật độ" hint="Gọn: nút, ô nhập, dòng danh sách và khoảng cách nhỏ hơn, hiện được nhiều nội dung hơn. Vùng bấm vẫn ít nhất 32 px.">
           <Segmented label="Mật độ" value={prefs.density} onChange={(v) => set({ density: v })} options={[{ value: 'comfortable', label: 'Thoải mái' }, { value: 'compact', label: 'Gọn' }]} />
         </Field>
         <Field label="Bo góc" hint="Độ bo của thẻ và nút.">
