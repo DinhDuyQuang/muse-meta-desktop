@@ -622,6 +622,119 @@
   padding: 2px;
 }
 
+/* ---------- usage ring (USG-01) ---------- */
+.usage-ring-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.usage-ring {
+  --ring-color: var(--accent);
+  display: block;
+}
+
+.usage-ring.tone-warning {
+  --ring-color: var(--yellow);
+}
+
+.usage-ring.tone-danger {
+  --ring-color: var(--red);
+}
+
+.usage-ring-track {
+  fill: none;
+  stroke: var(--surface2);
+  stroke-width: 3;
+}
+
+.usage-ring.tone-none .usage-ring-track {
+  stroke: var(--border);
+  stroke-dasharray: 2.4 2.4;
+}
+
+.usage-ring-value {
+  fill: none;
+  stroke: var(--ring-color);
+  stroke-width: 3;
+  stroke-linecap: round;
+  transition: stroke-dashoffset var(--dur-slow) var(--ease), stroke var(--dur-fast) var(--ease);
+}
+
+.usage-ring.old .usage-ring-value {
+  opacity: 0.55;
+}
+
+.usage-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: 312px;
+  max-width: calc(100vw - 48px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-lg);
+  padding: 12px 14px;
+  z-index: 45;
+  display: grid;
+  gap: 10px;
+  text-align: left;
+  animation: rise var(--dur-fast) var(--ease);
+}
+
+.usage-pop-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.usage-pop-head h3 {
+  margin: 0;
+  font-size: 0.95em;
+}
+
+.usage-pop-block .bar {
+  margin: 5px 0 3px;
+}
+
+.usage-pop-label {
+  font-weight: 600;
+}
+
+.usage-pop-pct {
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-pop-pct.tone-warning {
+  color: var(--yellow);
+}
+
+.usage-pop-pct.tone-danger {
+  color: var(--red);
+}
+
+.usage-pop-block.rolled .usage-pop-pct {
+  color: var(--muted);
+}
+
+.usage-pop p {
+  margin: 0;
+}
+
+.usage-pop-foot {
+  display: grid;
+  gap: 2px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.pill.usage-old {
+  margin-left: 4px;
+  color: var(--yellow);
+  background: color-mix(in srgb, var(--yellow) 12%, var(--surface));
+}
+
 .atts {
   display: flex;
   gap: 6px;

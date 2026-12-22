@@ -129,7 +129,8 @@ export function Kpi({
     <div className="ui-card kpi">
       {pct !== null || percent === null ? (
         <div className={`ring tone-${tone}`} role="img" aria-label={ringLabel || title} style={{ ['--pct' as string]: `${pct ?? 0}%` }}>
-          <span>{pct === null ? '—' : `${pct}%`}</span>
+          {/* The ring is clamped to 100; the text keeps the real value (the CLI may report > 100 %). */}
+          <span>{pct === null ? '—' : `${Math.round(percent!)}%`}</span>
         </div>
       ) : (
         <div className={`ring badge tone-${tone}`} aria-hidden="true">

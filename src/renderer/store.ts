@@ -16,6 +16,7 @@ import type {
   SnapshotState,
   SubscriptionUsage,
   TodoItem,
+  UsageRefreshResult,
   TurnError,
   TurnRef,
   UserInputRequestParams,
@@ -31,6 +32,7 @@ import { samePath } from './format';
 import type { TaskRow } from './tasks';
 import type { AutoKind } from '../shared/auto-model';
 import { classify as classifyInput, pick as pickAuto } from './auto-model';
+import { classifyRefresh, type UsageCheck } from './usage-model';
 
 // ---------------------------------------------------------------------------
 // State
@@ -81,7 +83,8 @@ export interface Toast {
   text: string;
 }
 
-export type Panel = null | 'usage' | 'status' | 'tasks';
+/** Right Sidebar panels. The allowance lives in the UsageRing popover next to the composer. */
+export type Panel = null | 'status' | 'tasks';
 /** What the main area shows. The app always opens on the Dashboard. */
 export type Screen = 'dashboard' | 'chat' | 'workflows' | 'tasks';
 export type ModalState =
@@ -201,11 +204,12 @@ export interface State {
   usage: SubscriptionUsage | null;
   usageFromCache: boolean;
   usageBusy: boolean;
-  /** Display name of the subscription tier, from usage/refresh. */
+  /** Display name of the subscription tier, from usage/refresh (never print `usage.tier`, the id). */
   usageTierName: string | null;
-  /** The provider answered but sent no usage object (e.g. a new window before first use). */
-  usageNoData: boolean;
-  usageCheckedAt: number | null;
+  /** Outcome of the last allowance check (src/renderer/usage-model.ts). */
+  usageCheck: UsageCheck | null;
+  /** The UsageRing popover is pinned open (click on the ring or /usage). */
+  usagePopover: boolean;
   /** CLI update check / update progress (shared by Settings and the status panel). */
   cliUpdate: { check: CliUpdateCheck | null; busy: 'checking' | 'updating' | null; result: CliUpdateResult | null };
   models: ModelListResult | null;
@@ -249,8 +253,8 @@ const initial: State = {
   usageFromCache: false,
   usageBusy: false,
   usageTierName: null,
-  usageNoData: false,
-  usageCheckedAt: null,
+  usageCheck: null,
+  usagePopover: false,
   cliUpdate: { check: null, busy: null, result: null },
   models: null,
   profiles: [],
@@ -606,7 +610,8 @@ function patchSessionRow(id: string, patch: Partial<Session>): void {
 export function handleNotification(method: string, p: any): void {
   switch (method) {
     case 'usage/changed':
-      setState({ usage: p as SubscriptionUsage, usageFromCache: false });
+      // A fresh observation from the host: the figures are current again.
+      setState({ usage: p as SubscriptionUsage, usageFromCache: false, usageCheck: { atMs: Date.now(), outcome: 'data' } });
       return;
     case 'session/started':
       upsertSessionRow(p.session);
@@ -756,26 +761,44 @@ export async function refreshAccount(): Promise<void> {
  * Asks the provider for the account's current allowance (`usage/refresh`):
  * one figure for the whole account, across every session and client, with
  * no session needed and no model turn. Falls back to the host's last
- * observation (`usage/read`) on CLIs without the refresh method.
+ * observation (`usage/read`) when the refresh is refused or rate limited.
+ * The outcome lands in `usageCheck` (no data, no subscription, error), so
+ * the ring and popover can say why figures are missing or old.
  */
 export async function refreshUsage(quiet = false): Promise<void> {
+  if (state.usageBusy) return;
   setState({ usageBusy: true });
   try {
-    const r = await read<{ usage?: SubscriptionUsage; tierName?: string; subscriptionActive?: boolean }>('usage/refresh', {});
-    if (r.ok) {
-      setState({ usageTierName: r.result.tierName ?? state.usageTierName, usageNoData: !r.result.usage, usageCheckedAt: Date.now() });
-      if (r.result.usage) {
-        setState({ usage: r.result.usage, usageFromCache: false });
-        void muse.prefs.set({ lastUsage: r.result.usage });
-      }
+    const r = await read<UsageRefreshResult>('usage/refresh', {});
+    const c = classifyRefresh(r, Date.now(), errorText);
+    if (c.tierName) setState({ usageTierName: c.tierName });
+    if (c.usage) {
+      setState({ usage: c.usage, usageFromCache: false, usageCheck: c.check });
+      void muse.prefs.set({ lastUsage: c.usage });
       return;
     }
-    const fb = await read<{ usage?: SubscriptionUsage }>('usage/read');
-    if (fb.ok && fb.result.usage) setState({ usage: fb.result.usage, usageFromCache: false });
-    else if (!quiet) toast(`Không đọc được hạn mức: ${errorText(r.error)}`, 'error');
+    if (c.check.outcome === 'error' || c.check.outcome === 'rateLimited') {
+      const fb = await read<{ usage?: SubscriptionUsage }>('usage/read');
+      if (fb.ok && fb.result.usage) {
+        setState({ usage: fb.result.usage, usageFromCache: false, usageCheck: { atMs: c.check.atMs, outcome: 'data' } });
+        return;
+      }
+      if (!quiet) {
+        if (c.check.outcome === 'rateLimited') toast(`Vừa làm mới hạn mức, thử lại sau ${Math.max(1, Math.ceil((c.check.retryAfterMs ?? 30_000) / 1000))} giây.`);
+        else toast(`Không đọc được hạn mức: ${c.check.error}`, 'error');
+      }
+      // Rate limited: the last figures stay as they were (not an error).
+      if (c.check.outcome === 'rateLimited' && state.usageCheck) return;
+    }
+    setState({ usageCheck: c.check });
   } finally {
     setState({ usageBusy: false });
   }
+}
+
+/** Opens (or closes) the UsageRing popover next to the composer; `/usage` opens it. */
+export function setUsagePopover(open: boolean): void {
+  setState({ usagePopover: open });
 }
 
 // ---------------------------------------------------------------------------

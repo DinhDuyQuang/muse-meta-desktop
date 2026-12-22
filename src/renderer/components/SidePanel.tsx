@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { act, read } from '../api';
-import { compact as fmtCompact, dateTime, num, relTime, untilTime, usageLimits } from '../format';
-import { compact as runCompact, confirmAction, refreshUsage, requestRecap, setState, stopAllTasks, toast, useStore, errorText } from '../store';
+import { compact as fmtCompact, dateTime, num, relTime } from '../format';
+import { compact as runCompact, confirmAction, requestRecap, setState, stopAllTasks, toast, useStore, errorText } from '../store';
 import { refreshTasks, taskSessionTitle, type TaskRow } from '../tasks';
 import { uuidv7 } from '../../shared/uuid';
 import { CliUpdateBox } from './CliUpdate';
@@ -16,84 +16,19 @@ function Bar({ pct, level }: { pct: number; level?: string }) {
   );
 }
 
-function UsagePanel() {
-  const usage = useStore((s) => s.usage);
-  const fromCache = useStore((s) => s.usageFromCache);
+/**
+ * Tokens and context of the open session. The account allowance (5 giờ / tuần)
+ * moved to the UsageRing popover next to the composer (USG-01).
+ */
+function SessionUsageSection() {
   const view = useStore((s) => (s.activeId ? s.views[s.activeId] : undefined));
   const tu = view?.tokenUsage;
   const ctx = view?.contextUsage;
 
-  const hostReady = useStore((s) => s.host.status === 'ready');
-  const busy = useStore((s) => s.usageBusy);
-  const tierName = useStore((s) => s.usageTierName);
-  const noData = useStore((s) => s.usageNoData);
-  const checkedAt = useStore((s) => s.usageCheckedAt);
-  // Re-render every 30 s so the reset countdowns stay current.
-  const [, tick] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => tick((n) => n + 1), 30_000);
-    return () => clearInterval(t);
-  }, []);
-  const limits = usageLimits(usage);
-
   return (
     <>
       <section>
-        <div className="row between">
-          <h3>Hạn mức của tài khoản</h3>
-          <button className="btn tiny ghost" onClick={() => void refreshUsage()} disabled={!hostReady || busy} title="Hỏi lại hạn mức hiện tại của tài khoản (usage/refresh, không gọi model, không cần session)">
-            {busy ? 'Đang kiểm tra…' : 'Kiểm tra lại'}
-          </button>
-        </div>
-        <p className="small muted">Tính chung cho mọi session và mọi đoạn chat của tài khoản (cả terminal), không theo từng session.</p>
-        {usage ? (
-          <>
-            <div className="kv">
-              <span>Gói</span>
-              <strong>{tierName || usage.tier}</strong>
-            </div>
-            {limits.map((l) => (
-              <div key={l.key} className={`usage-block limit ${l.stale ? 'stale' : ''}`}>
-                <div className="row between">
-                  <strong>{l.label}</strong>
-                  <span>
-                    {l.stale ? (
-                      <span className="muted">—</span>
-                    ) : (
-                      <>
-                        <strong>{l.usedPercent}%</strong> <span className="muted small">đã dùng · còn {Math.max(0, 100 - l.usedPercent)}%</span>
-                      </>
-                    )}
-                  </span>
-                </div>
-                <Bar pct={l.stale ? 0 : l.usedPercent} />
-                <div className="small muted">
-                  {l.stale
-                    ? `Đã qua thời điểm đặt lại (${dateTime(l.resetsAtMs)}). Số liệu mới sẽ có sau lượt chat kế tiếp.`
-                    : `Đặt lại sau ${untilTime(l.resetsAtMs)} · ${dateTime(l.resetsAtMs)}`}
-                </div>
-              </div>
-            ))}
-            <div className="small muted">
-              Số liệu lúc {dateTime(usage.observedAtMs)} ({relTime(usage.observedAtMs)}){fromCache ? ' · giá trị lưu từ lần chạy trước' : ''}
-              {checkedAt ? ` · kiểm tra lần cuối ${relTime(checkedAt)}` : ''}.
-            </div>
-            {noData && <div className="small muted">Lần kiểm tra gần nhất máy chủ chưa gửi số liệu (thường gặp ở đầu một cửa sổ mới, trước lượt dùng đầu tiên).</div>}
-          </>
-        ) : (
-          <p className="small muted">
-            {noData
-              ? 'Máy chủ chưa gửi số liệu cho gói của bạn. Điều này thường xảy ra ở đầu một cửa sổ mới, trước lượt dùng đầu tiên.'
-              : 'Chưa có số liệu. Bấm Kiểm tra lại.'}
-          </p>
-        )}
-        <p className="small muted note">
-          Muse chỉ công bố hai hạn mức: cửa sổ 5 giờ và hạn mức tuần, theo phần trăm đã dùng của cả tài khoản. Desktop tự kiểm tra mỗi 5 phút qua <code>usage/refresh</code> (không gọi model).
-        </p>
-      </section>
-
-      <section>
-        <h3>Session hiện tại</h3>
+        <h3>Token của session</h3>
         {view ? (
           <>
             <div className="kv">
@@ -236,6 +171,7 @@ function StatusPanel() {
           <p className="small muted">Chưa chọn session.</p>
         )}
       </section>
+      {activeId && <SessionUsageSection />}
       {view?.todo && view.todo.length > 0 && (
         <section>
           <h3>Việc cần làm</h3>
@@ -363,7 +299,7 @@ export function TasksPanel() {
 
 export function SidePanel() {
   const panel = useStore((s) => s.panel);
-  const title = panel === 'usage' ? 'Mức sử dụng' : panel === 'status' ? 'Trạng thái' : 'Tác vụ nền';
+  const title = panel === 'status' ? 'Trạng thái' : 'Tác vụ nền';
   return (
     <aside className="sidepanel" aria-label={title}>
       <div className="sidepanel-head">
@@ -373,7 +309,6 @@ export function SidePanel() {
         </button>
       </div>
       <div className="sidepanel-body">
-        {panel === 'usage' && <UsagePanel />}
         {panel === 'status' && <StatusPanel />}
         {panel === 'tasks' && <TasksPanel />}
       </div>

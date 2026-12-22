@@ -22,6 +22,7 @@ import {
   setModel,
   setPermissionProfile,
   setState,
+  setUsagePopover,
   sideChat,
   steer,
   stopAllTasks,
@@ -31,6 +32,7 @@ import {
   type Attachment,
 } from '../store';
 import { Dropdown } from './Menu';
+import { UsageRing } from './UsageRing';
 import { IconCpu, IconFile, IconFolder, IconMic, IconPaperclip, IconSend, IconShield, IconSpark, IconStop, IconVideo, IconX } from './Icons';
 
 interface Suggestion {
@@ -161,7 +163,7 @@ async function runSlash(raw: string, skills: SkillCatalogEntry[]): Promise<boole
       return true;
     case 'usage':
     case 'upgrade':
-      setState({ panel: 'usage' });
+      setUsagePopover(true);
       return true;
     case 'tasks':
       setState({ panel: 'tasks' });
@@ -669,6 +671,7 @@ export function Composer() {
             ]}
           />
           <div className="grow" />
+          <UsageRing />
           {running && text.trim() && (
             <button className="btn small ghost" title="Chèn vào lượt đang chạy (turn/steer)" onClick={() => { const t = text.trim(); setText(''); void steer(t); }}>
               Chèn ngay

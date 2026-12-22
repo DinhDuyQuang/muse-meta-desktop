@@ -1,6 +1,6 @@
-import { baseName, compact, dateTime, sessionTitle, untilTime, usageLevel, usageLimits } from '../format';
+import { baseName, compact, sessionTitle } from '../format';
 import { ensureLive, openInTerminal, setExplorerOpen, setState, useStore, type Panel } from '../store';
-import { IconBranch, IconFiles, IconFolder, IconGauge, IconInfo, IconTasks, IconTerminal } from './Icons';
+import { IconBranch, IconFiles, IconFolder, IconInfo, IconTasks, IconTerminal } from './Icons';
 import { StatusChip } from './ui';
 
 export function Header() {
@@ -9,7 +9,6 @@ export function Header() {
   const view = useStore((s) => (s.activeId ? s.views[s.activeId] : undefined));
   const project = useStore((s) => s.project);
   const projectBranch = useStore((s) => s.projectBranch);
-  const usage = useStore((s) => s.usage);
   const panel = useStore((s) => s.panel);
   const explorerOpen = useStore((s) => s.prefs?.explorerOpen ?? true);
 
@@ -18,7 +17,6 @@ export function Header() {
   const branch = view?.branch ?? row?.branch ?? (activeId ? null : projectBranch);
   const ctx = view?.contextUsage;
   const ctxPct = ctx?.windowTokens ? Math.min(100, Math.round((ctx.usedTokens / ctx.windowTokens) * 100)) : null;
-  const limits = usageLimits(usage);
 
   const toggle = (p: Panel) => setState((s) => ({ panel: s.panel === p ? null : p }));
 
@@ -50,7 +48,7 @@ export function Header() {
       </div>
       <div className="header-actions">
         {ctx && (
-          <button className="meter" title={`Ngữ cảnh: ${ctx.usedTokens.toLocaleString()} / ${ctx.windowTokens?.toLocaleString() ?? '∞'} tokens (${ctx.pressure})`} onClick={() => toggle('usage')}>
+          <button className="meter" title={`Ngữ cảnh: ${ctx.usedTokens.toLocaleString()} / ${ctx.windowTokens?.toLocaleString() ?? '∞'} tokens (${ctx.pressure})`} onClick={() => toggle('status')}>
             <span className="meter-label">Ngữ cảnh</span>
             <span className={`meter-bar ${ctx.pressure}`}>
               <span style={{ width: `${ctxPct ?? 0}%` }} />
@@ -58,29 +56,6 @@ export function Header() {
             <span className="meter-val">{ctxPct !== null ? `${ctxPct}%` : compact(ctx.usedTokens)}</span>
           </button>
         )}
-        {limits.length > 0 && (
-          <button
-            className="meter"
-            title={
-              'Mức dùng gói (lần quan sát gần nhất của Muse CLI)\n' +
-              limits.map((l) => `${l.label}: đã dùng ${l.usedPercent}% · ${l.stale ? 'đã qua thời điểm đặt lại' : `đặt lại sau ${untilTime(l.resetsAtMs)} (${dateTime(l.resetsAtMs)})`}`).join('\n')
-            }
-            onClick={() => toggle('usage')}
-          >
-            {limits.map((l) => (
-              <span key={l.key} className={`meter-seg ${l.stale ? 'stale' : ''}`}>
-                <span className="meter-label">{l.short}</span>
-                <span className={`meter-bar short ${usageLevel(l.usedPercent)}`}>
-                  <span style={{ width: `${l.stale ? 0 : Math.min(100, l.usedPercent)}%` }} />
-                </span>
-                <span className="meter-val">{l.stale ? '—' : `${l.usedPercent}%`}</span>
-              </span>
-            ))}
-          </button>
-        )}
-        <button className={`icon-btn ${panel === 'usage' ? 'on' : ''}`} title="Mức sử dụng (/usage)" aria-label="Mức sử dụng" onClick={() => toggle('usage')}>
-          <IconGauge />
-        </button>
         <button className={`icon-btn ${panel === 'status' ? 'on' : ''}`} title="Trạng thái (/status)" aria-label="Trạng thái" onClick={() => toggle('status')}>
           <IconInfo />
         </button>

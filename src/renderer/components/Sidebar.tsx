@@ -228,7 +228,8 @@ function ExplorerNavItem() {
 function ProfileCard() {
   const account = useStore((s) => s.account);
   const displayName = useStore((s) => s.prefs?.displayName ?? '');
-  const tier = useStore((s) => s.usageTierName || s.usage?.tier || '');
+  // The tier's display name from usage/refresh; `usage.tier` is an id, not for display.
+  const tier = useStore((s) => s.usageTierName || '');
   const hostReady = useStore((s) => s.host.status === 'ready');
   const activeId = useStore((s) => s.activeId);
   const name = profileName(displayName, account?.label) || 'Hồ sơ';

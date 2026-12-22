@@ -1,20 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReasoningEffort, Session } from '../../shared/msp/msp';
 import { EFFORTS } from '../commands';
-import { baseName, greeting, profileName, relTime, samePath, sessionTitle, untilTime, usageLimits, dateTime } from '../format';
+import { baseName, greeting, profileName, relTime, samePath, sessionTitle, untilTime } from '../format';
 import { draftDefaults, openSession, pickProject, quickStart, showScreen, useStore } from '../store';
+import { clockLabel, fmtPercent, userTimeZone, type UsageBlock } from '../usage-model';
 import { collectWorkflows, type WorkflowRun } from '../workflows';
 import { Dropdown } from './Menu';
 import { IconArrowRight, IconCpu, IconFolder, IconSpark } from './Icons';
 import { Kpi } from './ui';
+import { useUsageModel } from './UsageRing';
 
 const NO_IDS: string[] = [];
-
-function weekdayTime(ms: number): string {
-  const d = new Date(ms);
-  const days = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
-  return `${days[d.getDay()]} ${d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`;
-}
 
 function QuickStart() {
   const workspaces = useStore((s) => s.prefs?.workspaces ?? NO_IDS);
@@ -185,29 +181,27 @@ function RecentCard() {
 export function Dashboard() {
   const displayName = useStore((s) => s.prefs?.displayName ?? '');
   const account = useStore((s) => s.account);
-  const usage = useStore((s) => s.usage);
   const runsAll = useStore((s) => collectWorkflows(s.views, s.sessions));
   const tasks = useStore((s) => s.taskRows);
   const workspaces = useStore((s) => s.prefs?.workspaces ?? NO_IDS);
-  // Re-render every 30 s so reset countdowns and the greeting stay current.
-  const [, tick] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => tick((n) => n + 1), 30_000);
-    return () => clearInterval(t);
-  }, []);
+  // Same selector as the UsageRing; it also re-renders every 30 s (countdowns, greeting).
+  const usage = useUsageModel();
 
   const name = profileName(displayName, account?.label) || 'bạn';
   const runs = runsAll.filter((r) => r.active);
-  const limits = usageLimits(usage);
-  const win = limits.find((l) => l.key === 'window');
-  const week = limits.find((l) => l.key === 'weekly');
+  const tz = userTimeZone();
+  const win = usage.window && !usage.window.rolledOver ? usage.window : null;
+  const week = usage.weekly && !usage.weekly.rolledOver ? usage.weekly : null;
+  const old = usage.oldReason ? ' · dữ liệu cũ' : '';
   const steps = runs.reduce((a, r) => ({ done: a.done + r.done, total: a.total + r.total }), { done: 0, total: 0 });
   const runProjects = new Set(runs.map((r) => (r.workspace || '').toLowerCase()).filter(Boolean)).size;
   const summary = [
     `${runs.length} workflow đang chạy`,
     `${tasks.length} tác vụ nền`,
-    week && !week.stale ? `hạn mức tuần còn ${Math.max(0, 100 - week.usedPercent)}%` : 'hạn mức tuần: chưa có số liệu',
+    week ? `hạn mức tuần còn ${fmtPercent(week.remainingPercent)}` : 'hạn mức tuần: chưa có số liệu',
   ].join(' · ');
+  const hint = (b: UsageBlock | null) =>
+    b ? (b.rolledOver ? `Đã đặt lại lúc ${clockLabel(b.resetsAtMs, tz)}` : `Đặt lại ${clockLabel(b.resetsAtMs, tz)} (sau ${untilTime(b.resetsAtMs)})${old}`) : 'Chưa có số liệu hạn mức';
 
   return (
     <div className="screen dashboard">
@@ -233,19 +227,19 @@ export function Dashboard() {
 
         <div className="bento">
           <Kpi
-            title={win?.label || 'Cửa sổ 5 giờ'}
-            percent={win && !win.stale ? win.usedPercent : null}
-            ringLabel={win && !win.stale ? `Cửa sổ 5 giờ: đã dùng ${win.usedPercent}%` : 'Cửa sổ 5 giờ: chưa có số liệu'}
-            value={win && !win.stale ? `${Math.max(0, 100 - win.usedPercent)}% còn lại` : '—'}
-            hint={win ? (win.stale ? `Đã qua thời điểm đặt lại (${dateTime(win.resetsAtMs)})` : `Đặt lại sau ${untilTime(win.resetsAtMs)}`) : 'Chưa có số liệu hạn mức'}
+            title={usage.window?.label || 'Cửa sổ 5 giờ'}
+            percent={win ? win.usedPercent : null}
+            ringLabel={win ? `${win.label}: đã dùng ${fmtPercent(win.usedPercent)}` : 'Cửa sổ 5 giờ: chưa có số liệu'}
+            value={win ? `${fmtPercent(win.remainingPercent)} còn lại` : '—'}
+            hint={hint(usage.window)}
           />
           <Kpi
             title="Hạn mức tuần"
             tone="yellow"
-            percent={week && !week.stale ? week.usedPercent : null}
-            ringLabel={week && !week.stale ? `Hạn mức tuần: đã dùng ${week.usedPercent}%` : 'Hạn mức tuần: chưa có số liệu'}
-            value={week && !week.stale ? `${Math.max(0, 100 - week.usedPercent)}% còn lại` : '—'}
-            hint={week ? (week.stale ? 'Đã qua thời điểm đặt lại' : `Đặt lại ${weekdayTime(week.resetsAtMs)}`) : 'Chưa có số liệu hạn mức'}
+            percent={week ? week.usedPercent : null}
+            ringLabel={week ? `Hạn mức tuần: đã dùng ${fmtPercent(week.usedPercent)}` : 'Hạn mức tuần: chưa có số liệu'}
+            value={week ? `${fmtPercent(week.remainingPercent)} còn lại` : '—'}
+            hint={hint(usage.weekly)}
           />
           <Kpi
             title="Workflow đang chạy"
