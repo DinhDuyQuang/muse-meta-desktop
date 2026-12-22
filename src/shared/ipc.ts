@@ -192,8 +192,9 @@ export type ClipboardImage = { ok: true; mime: 'image/png' | 'image/jpeg' | 'ima
 
 export interface MediaFile {
   path: string;
+  /** `muse-media://file/…`; empty for `model` (3D files are not served, only opened or saved). */
   url: string;
-  kind: 'image' | 'video';
+  kind: 'image' | 'video' | 'model';
   size: number;
 }
 
@@ -829,6 +830,10 @@ export interface MuseApi {
     saveAs(sessionId: string, path: string): Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
     /** "Sao chép ảnh": main checks the file like `resolve` and puts the image (PNG/JPEG) on the clipboard. */
     copyImage(sessionId: string, path: string): Promise<{ ok: boolean; error?: string }>;
+    /** "Mở" a 3D file (GLB/FBX/USDZ) inside the session's workspace with the app Windows associates with it (CHAT-05). */
+    openArtifact(sessionId: string, path: string): Promise<{ ok: boolean; error?: string }>;
+    /** "Tải về" an image a tool returned (`item/readOutput` of `modelVisibleContent[].outputRef`); `name` is the tool's file name. */
+    saveToolImage(sessionId: string, itemId: string, ref: string, name: string): Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
   };
   /** Image edits of session images (CHAT-03): version chain, the edit turn's record, Desktop's copy of each edited image. */
   imageVersions: {

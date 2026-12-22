@@ -24,7 +24,7 @@ import { redact } from '../shared/redact';
 import type { McpSaveRequest, PluginOp, SkillAction, SkillInstallRequest, SkillRow } from '../shared/ipc';
 import { listDir, projectIcon, searchFiles } from './files';
 import { transcribe } from './voice';
-import { buildLibraryPayload, checkMedia, copyMediaImage, mediaUrl, registerVideo, resolveMedia, saveMediaAs, SCHEME, serveMedia, uploadVideo } from './media';
+import { buildLibraryPayload, checkMedia, copyMediaImage, mediaUrl, openArtifact, registerVideo, resolveMedia, saveMediaAs, saveToolImage, SCHEME, serveMedia, uploadVideo } from './media';
 import { ImageVersions } from './image-versions';
 import { sourceCopyOf } from '../shared/image-edit';
 import type { ImageChain, ImageNode, ImageVersion } from '../shared/ipc';
@@ -800,6 +800,14 @@ function registerIpc(): void {
   );
   // Decoded and re-encoded as PNG: the one image type every app pastes.
   ipcMain.handle('media:copyImage', (_e, sessionId: unknown, p: unknown) => copyMediaImage(host, sessionId, p, writeClipboardImage));
+  // CHAT-05: 3D files have no viewer in Desktop; the app Windows associates with the type opens them.
+  ipcMain.handle('media:openArtifact', (_e, sessionId: unknown, p: unknown) => openArtifact(host, sessionId, p, (file) => shell.openPath(file)));
+  ipcMain.handle('media:saveToolImage', (_e, sessionId: unknown, itemId: unknown, ref: unknown, name: unknown) =>
+    saveToolImage(host, sessionId, itemId, ref, name, async (n) => {
+      const pick = await dialog.showSaveDialog(win!, { title: 'Tải về', defaultPath: join(app.getPath('downloads'), n) });
+      return pick.canceled || !pick.filePath ? null : pick.filePath;
+    }),
+  );
 
   // Image edits (CHAT-03). The edit turn itself goes through turn/start from the renderer after the user confirmed.
   ipcMain.handle('image:chain', (_e, sessionId: unknown, p: unknown): ImageChain | null => {

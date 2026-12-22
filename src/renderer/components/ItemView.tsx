@@ -147,7 +147,10 @@ export function ItemView({ item, sessionId }: { item: Item; sessionId: string })
     }
     case 'toolCall': {
       const summary = toolArgSummary(item);
-      const mediaText = item.status === 'completed' ? [item.args || '', item.visibleOutput || ''].join('\n') : '';
+      // CHAT-05: paths in the arguments and result, plus the images the tool returned to the model.
+      const visible = item.status === 'completed' && Array.isArray(item.modelVisibleContent) ? item.modelVisibleContent : [];
+      const toolImages = visible.filter((c) => c.type === 'image' && c.outputRef?.availability === 'available' && c.outputRef.id).map((c) => ({ itemId: item.itemId, ref: c.outputRef!.id, path: c.path || '' }));
+      const mediaText = item.status === 'completed' ? [item.args || '', item.visibleOutput || '', ...visible.map((c) => (c.path ? `"${c.path}"` : ''))].join('\n') : '';
       return (
         <>
         <Collapsible
@@ -182,7 +185,7 @@ export function ItemView({ item, sessionId }: { item: Item; sessionId: string })
           {item.truncated && <FullOutput item={item} sessionId={sessionId} />}
           {item.failureReason && <div className="error-text small">{item.failureReason}</div>}
         </Collapsible>
-        {mediaText && <MediaPreview sessionId={sessionId} text={mediaText} />}
+        {(mediaText || toolImages.length > 0) && <MediaPreview sessionId={sessionId} text={mediaText} toolImages={toolImages} />}
         </>
       );
     }

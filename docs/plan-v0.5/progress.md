@@ -11,9 +11,9 @@
 
 - **Task 24 (CHAT-05)**, bắt đầu từ `40950dc`.
 - Kế hoạch: (1) `src/renderer/media-paths.ts`: đường dẫn có dấu cách trong `"…"`/`'…'`/`` `…` ``, link Markdown (`<…>`, `%20`), `file:///`, đường dẫn tuyệt đối có dấu cách, tên video trần thêm ứng viên `generated_videos/<tên>`, đuôi `.glb/.fbx/.usdz`; (2) `src/main/media.ts`: `checkMedia` nhận loại `model` (3D, không phục vụ qua URL), IPC `media:openArtifact` (chỉ 3D, `shell.openPath`), route `muse-media://toolimg/<session>/<item>/<ref>` đọc ảnh do tool trả về bằng `item/readOutput` (chỉ PNG/JPEG/GIF/WebP), `media:saveToolImage`; (3) `MediaPreview`/`ItemView`: thẻ 3D có Mở/Tải về, ảnh tool từ `modelVisibleContent`, đường dẫn của `modelVisibleContent` vào ứng viên; (4) test: `media-paths.test.ts`, `media.test.ts` (traversal, junction, chat chung, toolimg), E2E `artifacts.spec.ts` (video trong `generated_videos/` phát được trong chat chung, thẻ 3D Mở/Tải về, file ngoài thư mục không hiện).
-- Đã làm: chưa có code.
-- Bước tiếp theo: (1).
-- File đang sửa: `docs/plan-v0.5/progress.md`.
+- Đã làm (chưa test): (1) parser; (2) `media.ts` (`MediaKind` `model`, `VIDEO_DIR`, `resolveMedia` tra `generated_videos/` cho tên video trần, `openArtifact`, `readToolImage`/`saveToolImage`, route `toolimg`), IPC + preload; (3) `MediaPreview.tsx` (thẻ 3D, ảnh tool), `ItemView.tsx`, CSS `chat.css`. Ứng viên `generated_videos/` làm ở main, không ở parser (giữ kết quả parser cũ).
+- Bước tiếp theo: (4) test, rồi tài liệu (`docs/architecture.md`, `docs/cli-compat.md`, `docs/guide.md`).
+- File đang sửa: `tests/unit/media-paths.test.ts`, `tests/unit/media.test.ts`, `tests/e2e/artifacts.spec.ts`.
 
 ## Chờ người dùng
 

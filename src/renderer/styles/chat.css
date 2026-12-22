@@ -1149,6 +1149,44 @@
   outline-offset: -2px;
 }
 
+/* 3D files (CHAT-05): no viewer, a file card with Mở / Tải về. */
+.media-preview.model {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 10px;
+  min-width: min(100%, 340px);
+}
+
+.media-preview.model figcaption {
+  flex: 1;
+  min-width: 0;
+  border-top: 0;
+  padding-left: 0;
+}
+
+.media-file-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-ctl);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.media-file-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.media-file-text .small {
+  font-size: 0.9em;
+}
+
 /* ---------- Image viewer (CHAT-03) ---------- */
 .modal.dialog.lightbox {
   width: min(1400px, 100%);

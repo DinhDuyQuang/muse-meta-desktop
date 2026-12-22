@@ -30,7 +30,7 @@ const NOT_READY = 'Cơ sở dữ liệu chưa sẵn sàng.';
 const NO_RUN = 'Không còn lượt sửa ảnh nào đang chạy với mã này.';
 
 /** A file the session may show (src/main/media.ts `checkMedia`): inside the workspace, real path. */
-export type ResolveMedia = (sessionId: string, candidate: string) => Promise<{ path: string; mime: string; kind: 'image' | 'video'; size: number; root: string } | null>;
+export type ResolveMedia = (sessionId: string, candidate: string) => Promise<{ path: string; mime: string; kind: 'image' | 'video' | 'model'; size: number; root: string } | null>;
 
 interface Row {
   id: string;

@@ -94,6 +94,8 @@ const api: MuseApi = {
     resolve: (sessionId, candidates) => ipcRenderer.invoke('media:resolve', sessionId, candidates),
     saveAs: (sessionId, p) => ipcRenderer.invoke('media:saveAs', sessionId, p),
     copyImage: (sessionId, p) => ipcRenderer.invoke('media:copyImage', sessionId, p),
+    openArtifact: (sessionId, p) => ipcRenderer.invoke('media:openArtifact', sessionId, p),
+    saveToolImage: (sessionId, itemId, ref, name) => ipcRenderer.invoke('media:saveToolImage', sessionId, itemId, ref, name),
   },
   imageVersions: {
     chain: (sessionId, p) => ipcRenderer.invoke('image:chain', sessionId, p),
