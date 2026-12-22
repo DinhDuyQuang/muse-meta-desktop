@@ -4,7 +4,20 @@ import { basename, dirname, extname, isAbsolute, join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { DatabaseSync } from 'node:sqlite';
-import type { LibraryAddOne, LibraryAddResult, LibraryFilter, LibraryItem, LibraryKind, LibraryRefs, LibrarySize, LibrarySnapshot, LibrarySource, OpResult, TempOwner } from '../shared/ipc';
+import type {
+  LibraryAddOne,
+  LibraryAddResult,
+  LibraryFilter,
+  LibraryItem,
+  LibraryKind,
+  LibraryRefs,
+  LibraryReplaceResult,
+  LibrarySize,
+  LibrarySnapshot,
+  LibrarySource,
+  OpResult,
+  TempOwner,
+} from '../shared/ipc';
 
 /**
  * Muse Desktop's Library (LIB-01): files kept outside every project, in
@@ -251,21 +264,73 @@ export class LibraryStore {
     const name = cleanName(path);
     if (size <= 0) return { ok: false, error: `${name}: file rỗng.` };
     if (size > this.maxBytes) return { ok: false, error: `${name}: ${tooBig(this.maxBytes)}` };
-    const max = this.maxBytes;
-    return this.ingest(name, mimeOf(name), source, path, async (dst) => {
-      const hash = createHash('sha256');
-      let n = 0;
-      const tap = new Transform({
-        transform(chunk: Buffer, _enc, cb) {
-          n += chunk.length;
-          if (n > max) return cb(new Error(tooBig(max)));
-          hash.update(chunk);
-          cb(null, chunk);
-        },
-      });
-      await pipeline(createReadStream(path), tap, createWriteStream(dst, { flags: 'wx' }));
-      return { sha256: hash.digest('hex'), size: n };
-    });
+    return this.ingest(name, mimeOf(name), source, path, (dst) => copyHashed(path, dst, this.maxBytes));
+  }
+
+  /**
+   * "Thay file…" (LIB-03): the item keeps its id, name, tags and chat
+   * references but gets the content of `path`, so its sha256 changes and
+   * older analyses become stale. The old blob and thumbnail go (sha256 is
+   * UNIQUE, so no other item uses them). Refused when another item already
+   * has this content. The same content is a no-op (`unchanged`).
+   */
+  async replaceContent(id: unknown, path: unknown): Promise<LibraryReplaceResult> {
+    const db = this.db();
+    if (!db) return { ok: false, error: 'Cơ sở dữ liệu chưa sẵn sàng.' };
+    const old = this.row(id);
+    if (!old) return { ok: false, error: 'File này không còn trong Thư viện.' };
+    if (typeof path !== 'string' || !path || path.length > 4096 || path.includes('\0') || !isAbsolute(path)) return { ok: false, error: 'Đường dẫn file không hợp lệ.' };
+    const name = cleanName(path);
+    try {
+      const st = statSync(path);
+      if (!st.isFile()) return { ok: false, error: `${name}: không phải file.` };
+      if (st.size <= 0) return { ok: false, error: `${name}: file rỗng.` };
+      if (st.size > this.maxBytes) return { ok: false, error: `${name}: ${tooBig(this.maxBytes)}` };
+    } catch {
+      return { ok: false, error: `${name}: không đọc được file.` };
+    }
+    let task: TempTaskLike | null = null;
+    try {
+      task = this.temp.createTask({ kind: 'library-import', label: name });
+      const tmp = task.file('blob', 'working');
+      const { sha256, size } = await copyHashed(path, tmp, this.maxBytes);
+      if (sha256 === old.sha256) return { ok: true, item: toItem(old), unchanged: true };
+      const other = this.rowBySha(db, sha256);
+      if (other) return { ok: false, error: `Nội dung này đã có trong Thư viện ("${other.name}").` };
+      const blob = this.blobPath(sha256);
+      if (!existsSync(blob)) {
+        mkdirSync(dirname(blob), { recursive: true });
+        place(tmp, blob);
+      }
+      const mime = mimeOf(name) === 'application/octet-stream' ? old.mime : mimeOf(name);
+      const kind = kindOf(mime);
+      const thumb = kind === 'image' ? this.writeThumb(sha256, blob, mime) : null;
+      db.prepare('UPDATE library_items SET sha256 = ?, mime = ?, kind = ?, size = ?, source_path = ?, updated_at = ?, thumb = ? WHERE id = ?').run(
+        sha256,
+        mime,
+        kind,
+        size,
+        path,
+        this.now().toISOString(),
+        thumb,
+        old.id,
+      );
+      for (const p of [this.blobPath(old.sha256), this.thumbPath(old.sha256)]) {
+        try {
+          rmSync(p, { force: true });
+        } catch {
+          /* an orphan file only takes space */
+        }
+      }
+      return { ok: true, item: toItem(this.row(old.id)!), unchanged: false };
+    } catch (e) {
+      return { ok: false, error: `${name}: ${errText(e)}` };
+    } finally {
+      if (task) {
+        task.release();
+        this.temp.remove(task.id);
+      }
+    }
   }
 
   /** Adds pasted bytes (base64); same content returns the existing item. */
@@ -386,6 +451,8 @@ export class LibraryStore {
     const n = this.refCount(r.id);
     if (n > 0) return { ok: false, refs: n, error: `File đang được ${n} lượt chat dùng nên không xoá được.` };
     db.prepare('DELETE FROM library_items WHERE id = ?').run(r.id);
+    // Its analyses (LIB-03) describe a file that is gone.
+    db.prepare('DELETE FROM analysis WHERE attachment_id = ?').run(r.id);
     // sha256 is UNIQUE, so no other item shares the blob.
     for (const p of [this.blobPath(r.sha256), this.thumbPath(r.sha256)]) {
       try {
@@ -539,6 +606,22 @@ export class LibraryStore {
       return null;
     }
   }
+}
+
+/** Streams `src` into the new file `dst`, hashing it; fails past `max` bytes. */
+async function copyHashed(src: string, dst: string, max: number): Promise<{ sha256: string; size: number }> {
+  const hash = createHash('sha256');
+  let n = 0;
+  const tap = new Transform({
+    transform(chunk: Buffer, _enc, cb) {
+      n += chunk.length;
+      if (n > max) return cb(new Error(tooBig(max)));
+      hash.update(chunk);
+      cb(null, chunk);
+    },
+  });
+  await pipeline(createReadStream(src), tap, createWriteStream(dst, { flags: 'wx' }));
+  return { sha256: hash.digest('hex'), size: n };
 }
 
 /** Atomic move into `blobs/`; another drive (EXDEV) falls back to copy + delete. */

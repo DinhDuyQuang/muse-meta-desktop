@@ -33,6 +33,7 @@ import {
   openLibraryPicker,
   toAttachment,
   loadLibrary,
+  loadAnalysis,
   type AttachmentRef,
 } from '../store';
 import { Dropdown } from './Menu';
@@ -248,8 +249,17 @@ export function Composer() {
   const mentionSeed = useStore((s) => s.composerMentions);
   const attachSeed = useStore((s) => s.composerAttach);
   const autoModel = useStore((s) => s.prefs?.autoModel);
+  const analyses = useStore((s) => s.analyses);
   const [text, setText] = useState('');
   const [atts, setAtts] = useState<AttachmentRef[]>(NO_ATTS);
+  // Chips offer "Kèm phân tích" only for a file with a current analysis that still matches its content (LIB-03).
+  useEffect(() => {
+    for (const a of atts) if (!getState().analyses[a.attachmentId]) void loadAnalysis(a.attachmentId);
+  }, [atts]);
+  const hasCurrentAnalysis = (id: string) => {
+    const cur = analyses[id]?.current;
+    return !!cur?.content && !cur.stale;
+  };
   const [mentions, setMentions] = useState<string[]>(NO_MENTIONS);
   const [fromVoice, setFromVoice] = useState(false);
   const [rec, setRec] = useState<'idle' | 'recording' | 'transcribing'>('idle');
@@ -589,6 +599,18 @@ export function Composer() {
                 {a.kind === 'image' ? <img className="att-thumb" src={libraryUrl(a.attachmentId)} alt="" /> : <IconVideo size={14} />}
                 <span className="att-name">{a.name}</span>
                 {a.kind === 'video' && <span className="muted">{sizeText(a.size)}</span>}
+                {hasCurrentAnalysis(a.attachmentId) && (
+                  <button
+                    type="button"
+                    className={`att-analysis ${a.withAnalysis ? 'on' : ''}`}
+                    aria-pressed={!!a.withAnalysis}
+                    aria-label={`Kèm phân tích: ${a.name}`}
+                    title={a.withAnalysis ? 'Bản phân tích hiện hành được thêm vào tin nhắn' : 'Thêm bản phân tích hiện hành của file vào tin nhắn'}
+                    onClick={() => setAtts((x) => x.map((k) => (k.attachmentId === a.attachmentId ? { ...k, withAnalysis: !k.withAnalysis } : k)))}
+                  >
+                    <IconSpark size={12} /> Kèm phân tích
+                  </button>
+                )}
                 <button className="icon-btn tiny" aria-label={`Bỏ ${a.name}`} onClick={() => setAtts((x) => x.filter((k) => k.attachmentId !== a.attachmentId))}>
                   <IconX size={12} />
                 </button>

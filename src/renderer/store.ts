@@ -22,6 +22,7 @@ import type {
   UserInputRequestParams,
 } from '../shared/msp/msp';
 import type {
+  AnalysisHistory,
   CliFilesSnapshot,
   CliUpdateCheck,
   CliUpdateResult,
@@ -50,7 +51,9 @@ import { classify as classifyInput, pick as pickAuto } from './auto-model';
 import { classifyRefresh, type UsageCheck } from './usage-model';
 import { afterRead, pageGap, spliceGap, type GapPage, type ViewEvent } from './view-gap';
 import { afterClose, afterOpen, normalize, showHome as homeNav, type ActiveView, type Nav } from './nav';
-import { hasOwnPreview, placeOf, previewText, wsKey } from './session-groups';
+import { hasOwnPreview, isHiddenRoot, placeOf, previewText, wsKey } from './session-groups';
+import { ANALYSIS_PROMPT, withAnalyses } from '../shared/analysis';
+import { partFor } from '../shared/attachments';
 
 export { wsKey };
 
@@ -241,6 +244,10 @@ export interface State {
   wsLists: Record<string, WsList>;
   /** `<data>/general` (path only; main creates the folder on the first general chat). '' until known. */
   generalDir: string;
+  /** `<data>/analysis`: hidden analysis sessions (LIB-03) never show in the sidebar, Lịch sử or Home. '' until known. */
+  analysisDir: string;
+  /** Analysis versions of Library files, by item id (loaded on demand). */
+  analyses: Record<string, AnalysisHistory>;
   /** Cached previews of sessions whose list row has no text (src/main/previews.ts). */
   previews: Record<string, SessionPreview>;
   tabs: Tab[];
@@ -303,6 +310,8 @@ const initial: State = {
   sessions: [],
   wsLists: {},
   generalDir: '',
+  analysisDir: '',
+  analyses: {},
   previews: {},
   tabs: [],
   activeTab: null,
@@ -640,7 +649,7 @@ function sessionFacts(s: Session): Partial<SessionView> {
 
 /** Which sidebar list a session belongs to (session-groups.ts): a pinned project key, RECENT_KEY, or none. */
 function groupOf(s: State, row: Session): string | null {
-  const place = placeOf(row, { pinned: s.prefs?.workspaces || [], generalDir: s.generalDir, deleted: s.deleted });
+  const place = placeOf(row, { pinned: s.prefs?.workspaces || [], generalDir: s.generalDir, hiddenRoots: hiddenRoots(s), deleted: s.deleted });
   return !place ? null : 'project' in place ? place.project : RECENT_KEY;
 }
 
@@ -672,6 +681,12 @@ function patchSessionRow(id: string, patch: Partial<Session>): void {
 }
 
 export function handleNotification(method: string, p: any): void {
+  // Hidden analysis sessions (LIB-03) have no view: their events end here.
+  const run = typeof p?.sessionId === 'string' ? analysisRuns.get(p.sessionId) : undefined;
+  if (run) {
+    onAnalysisEvent(p.sessionId, run, method, p);
+    return;
+  }
   switch (method) {
     case 'usage/changed':
       // A fresh observation from the host: the figures are current again.
@@ -779,9 +794,10 @@ export async function bootstrap(): Promise<void> {
   // The general chat folder's path, for grouping; the folder itself is created on the first general chat.
   const sep = paths.dataRoot.includes('\\') ? '\\' : '/';
   const generalDir = paths.dataRoot.replace(/[\\/]+$/, '') + sep + 'general';
+  const analysisDir = paths.dataRoot.replace(/[\\/]+$/, '') + sep + 'analysis';
   // NAV-01: always Home with no tab. The `openTabs`/`activeTabIndex` values a
   // previous version saved are neither read nor written (they stay in state.json).
-  setState({ prefs, cliFiles, host, db, generalDir, tabs: [], activeTab: null, activeView: 'home' });
+  setState({ prefs, cliFiles, host, db, generalDir, analysisDir, tabs: [], activeTab: null, activeView: 'home' });
   const onHost = (h: HostState) => {
     const wasReady = state.host.status === 'ready';
     const wasReconnecting = state.host.status === 'reconnecting';
@@ -793,6 +809,8 @@ export async function bootstrap(): Promise<void> {
       void onHostReady();
     }
     if (h.status !== 'ready' && wasReady) {
+      // A running analysis cannot finish on a host that is gone.
+      abortAnalyses('Mất kết nối Muse CLI trong lúc phân tích.');
       // Host gone: every live view falls back to read mode.
       setState((s) => {
         const views: Record<string, SessionView> = {};
@@ -1213,9 +1231,11 @@ function updateActiveTab(patch: Partial<Tab>): void {
 /** Latest root sessions of every project for Home (one read-only `session/list`). */
 export async function loadRecentSessions(): Promise<void> {
   if (state.host.status !== 'ready') return;
-  const r = await read<{ sessions: Session[] }>('session/list', { limit: 12 });
+  // A few more than shown: hidden analysis sessions (LIB-03) are dropped.
+  const r = await read<{ sessions: Session[] }>('session/list', { limit: 24 });
   if (!r.ok) return;
-  const rows = r.result.sessions.filter((x) => (!x.kind || x.kind === 'root') && !state.deleted.includes(x.sessionId));
+  const hidden = hiddenRoots(state);
+  const rows = r.result.sessions.filter((x) => (!x.kind || x.kind === 'root') && !state.deleted.includes(x.sessionId) && !isHiddenRoot(x.workspaceRoot, hidden)).slice(0, 12);
   mergeRows(rows);
   const ids = rows.map((x) => x.sessionId);
   if (ids.join() !== state.recentIds.join()) setState({ recentIds: ids.length ? ids : NO_IDS });
@@ -1634,6 +1654,191 @@ export function confirmRemoveLibraryItem(item: LibraryItem, onRemoved?: () => vo
   });
 }
 
+// ---------------------------------------------------------------------------
+// Attachment analysis (LIB-03)
+// ---------------------------------------------------------------------------
+
+/** Folders whose sessions never show in the sidebar, Lịch sử or Home: the analysis folder. */
+export function hiddenRoots(s: State): string[] {
+  return s.analysisDir ? [s.analysisDir] : [];
+}
+
+/** One analysis in flight: its hidden session, the version being produced, and the reply seen so far. */
+interface AnalysisRunState {
+  analysisId: string;
+  itemId: string;
+  name: string;
+  /** Text of the last completed agent message seen live (fallback when session/read has none). */
+  lastText: string | null;
+  /** Resolves once turn/start answered and the run facts were recorded. */
+  started: Promise<void>;
+  markStarted: () => void;
+  settled: boolean;
+}
+
+/** Hidden analysis sessions by session id. */
+const analysisRuns = new Map<string, AnalysisRunState>();
+
+/** Reads every version of an item's analysis (no model use). */
+export async function loadAnalysis(itemId: string): Promise<AnalysisHistory | null> {
+  try {
+    const h = await muse.analysis.history(itemId);
+    setState((s) => ({ analyses: { ...s.analyses, [itemId]: h } }));
+    return h;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * "Phân tích" / "Phân tích lại" of a Library file: always confirmed with the
+ * model badge first (it uses quota). Only images and videos (what a chat turn
+ * can carry, src/shared/attachments.ts).
+ */
+export function confirmAnalyze(item: LibraryItem): void {
+  const part = partFor(item);
+  if (!part.ok) {
+    toast(part.reason, 'error');
+    return;
+  }
+  const h = state.analyses[item.id];
+  const again = !!h?.versions.length;
+  const next = (h?.versions[0]?.version ?? 0) + 1;
+  confirmAction({
+    title: again ? 'Phân tích lại file' : 'Phân tích file',
+    risk: 'read',
+    usesModel: true,
+    body:
+      `Muse Desktop mở một cuộc trò chuyện riêng (không hiện ở sidebar, Lịch sử hay Trang chủ), gửi "${item.name}" kèm một yêu cầu phân tích cố định, ` +
+      `rồi lưu câu trả lời thành phiên bản ${next}.${again ? ' Các phiên bản cũ được giữ lại.' : ''} Lượt này dùng model và tính vào mức sử dụng.`,
+    details: [`File: ${item.name}`, `Yêu cầu: ${ANALYSIS_PROMPT}`],
+    confirmLabel: again ? 'Phân tích lại' : 'Phân tích',
+    onConfirm: () => runAnalysis(item),
+  });
+}
+
+/** After the confirmation: a new version `running`, a hidden session in `<data>/analysis`, one turn with the file. */
+async function runAnalysis(item: LibraryItem): Promise<void> {
+  const h = state.host;
+  if (h.status !== 'ready') {
+    toast('Muse CLI chưa sẵn sàng, chưa phân tích được.', 'error');
+    return;
+  }
+  const b = await muse.analysis.begin(item.id, ANALYSIS_PROMPT);
+  if (!b.ok) {
+    toast(`Không bắt đầu được phân tích: ${b.error}`, 'error');
+    void loadAnalysis(item.id);
+    return;
+  }
+  const analysisId = b.analysis.id;
+  void loadAnalysis(item.id);
+  let sid: string | null = null;
+  const broke = async (msg: string) => {
+    const run = sid ? analysisRuns.get(sid) : undefined;
+    if (run) {
+      run.markStarted();
+      // The host went away meanwhile: abortAnalyses already settles this run.
+      if (run.settled) return;
+      run.settled = true;
+      analysisRuns.delete(sid!);
+    }
+    await muse.analysis.fail(analysisId, msg);
+    toast(`Phân tích "${item.name}" không thành công: ${msg}`, 'error');
+    await loadAnalysis(item.id);
+  };
+  try {
+    const dir = await muse.chat.analysisDir();
+    if (dir && !samePath(dir, state.analysisDir)) setState({ analysisDir: dir });
+    const modelId = draftDefaults().modelId;
+    const s = await act<{ session: Session }>('session/start', { commandId: uuidv7(), workspaceRoot: dir, ...(modelId ? { modelId } : {}) });
+    if (!s.ok) return void (await broke(`không tạo được phiên phân tích (${errorText(s.error)})`));
+    sid = s.result.session.sessionId;
+    let markStarted = () => {};
+    const started = new Promise<void>((resolve) => (markStarted = resolve));
+    analysisRuns.set(sid, { analysisId, itemId: item.id, name: item.name, lastText: null, started, markStarted, settled: false });
+    await muse.analysis.setRun(analysisId, { sessionId: sid, modelId: s.result.session.modelId ?? modelId, cliVersion: h.init.serverInfo?.version || h.cli.version });
+    const payload = await muse.library.buildPayload([item.id], sid);
+    if (!payload.ok) return void (await broke(payload.error || 'không gửi được file'));
+    const t = await act<{ turnId: string }>('turn/start', { commandId: uuidv7(), sessionId: sid, input: [{ type: 'text', text: ANALYSIS_PROMPT }, ...payload.parts] });
+    if (!t.ok) return void (await broke(errorText(t.error)));
+    await muse.analysis.setRun(analysisId, { sessionId: sid, turnId: t.result.turnId });
+    analysisRuns.get(sid)?.markStarted();
+  } catch (e) {
+    await broke(e instanceof Error ? e.message : String(e));
+  }
+}
+
+/** Events of a hidden analysis session: remember the reply; the turn's end settles the version. */
+function onAnalysisEvent(sessionId: string, run: AnalysisRunState, method: string, p: any): void {
+  if (method === 'item/completed' && p.item?.kind === 'agentMessage' && typeof p.item.text === 'string' && p.item.text.trim()) run.lastText = p.item.text;
+  else if (method === 'approval/requested' || method === 'userInput/requested') {
+    // Nobody sees this session: stop the turn instead of waiting for an answer forever.
+    void act('turn/interrupt', { commandId: uuidv7(), sessionId });
+    void settleAnalysis(sessionId, run, { failed: 'model muốn chạy công cụ hoặc hỏi lại, phân tích đã dừng.' });
+  } else if (method === 'turn/completed') void settleAnalysis(sessionId, run, p);
+}
+
+async function settleAnalysis(sessionId: string, run: AnalysisRunState, p: { terminal?: string; error?: { message?: string }; failed?: string }): Promise<void> {
+  if (run.settled) return;
+  run.settled = true;
+  await run.started;
+  analysisRuns.delete(sessionId);
+  let error = p.failed ?? (p.terminal && p.terminal !== 'completed' ? p.error?.message || `lượt phân tích kết thúc (${p.terminal})` : null);
+  if (!error) {
+    const text = (await lastAgentText(sessionId)) ?? run.lastText;
+    if (text) {
+      const r = await muse.analysis.complete(run.analysisId, text);
+      if (r.ok) toast(`Đã phân tích xong "${run.name}".`, 'ok');
+      else error = r.error || 'không lưu được kết quả';
+    } else error = 'không đọc được câu trả lời của model';
+  }
+  if (error) {
+    await muse.analysis.fail(run.analysisId, error);
+    toast(`Phân tích "${run.name}" không thành công: ${error}`, 'error');
+  }
+  await loadAnalysis(run.itemId);
+}
+
+/** Text of the last agent message of a session (`session/read`, read-only). */
+async function lastAgentText(sessionId: string): Promise<string | null> {
+  const r = await read<{ history: SessionHistory; viewCursor: string }>('session/read', { sessionId, excludeItems: false });
+  if (!r.ok) return null;
+  const v = await foldHistory(sessionId, r.result.history, r.result.viewCursor);
+  const items = v.items ?? {};
+  for (const id of [...(v.order ?? [])].reverse()) {
+    const it = items[id] as (Item & { text?: string }) | undefined;
+    if (it?.kind === 'agentMessage' && typeof it.text === 'string' && it.text.trim()) return it.text;
+  }
+  return null;
+}
+
+/** Host gone or restarted: analyses in flight can no longer finish. */
+function abortAnalyses(reason: string): void {
+  for (const [sid, run] of [...analysisRuns]) void settleAnalysis(sid, run, { failed: reason });
+}
+
+/** "Thay file…": confirmed, then main opens the file dialog; the new content makes older analyses stale. */
+export function confirmReplaceLibraryContent(item: LibraryItem): void {
+  confirmAction({
+    title: 'Thay nội dung file',
+    risk: 'write',
+    body:
+      `Chọn file mới cho "${item.name}". Tên, tag và các lượt chat đã gửi file này giữ nguyên; nội dung cũ bị xoá khỏi Thư viện. ` +
+      'Các bản phân tích cũ vẫn được giữ và được đánh dấu "cũ" vì không còn khớp nội dung.',
+    details: [`File: ${item.name}`, `SHA-256 hiện tại: ${item.sha256.slice(0, 16)}…`],
+    confirmLabel: 'Chọn file mới…',
+    onConfirm: async () => {
+      const r = await muse.library.replaceContent(item.id);
+      if (!r.ok) {
+        if (!r.canceled) toast(`Không thay được nội dung: ${r.error}`, 'error');
+        return;
+      }
+      toast(r.unchanged ? 'File đã chọn có cùng nội dung, không có gì thay đổi.' : `Đã thay nội dung "${r.item.name}".`, r.unchanged ? 'info' : 'ok');
+      await Promise.all([loadLibrary(), loadAnalysis(item.id)]);
+    },
+  });
+}
+
 /** A Library item as a composer chip (LIB-02): the turn references it, main builds the part at send time. */
 export interface AttachmentRef {
   attachmentId: string;
@@ -1641,6 +1846,8 @@ export interface AttachmentRef {
   mime: string;
   kind: LibraryItem['kind'];
   size: number;
+  /** "Kèm phân tích" (LIB-03, off by default): the file's current analysis goes into the turn text. */
+  withAnalysis?: boolean;
 }
 
 export const toAttachment = (i: LibraryItem): AttachmentRef => ({ attachmentId: i.id, name: i.name, mime: i.mime, kind: i.kind, size: i.size });
@@ -1923,7 +2130,15 @@ export async function sendPrompt(text: string, attachments: AttachmentRef[], opt
   const input: any[] = [];
   if (opts.skill) input.push({ type: 'skill', selector: opts.skill.selector, ...(opts.skill.args ? { arguments: opts.skill.args } : {}) });
   // `@relative/path` is the CLI's mention syntax (TurnInputPart: mentions are text).
-  const fullText = mentions.length ? `${mentions.map((m) => '@' + m).join(' ')} ${text}`.trim() : text;
+  const mentioned = mentions.length ? `${mentions.map((m) => '@' + m).join(' ')} ${text}`.trim() : text;
+  // "Kèm phân tích": the current (not stale) analysis of each chip that has the toggle on (LIB-03).
+  const blocks: Array<{ name: string; content: string }> = [];
+  for (const a of attachments.filter((x) => x.withAnalysis)) {
+    const cur = (await loadAnalysis(a.attachmentId))?.current;
+    if (cur?.content && !cur.stale) blocks.push({ name: a.name, content: cur.content });
+    else toast(`"${a.name}" không còn bản phân tích hiện hành, gửi file không kèm phân tích.`, 'info');
+  }
+  const fullText = withAnalyses(mentioned, blocks);
   if (fullText && !opts.skill) input.push({ type: 'text', text: fullText });
   const attachmentIds = attachments.map((a) => a.attachmentId);
   if (attachmentIds.length) {

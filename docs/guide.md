@@ -49,6 +49,8 @@ Popup **Thùng rác** liệt kê từng chat với tiêu đề, phạm vi (**Cha
 
 Popup **Thư viện** giữ file của bạn trong thư mục dữ liệu của Muse Desktop (`%LOCALAPPDATA%\Muse Desktop\data\library`), không nằm trong dự án nào, nên không bao giờ hiện trong `git status`. Bấm **Thêm file…** hoặc kéo thả file vào popup (tối đa 200 MB mỗi file). Cùng một nội dung chỉ được lưu một lần, kể cả khi tên file khác. Tìm theo tên (không cần gõ dấu), lọc theo loại, ngày thêm, tag và dung lượng; chọn một file để xem trước ảnh/video, đổi tên, gắn tag hoặc **Xoá** (có xác nhận). File đang được một cuộc trò chuyện dùng thì không xoá được.
 
+**Phân tích** (ảnh và video): bấm **Phân tích** trong khung xem trước, xác nhận (hộp thoại có nhãn "Dùng model": lượt này tính vào mức sử dụng). Muse Desktop gửi file kèm một yêu cầu phân tích cố định trong một cuộc trò chuyện riêng, không hiện ở sidebar, Lịch sử hay Trang chủ, rồi lưu câu trả lời thành phiên bản 1. **Phân tích lại** tạo phiên bản mới; các phiên bản cũ ở **Lịch sử phân tích**. **Thay file…** đổi nội dung của mục (giữ tên và tag); bản phân tích cũ được giữ nhưng có nhãn **Cũ: file đã đổi**. Khi đính kèm file có bản phân tích hiện hành vào chat, chip có nút **Kèm phân tích** (mặc định tắt): bật lên thì nội dung phân tích được thêm vào tin nhắn trong khối `<muse-desktop-analysis>`.
+
 ## Hạn mức (vòng tròn cạnh nút Gửi)
 
 Trong khung chat, vòng tròn cạnh nút Gửi hiện % đã dùng của khối gần chạm hạn mức nhất (cửa sổ 5 giờ hoặc tuần). Màu thường dưới 70 %, cảnh báo từ 70 %, nguy hiểm từ 90 %. Số liệu là của cả tài khoản (mọi session, mọi đoạn chat) và giống hệt số ở Trang chủ.

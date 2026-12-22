@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { extname, join } from 'node:path';
 import type { DesktopPrefs, ExportRequest, LibraryAddResult, LibraryFilter, TerminalRequest, TrashRequest } from '../shared/ipc';
 import { LibraryStore } from './library-store';
+import { AnalysisStore } from './analysis-store';
 import { makeThumbnail } from './thumbnail';
 import { AppTrash, trashScope } from './app-trash';
 import { locateCli, OFFICIAL_INSTALL_COMMAND } from './cli-locator';
@@ -46,6 +47,9 @@ const temp = new TempFileManager(tempRoot(), { removeRemote: (r) => (isDocker() 
 
 /** The Library (src/main/library-store.ts): content-addressed blobs in <data>/library, metadata in the app database. */
 const library = new LibraryStore(dataPath('library'), () => store.db, temp, { thumbnail: (p) => makeThumbnail(p) });
+
+/** Versioned analyses of Library files (src/main/analysis-store.ts, LIB-03). */
+const analysis = new AnalysisStore(() => store.db);
 
 function auditLibraryAdd(r: LibraryAddResult): LibraryAddResult {
   if (r.canceled) return r;
@@ -492,6 +496,32 @@ function registerIpc(): void {
     mkdirSync(dir, { recursive: true });
     return dir;
   });
+  // Hidden analysis sessions run in <data>/analysis (LIB-03; created on first use only).
+  ipcMain.handle('chat:analysisDir', () => {
+    const dir = dataPath('analysis');
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  });
+  ipcMain.handle('analysis:history', (_e, itemId: unknown) => {
+    try {
+      return analysis.history(itemId);
+    } catch (e) {
+      return { current: null, running: null, versions: [], error: e instanceof Error ? e.message : String(e) };
+    }
+  });
+  ipcMain.handle('analysis:begin', (_e, itemId: unknown, prompt: unknown) => {
+    const item = library.get(itemId);
+    const r = analysis.begin(itemId, prompt);
+    audit(
+      { action: 'library: phân tích file (dùng model)', risk: 'read', target: item?.name ?? (typeof itemId === 'string' ? itemId.slice(0, 80) : ''), details: r.ok ? [`phiên bản ${r.analysis.version}`] : undefined },
+      r.ok,
+      r.ok ? undefined : r.error,
+    );
+    return r;
+  });
+  ipcMain.handle('analysis:setRun', (_e, id: unknown, run: unknown) => analysis.setRun(id, run));
+  ipcMain.handle('analysis:complete', (_e, id: unknown, content: unknown) => analysis.complete(id, content));
+  ipcMain.handle('analysis:fail', (_e, id: unknown, error: unknown) => analysis.fail(id, error));
   ipcMain.handle('previews:get', (_e, ids: unknown) => getPreviews(store.db, ids));
   ipcMain.handle('previews:put', (_e, id: unknown, preview: unknown) => {
     try {
@@ -541,6 +571,20 @@ function registerIpc(): void {
   });
   ipcMain.handle('library:buildPayload', (_e, ids: unknown, sessionId: unknown) => buildLibraryPayload(host, library, ids, sessionId));
   ipcMain.handle('library:addRefs', (_e, ids: unknown, sessionId: unknown, turnId: unknown) => library.addRefs(ids, sessionId, turnId));
+  // "Thay file…" (LIB-03): the new content is picked here; the item's sha256 changes and older analyses become stale.
+  ipcMain.handle('library:replaceContent', async (_e, id: unknown) => {
+    const item = library.get(id);
+    if (!item) return { ok: false, error: 'File này không còn trong Thư viện.' };
+    const pick = await dialog.showOpenDialog(win!, { title: `Thay nội dung: ${item.name}`, properties: ['openFile'] });
+    if (pick.canceled || !pick.filePaths[0]) return { ok: false, canceled: true, error: '' };
+    const r = await library.replaceContent(item.id, pick.filePaths[0]);
+    audit(
+      { action: 'library: thay nội dung file', risk: 'write', target: item.name, details: r.ok ? [`sha256 ${item.sha256.slice(0, 12)}… → ${r.item.sha256.slice(0, 12)}…`] : undefined },
+      r.ok,
+      r.ok ? undefined : r.error,
+    );
+    return r;
+  });
 
   ipcMain.handle('paths:get', () => ({ dataRoot: dataRoot(), tempRoot: tempRoot() }));
   ipcMain.handle('db:status', () => store.status());
@@ -704,6 +748,12 @@ if (!single) {
     protocol.handle(SCHEME, (req) => serveMedia(host, req, { blob: (id) => library.blob(id), thumb: (id) => library.thumbFile(id) }));
     // Never throws: a broken database shows the recovery screen instead (DbErrorScreen).
     await store.open(dataPath('db'));
+    // An analysis left `running` by an earlier process can never finish.
+    try {
+      analysis.recover();
+    } catch {
+      /* the database is not usable; DbErrorScreen handles it */
+    }
     // Leftovers of earlier runs (released, expired, or of a process that is gone), then once an hour.
     try {
       mkdirSync(temp.root, { recursive: true });

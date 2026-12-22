@@ -303,11 +303,13 @@ function RecentGroup() {
   const pinned = useStore((s) => s.prefs?.workspaces ?? NO_WORKSPACES);
   const generalDir = useStore((s) => s.generalDir);
   const deleted = useStore((s) => s.deleted);
+  const analysisDir = useStore((s) => s.analysisDir);
   const ids = list?.ids ?? NO_IDS;
   const rows = useMemo(() => {
     const found = ids.map((id) => sessions.find((x) => x.sessionId === id)).filter((x): x is Session => !!x);
-    return groupSessions(found, { pinned, generalDir, deleted }).recent;
-  }, [ids, sessions, pinned, generalDir, deleted]);
+    // Hidden analysis sessions (LIB-03) never show.
+    return groupSessions(found, { pinned, generalDir, deleted, hiddenRoots: analysisDir ? [analysisDir] : [] }).recent;
+  }, [ids, sessions, pinned, generalDir, deleted, analysisDir]);
 
   return (
     <section className="recent-group" aria-labelledby="recent-head">

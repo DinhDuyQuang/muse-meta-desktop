@@ -285,6 +285,89 @@
   border-top: 1px solid var(--border);
 }
 
+/* Analysis of the selected file (LIB-03). */
+.lib-analysis {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.lib-analysis-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.lib-analysis-head h3 {
+  margin: 0;
+}
+
+.lib-analysis-head .pill {
+  margin-left: 0;
+}
+
+.pill.stale {
+  background: color-mix(in srgb, var(--yellow) 14%, var(--surface));
+  color: var(--yellow);
+}
+
+.lib-analysis-running {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--accent-ink);
+}
+
+.lib-analysis-body {
+  max-height: 180px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.92em;
+  line-height: 1.5;
+}
+
+.lib-analysis-history summary,
+.lib-analysis-old summary {
+  cursor: pointer;
+  font-size: 0.9em;
+  color: var(--muted);
+}
+
+.lib-analysis-history summary:focus-visible,
+.lib-analysis-old summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
+.lib-analysis-history ol {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lib-analysis-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.lib-analysis-row .pill {
+  margin-left: 0;
+}
+
 @media (max-width: 860px) {
   .lib-body {
     grid-template-columns: minmax(0, 1fr);

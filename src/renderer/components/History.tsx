@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '../../shared/msp/msp';
 import { read } from '../api';
 import { baseName, relTime, sessionTitle } from '../format';
-import { errorText, openSession, rememberSessions, useStore } from '../store';
-import { previewText, wsKey } from '../session-groups';
+import { errorText, getState, hiddenRoots, openSession, rememberSessions, useStore } from '../store';
+import { isHiddenRoot, previewText, wsKey } from '../session-groups';
 import { IconChat, IconFolder, IconRefresh } from './Icons';
 
 const PAGE = 50;
@@ -58,7 +58,9 @@ export function HistoryView() {
       if (mode === 'more' && cur.cursor) params.cursor = cur.cursor;
       const r = await read<{ sessions: Session[]; nextCursor: string | null }>('session/list', params);
       if (!r.ok) return patch({ loading: false, error: errorText(r.error) });
-      const rows = r.result.sessions.filter((x) => !x.kind || x.kind === 'root');
+      // Hidden analysis sessions (LIB-03, `<data>/analysis`) never show.
+      const hidden = hiddenRoots(getState());
+      const rows = r.result.sessions.filter((x) => (!x.kind || x.kind === 'root') && !isHiddenRoot(x.workspaceRoot, hidden));
       rememberSessions(rows);
       const ids = rows.map((x) => x.sessionId);
       setLists((l) => {

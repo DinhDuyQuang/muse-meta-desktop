@@ -108,6 +108,14 @@ const api: MuseApi = {
   },
   chat: {
     generalDir: () => ipcRenderer.invoke('chat:generalDir'),
+    analysisDir: () => ipcRenderer.invoke('chat:analysisDir'),
+  },
+  analysis: {
+    history: (itemId) => ipcRenderer.invoke('analysis:history', itemId),
+    begin: (itemId, prompt) => ipcRenderer.invoke('analysis:begin', itemId, prompt),
+    setRun: (id, run) => ipcRenderer.invoke('analysis:setRun', id, run),
+    complete: (id, content) => ipcRenderer.invoke('analysis:complete', id, content),
+    fail: (id, error) => ipcRenderer.invoke('analysis:fail', id, error),
   },
   previews: {
     get: (ids) => ipcRenderer.invoke('previews:get', ids),
@@ -128,6 +136,7 @@ const api: MuseApi = {
     addBytes: (name, mime, base64) => ipcRenderer.invoke('library:addBytes', name, mime, base64),
     buildPayload: (ids, sessionId) => ipcRenderer.invoke('library:buildPayload', ids, sessionId),
     addRefs: (ids, sessionId, turnId) => ipcRenderer.invoke('library:addRefs', ids, sessionId, turnId),
+    replaceContent: (id) => ipcRenderer.invoke('library:replaceContent', id),
   },
   temp: {
     list: () => ipcRenderer.invoke('temp:list'),

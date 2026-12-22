@@ -545,6 +545,9 @@ export interface LibraryPayload {
 /** Result of adding one item (paste). */
 export type LibraryAddOne = { ok: true; item: LibraryItem; existed: boolean } | { ok: false; error: string };
 
+/** "Thay file…": `unchanged` when the picked file has the same content. */
+export type LibraryReplaceResult = { ok: true; item: LibraryItem; unchanged: boolean } | { ok: false; error: string; canceled?: boolean };
+
 export interface LibraryRef {
   sessionId: string;
   turnId: string;
@@ -555,6 +558,56 @@ export interface LibraryRefs {
   count: number;
   refs: LibraryRef[];
 }
+
+/** `running` until the model answered (`done`) or the run broke (`failed`). */
+export type AnalysisStatus = 'running' | 'done' | 'failed';
+
+/** One version of the analysis of a Library file (LIB-03, src/main/analysis-store.ts). */
+export interface AnalysisVersion {
+  id: string;
+  attachmentId: string;
+  /** Content of the file this version describes. */
+  sha256: string;
+  /** 1, 2, … per file; a re-analysis adds a version and keeps the older ones. */
+  version: number;
+  status: AnalysisStatus;
+  /** The model's answer (`done` only). */
+  content: string | null;
+  modelId: string | null;
+  cliVersion: string | null;
+  prompt: string;
+  /** Hidden session (`<data>/analysis`) and turn that produced it. */
+  sessionId: string | null;
+  turnId: string | null;
+  /** Who started it: `user` (Phân tích / Phân tích lại in the Thư viện). */
+  source: string;
+  /** ISO times. */
+  createdAt: string;
+  completedAt: string | null;
+  error: string | null;
+  /** The file's content changed since (its sha256 differs from this version's). */
+  stale: boolean;
+}
+
+export interface AnalysisHistory {
+  /** Newest `done` version (stale or not), null when none. */
+  current: AnalysisVersion | null;
+  /** The version being produced now, if any. */
+  running: AnalysisVersion | null;
+  /** Every version, newest first. */
+  versions: AnalysisVersion[];
+  error?: string;
+}
+
+/** Facts of the run recorded once the hidden session and turn exist. */
+export interface AnalysisRun {
+  sessionId: string;
+  turnId?: string;
+  modelId?: string;
+  cliVersion?: string;
+}
+
+export type AnalysisBegin = { ok: true; analysis: AnalysisVersion } | { ok: false; error: string };
 
 /** Muse Desktop's own data and temp roots (src/main/app-paths.ts). */
 export interface AppPaths {
@@ -724,6 +777,20 @@ export interface MuseApi {
   chat: {
     /** Working folder of chats without a project (`<data>/general`, created on first use). */
     generalDir(): Promise<string>;
+    /** Working folder of the hidden analysis sessions (`<data>/analysis`, created on first use; LIB-03). */
+    analysisDir(): Promise<string>;
+  };
+  analysis: {
+    /** Every version of a Library file's analysis, newest first, with `stale` against the file's current content. */
+    history(itemId: string): Promise<AnalysisHistory>;
+    /** Adds the next version as `running` (refused while one runs). Called after the user confirmed. */
+    begin(itemId: string, prompt: string): Promise<AnalysisBegin>;
+    /** Records the hidden session/turn, model and CLI version of a running version. */
+    setRun(id: string, run: AnalysisRun): Promise<OpResult>;
+    /** The model's answer: the version becomes `done` (the current one). */
+    complete(id: string, content: string): Promise<OpResult>;
+    /** The run broke: the version becomes `failed`; the current one stays. */
+    fail(id: string, error: string): Promise<OpResult>;
   };
   previews: {
     /** Cached previews of up to 200 sessions (UUIDs only). */
@@ -751,6 +818,8 @@ export interface MuseApi {
     buildPayload(ids: string[], sessionId: string): Promise<LibraryPayload>;
     /** Records that turn `turnId` of `sessionId` sent these items (after turn/start succeeded). */
     addRefs(ids: string[], sessionId: string, turnId: string): Promise<OpResult>;
+    /** "Thay file…": a dialog in main picks the new content; the sha256 changes and older analyses become stale. Confirmed in the renderer. */
+    replaceContent(id: string): Promise<LibraryReplaceResult>;
   };
   temp: {
     /** Every task folder under the temp root (src/main/temp-manager.ts). */

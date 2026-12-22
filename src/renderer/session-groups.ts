@@ -20,6 +20,12 @@ function under(key: string, root: string): boolean {
   return !!root && (key === root || key.startsWith(root + '\\'));
 }
 
+/** A session in `workspaceRoot` never shows: it is one of `hiddenRoots` or inside one (the analysis folder, LIB-03). */
+export function isHiddenRoot(workspaceRoot: string | null | undefined, hiddenRoots: readonly string[]): boolean {
+  const key = wsKey(workspaceRoot);
+  return !!key && hiddenRoots.some((h) => under(key, wsKey(h)));
+}
+
 export interface RecentRow {
   session: Session;
   /** `general`: a chat without a project (no badge); `folder`: a folder that is not pinned. */
@@ -55,7 +61,7 @@ export function placeOf(s: Session, opts: GroupOptions): { project: string } | {
   if (s.kind && s.kind !== 'root') return null;
   if (opts.deleted?.includes(s.sessionId)) return null;
   const key = wsKey(s.workspaceRoot);
-  if (key && (opts.hiddenRoots || []).some((h) => under(key, wsKey(h)))) return null;
+  if (isHiddenRoot(s.workspaceRoot, opts.hiddenRoots || [])) return null;
   const pinned = key ? opts.pinned.find((p) => wsKey(p) === key) : undefined;
   if (pinned) return { project: wsKey(pinned) };
   if (!key || key === wsKey(opts.generalDir)) return { recent: { session: s, kind: 'general' } };

@@ -40,4 +40,15 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec('CREATE INDEX attachment_refs_session ON attachment_refs (session_id)');
     },
   },
+  {
+    // Versioned analyses of Library files (LIB-03, src/main/analysis-store.ts). `sha256` is the file content the version describes.
+    version: 4,
+    name: 'analysis',
+    up: (db) =>
+      db.exec(
+        'CREATE TABLE analysis (id TEXT PRIMARY KEY, attachment_id TEXT NOT NULL, sha256 TEXT NOT NULL, version INTEGER NOT NULL, status TEXT NOT NULL, content TEXT, ' +
+          'model_id TEXT, cli_version TEXT, prompt TEXT NOT NULL, session_id TEXT, turn_id TEXT, source TEXT NOT NULL, created_at TEXT NOT NULL, completed_at TEXT, error TEXT, ' +
+          'UNIQUE (attachment_id, version))',
+      ),
+  },
 ];

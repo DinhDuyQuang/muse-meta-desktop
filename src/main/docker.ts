@@ -12,10 +12,11 @@ import { dataPath } from './app-paths';
 /**
  * Host folders bind-mounted into the container: every pinned project plus the
  * general chat folder (`<data>/general`), so a chat without a project works
- * on the Docker runtime too.
+ * on the Docker runtime too, and the folder of the hidden analysis sessions
+ * (`<data>/analysis`, LIB-03).
  */
 export function mountRoots(): string[] {
-  return [...getPrefs().workspaces, dataPath('general')];
+  return [...getPrefs().workspaces, dataPath('general'), dataPath('analysis')];
 }
 
 /**
@@ -205,6 +206,7 @@ export async function applyMounts(): Promise<OpResult> {
   try {
     // Docker would create a missing bind source itself (root-owned); create it as the user first.
     mkdirSync(dataPath('general'), { recursive: true });
+    mkdirSync(dataPath('analysis'), { recursive: true });
     writeFileSync(join(d.dir, OVERRIDE), yaml, 'utf8');
   } catch (e) {
     return { ok: false, error: `Không ghi được ${OVERRIDE}: ${e instanceof Error ? e.message : String(e)}` };

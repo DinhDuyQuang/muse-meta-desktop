@@ -1,9 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { LibraryFilter, LibraryItem, LibraryKind, LibrarySize, LibrarySource } from '../../shared/ipc';
+import type { AnalysisVersion, LibraryFilter, LibraryItem, LibraryKind, LibrarySize, LibrarySource } from '../../shared/ipc';
 import { bytes, relTime } from '../format';
 import { partFor } from '../../shared/attachments';
-import { addLibraryFiles, addLibraryFromDialog, closePopup, confirmRemoveLibraryItem, loadLibrary, pickFromLibrary, renameLibraryItem, setLibraryTags, useStore } from '../store';
-import { IconAudio, IconCheck, IconFile, IconImage, IconLibrary, IconPlus, IconRefresh, IconSearch, IconTag, IconTrash, IconVideo, IconX } from './Icons';
+import {
+  addLibraryFiles,
+  addLibraryFromDialog,
+  closePopup,
+  confirmAnalyze,
+  confirmRemoveLibraryItem,
+  confirmReplaceLibraryContent,
+  loadAnalysis,
+  loadLibrary,
+  pickFromLibrary,
+  renameLibraryItem,
+  setLibraryTags,
+  useStore,
+} from '../store';
+import { IconAudio, IconCheck, IconFile, IconImage, IconLibrary, IconPlus, IconRefresh, IconSearch, IconSpark, IconTag, IconTrash, IconVideo, IconX } from './Icons';
 
 /** Blob of a Library item served by main (images/videos only). */
 export const libraryUrl = (id: string) => `muse-media://library/${id}`;
@@ -89,6 +102,96 @@ function TagsEditor({ item }: { item: LibraryItem }) {
   );
 }
 
+const STATUS_LABEL: Record<AnalysisVersion['status'], string> = { running: 'Đang chạy', done: 'Xong', failed: 'Lỗi' };
+const STATUS_PILL: Record<AnalysisVersion['status'], string> = { running: 'running', done: 'completed', failed: 'failed' };
+
+function versionFacts(v: AnalysisVersion): string {
+  return [v.modelId, v.cliVersion && `CLI ${v.cliVersion}`, relTime(v.completedAt || v.createdAt)].filter(Boolean).join(' · ');
+}
+
+/**
+ * Analysis of a Library file (LIB-03): the current version, "Đang phân tích…",
+ * a stale badge once the content changed, and every older version. Running
+ * an analysis always goes through the model confirmation (confirmAnalyze).
+ */
+function AnalysisPanel({ item }: { item: LibraryItem }) {
+  const h = useStore((s) => s.analyses[item.id]);
+  const hostReady = useStore((s) => s.host.status === 'ready');
+  useEffect(() => {
+    void loadAnalysis(item.id);
+  }, [item.id, item.sha256]);
+  const part = partFor(item);
+  const running = h?.running ?? null;
+  const cur = h?.current ?? null;
+  const again = !!h?.versions.length;
+  const why = !part.ok ? part.reason : !hostReady ? 'Muse CLI chưa sẵn sàng.' : running ? 'Đang phân tích file này.' : undefined;
+  return (
+    <section className="lib-analysis" aria-labelledby={`lib-analysis-${item.id}`} aria-busy={!!running}>
+      <div className="lib-analysis-head">
+        <h3 id={`lib-analysis-${item.id}`} className="lib-label">
+          Phân tích
+        </h3>
+        {cur && <span className="pill">Phiên bản {cur.version}</span>}
+        {cur?.stale && (
+          <span className="pill stale" title="Nội dung file đã đổi sau khi phân tích bản này.">
+            Cũ: file đã đổi
+          </span>
+        )}
+        <div className="grow" />
+        <button type="button" className="btn small" disabled={!!why} title={why} onClick={() => confirmAnalyze(item)}>
+          <IconSpark size={14} /> {again ? 'Phân tích lại' : 'Phân tích'}
+        </button>
+      </div>
+      {!part.ok && <p className="muted small">{part.reason}</p>}
+      {running && (
+        <p className="lib-analysis-running small" role="status" aria-atomic="true">
+          <span className="pill-spin" aria-hidden="true" /> Đang phân tích… (phiên bản {running.version})
+        </p>
+      )}
+      {h?.error && (
+        <p className="error-text small" role="alert">
+          Không đọc được lịch sử phân tích: {h.error}
+        </p>
+      )}
+      {cur ? (
+        <>
+          <div className="lib-analysis-body" aria-label={`Bản phân tích hiện hành, phiên bản ${cur.version}`}>
+            {cur.content}
+          </div>
+          <p className="muted small">{versionFacts(cur)}</p>
+        </>
+      ) : (
+        !running && part.ok && <p className="muted small">Chưa có bản phân tích nào. Phân tích chỉ chạy khi bạn bấm nút và xác nhận.</p>
+      )}
+      {!!h?.versions.length && (
+        <details className="lib-analysis-history">
+          <summary>Lịch sử phân tích ({h.versions.length})</summary>
+          <ol aria-label="Các phiên bản phân tích">
+            {h.versions.map((v) => (
+              <li key={v.id} data-version={v.version} data-status={v.status}>
+                <div className="lib-analysis-row">
+                  <strong>Phiên bản {v.version}</strong>
+                  <span className={`pill ${STATUS_PILL[v.status]}`}>{STATUS_LABEL[v.status]}</span>
+                  {v.stale && <span className="pill stale">Cũ</span>}
+                  {v.id === cur?.id && <span className="pill">Hiện hành</span>}
+                  <span className="muted small">{versionFacts(v)}</span>
+                </div>
+                {v.error && <p className="error-text small">{v.error}</p>}
+                {v.status === 'done' && v.id !== cur?.id && v.content && (
+                  <details className="lib-analysis-old">
+                    <summary>Xem nội dung</summary>
+                    <div className="lib-analysis-body">{v.content}</div>
+                  </details>
+                )}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+    </section>
+  );
+}
+
 function Preview({ item, onRemoved }: { item: LibraryItem; onRemoved: () => void }) {
   const [name, setName] = useState(item.name);
   useEffect(() => setName(item.name), [item.id, item.name]);
@@ -141,7 +244,11 @@ function Preview({ item, onRemoved }: { item: LibraryItem; onRemoved: () => void
         <dd>{item.refs ? `${item.refs} lượt chat` : 'Chưa gửi trong chat nào'}</dd>
       </dl>
       <TagsEditor item={item} />
+      <AnalysisPanel item={item} />
       <div className="lib-actions">
+        <button type="button" className="btn small" onClick={() => confirmReplaceLibraryContent(item)}>
+          <IconRefresh size={14} /> Thay file…
+        </button>
         <button
           type="button"
           className="btn small danger"
