@@ -80,8 +80,10 @@ test('CHAT-03: image viewer zooms, pans and fits; an edit makes a new version (e
 
   // --- Lightbox ---
   await open.click();
-  const viewer = page.getByRole('dialog', { name: /^hinh-lon\.png/ });
+  // The title follows the shown version, so the dialog is found by its class.
+  const viewer = page.locator('.modal.lightbox');
   await expect(viewer).toBeVisible();
+  await expect(viewer).toHaveAccessibleName(/^hinh-lon\.png/);
   const stage = viewer.locator('.lb-stage');
   const img = stage.locator('img');
   await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(2400);
@@ -205,8 +207,9 @@ test('CHAT-03: image viewer zooms, pans and fits; an edit makes a new version (e
   const openResult = page.getByRole('button', { name: 'Xem ảnh ket-qua.png' }).first();
   await expect(openResult).toBeVisible({ timeout: 15_000 });
   await openResult.click();
-  const v2 = page.getByRole('dialog', { name: /^ket-qua\.png · Bản 1/ });
+  const v2 = page.locator('.modal.lightbox');
   await expect(v2).toBeVisible();
+  await expect(v2).toHaveAccessibleName(/^ket-qua\.png · Bản 1/);
   await expect(v2.locator('.lb-versions li')).toHaveCount(3);
   expect(readFileSync(join(general, 'hinh-lon.png')).equals(ORIGINAL)).toBe(true);
 });
