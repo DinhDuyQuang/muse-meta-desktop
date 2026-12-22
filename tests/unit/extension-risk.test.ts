@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { lineDiff, marketplaceSource, MASK, maskMcpConfig, mcpDiff, pluginSource, reviewMcp } from '../../src/shared/extension-risk';
+import { lineDiff, marketplaceSource, MASK, maskArgs, maskMcpConfig, mcpDiff, pluginSource, reviewMcp } from '../../src/shared/extension-risk';
+import { REDACTED } from '../../src/shared/redact';
 
 describe('reviewMcp', () => {
   it('stdio: shows the command line and warns about runners that fetch the latest package', () => {
@@ -39,6 +40,26 @@ describe('reviewMcp', () => {
   it('missing command and url is reported, disabled servers say so', () => {
     expect(reviewMcp({}).transport).toBe('unknown');
     expect(reviewMcp({ command: 'node', enabled: false }).permissions.at(-1)).toContain('enabled: false');
+  });
+});
+
+describe('maskArgs', () => {
+  it('masks the value after a secret flag, in --flag=value and NAME=value, and known token formats', () => {
+    const gh = 'ghp_' + 'b'.repeat(36);
+    const args = ['-y', 'some-mcp', '--api-key', 'abcd1234efgh5678', '--token', 'tok_9f8e7d6c5b4a', '--password', 'hunter2', '--secret=s3cr3t', '-e', 'GITHUB_TOKEN=xyz987', '--key', 'k-123', gh, '--port', '3000'];
+    const out = maskArgs(args);
+    expect(out).toEqual(['-y', 'some-mcp', '--api-key', MASK, '--token', MASK, '--password', MASK, `--secret=${MASK}`, '-e', `GITHUB_TOKEN=${MASK}`, '--key', MASK, REDACTED, '--port', '3000']);
+  });
+
+  it('keeps ${VAR} references and ordinary arguments', () => {
+    expect(maskArgs(['--api-key', '${API_KEY}', '--token=${TOKEN}', '--root', 'C:\\work'])).toEqual(['--api-key', '${API_KEY}', '--token=${TOKEN}', '--root', 'C:\\work']);
+  });
+
+  it('reviewMcp: summary shows the command line, maskedSummary hides its credentials', () => {
+    const r = reviewMcp({ command: 'npx', args: ['-y', 'some-mcp', '--api-key', 'abcd1234efgh5678'] });
+    expect(r.summary).toBe('npx -y some-mcp --api-key abcd1234efgh5678');
+    expect(r.maskedSummary).toBe(`npx -y some-mcp --api-key ${MASK}`);
+    expect(reviewMcp({ type: 'http', url: 'https://x.test/mcp?token=abcdef123456' }).maskedSummary).toBe(`https://x.test/mcp?token=${REDACTED}`);
   });
 });
 

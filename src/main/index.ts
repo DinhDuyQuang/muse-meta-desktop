@@ -20,7 +20,7 @@ import { listDir, searchFiles } from './files';
 import { transcribe } from './voice';
 import { registerVideo, resolveMedia, saveMediaAs, SCHEME, serveMedia, uploadVideo } from './media';
 import { AuditLog, auditDir } from './audit-log';
-import type { AuditFacts, Risk } from '../shared/audit';
+import { auditForMcpSave, type AuditFacts, type Risk } from '../shared/audit';
 import { postureDiff, widening } from '../shared/permissions';
 import { reviewMcp } from '../shared/extension-risk';
 
@@ -162,23 +162,6 @@ async function journal<T extends { ok: boolean; error?: string }>(method: string
     done(false, error);
     return { ok: false, error } as unknown as T;
   }
-}
-
-/** Audit facts of an MCP save: stdio servers run a process, HTTP servers receive data. */
-function mcpFacts(req: McpSaveRequest): Partial<AuditFacts> {
-  let config: Record<string, unknown> = {};
-  try {
-    const v = JSON.parse(String(req?.json ?? ''));
-    if (v && typeof v === 'object' && !Array.isArray(v)) config = v;
-  } catch {
-    /* the CLI rejects it; the audit entry records the failure */
-  }
-  const review = reviewMcp(config);
-  return {
-    risk: review.transport === 'http' ? 'write' : 'execute',
-    target: String(req?.name ?? ''),
-    details: [`phạm vi ${req?.scope === 'project' ? 'project' : 'user'}`, ...(req?.oldName && req.oldName !== req.name ? [`đổi tên từ ${req.oldName}`] : []), `${review.transport}: ${review.summary}`],
-  };
 }
 
 function pluginFacts(op: PluginOp): Partial<AuditFacts> {
@@ -405,7 +388,7 @@ function registerIpc(): void {
     journal('muse skills uninstall', 'config-write', { target: String(row?.id ?? ''), details: [`phạm vi ${String(row?.scope ?? '')}`] }, async () => skillRemove(await cliNow(), row, wsOf(ws))),
   );
   ipcMain.handle('admin:mcpList', (_e, ws: unknown) => mcpList(wsOf(ws)));
-  ipcMain.handle('admin:mcpSave', async (_e, req: McpSaveRequest) => journal('muse mcp add-json', 'config-write', mcpFacts(req), async () => mcpSave(await cliNow(), req)));
+  ipcMain.handle('admin:mcpSave', async (_e, req: McpSaveRequest) => journal('muse mcp add-json', 'config-write', auditForMcpSave(req), async () => mcpSave(await cliNow(), req)));
   ipcMain.handle('admin:mcpRemove', async (_e, name: unknown, scope: unknown, ws: unknown) =>
     journal('muse mcp remove', 'config-write', { target: String(name), details: [`phạm vi ${scope === 'project' ? 'project' : 'user'}`] }, async () =>
       mcpRemove(await cliNow(), String(name), scope === 'project' ? 'project' : 'user', wsOf(ws)),

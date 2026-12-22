@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AUDIT_DETAILS_MAX, AUDIT_FIELD_MAX, auditForMethod, auditLine, parseAuditLine, sanitizeAuditEntry, type AuditEntry } from '../../src/shared/audit';
+import { AUDIT_DETAILS_MAX, AUDIT_FIELD_MAX, auditForMcpSave, auditForMethod, auditLine, parseAuditLine, sanitizeAuditEntry, type AuditEntry } from '../../src/shared/audit';
 import { AuditLog, auditDir } from '../../src/main/audit-log';
 import { REDACTED } from '../../src/shared/redact';
 
@@ -105,6 +105,22 @@ describe('AuditLog', () => {
     // Newest first, strictly descending, oldest entries dropped with the oldest file.
     expect([...all].sort().reverse()).toEqual(all);
     expect(all).not.toContain('act-00');
+  });
+
+  it('an MCP save never writes credentials from args, env or headers to audit.jsonl', () => {
+    const secrets = ['abcd1234efgh5678', 'tok_9f8e7d6c5b4a', 'hunter2', 's3cr3t-value', 'envSecret999', 'hdrSecret777'];
+    const config = {
+      command: 'npx',
+      args: ['-y', 'some-mcp', '--api-key', secrets[0], '--token', secrets[1], '--password', secrets[2], `--client-secret=${secrets[3]}`],
+      env: { MY_API_KEY: secrets[4] },
+      headers: { Authorization: `Bearer ${secrets[5]}` },
+    };
+    const log = new AuditLog(join(tmp(), 'audit'));
+    const facts = auditForMcpSave({ name: 'srv', scope: 'user', json: JSON.stringify(config) });
+    log.append(entry({ ...facts }));
+    const text = readFileSync(log.path, 'utf8');
+    for (const s of secrets) expect(text).not.toContain(s);
+    expect(log.read()[0].details).toEqual(['phạm vi user', `stdio: npx -y some-mcp --api-key •••• --token •••• --password •••• --client-secret=${REDACTED}`]);
   });
 
   it('skips a half-written line and never throws on a broken location', () => {

@@ -1,4 +1,6 @@
 import { redact } from './redact';
+import { reviewMcp } from './extension-risk';
+import type { McpSaveRequest } from './ipc';
 
 /**
  * Audit records for actions that change data, permissions or run commands
@@ -82,6 +84,27 @@ export function parseAuditLine(line: string): AuditEntry | null {
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+
+/**
+ * Audit facts of an MCP save: stdio servers run a process, HTTP servers
+ * receive data. The command line is kept with credentials in its arguments
+ * masked; env and header values are never kept.
+ */
+export function auditForMcpSave(req: Pick<McpSaveRequest, 'name' | 'oldName' | 'scope' | 'json'>): Partial<AuditFacts> {
+  let config: Record<string, unknown> = {};
+  try {
+    const v = JSON.parse(String(req?.json ?? ''));
+    if (v && typeof v === 'object' && !Array.isArray(v)) config = v;
+  } catch {
+    /* the CLI rejects it; the audit entry records the failure */
+  }
+  const review = reviewMcp(config);
+  return {
+    risk: review.transport === 'http' ? 'write' : 'execute',
+    target: String(req?.name ?? ''),
+    details: [`phạm vi ${req?.scope === 'project' ? 'project' : 'user'}`, ...(req?.oldName && req.oldName !== req.name ? [`đổi tên từ ${req.oldName}`] : []), `${review.transport}: ${review.maskedSummary}`],
+  };
+}
 
 /**
  * MSP methods kept in the audit log and the parameters worth keeping. Turns

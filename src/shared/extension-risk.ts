@@ -4,6 +4,8 @@
  * commands, and the config diff with secret values masked. Pure, no I/O.
  */
 
+import { redact } from './redact';
+
 export const MASK = '••••';
 
 /** `${VAR}` references stay readable: they name a secret, they are not one. */
@@ -11,6 +13,39 @@ const isReference = (v: string) => /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(v.trim(
 
 /** Header and env names that carry credentials when their value is written inline. */
 const SECRET_NAME = /(authorization|token|secret|password|passwd|api[_-]?key|apikey|cookie|private[_-]?key|credential)/i;
+
+/** Short flag names that take a credential (`--key sk-…`, `--auth user:pass`). */
+const SECRET_FLAG = /^(key|auth|pat|pass)$/i;
+
+/**
+ * Command-line arguments with credentials masked, for text that is kept
+ * (the audit log): the value after a flag named like a secret
+ * (`--api-key <v>`), the value of `--token=<v>` / `API_KEY=<v>`, and known
+ * token formats or `key: value` pairs anywhere (via `redact()`).
+ * `${VAR}` references stay readable.
+ */
+export function maskArgs(args: string[]): string[] {
+  const out: string[] = [];
+  let maskNext = false;
+  for (const a of args) {
+    if (maskNext) {
+      maskNext = false;
+      out.push(isReference(a) ? a : MASK);
+      continue;
+    }
+    const pair = /^(-{0,2}[A-Za-z_][\w.-]*)=(.*)$/s.exec(a);
+    if (pair) {
+      const name = pair[1].replace(/^-+/, '');
+      if (isReference(pair[2])) out.push(a);
+      else out.push(SECRET_NAME.test(name) || SECRET_FLAG.test(name) ? `${pair[1]}=${MASK}` : redact(a));
+      continue;
+    }
+    const flag = /^-{1,2}([A-Za-z][\w.-]*)$/.exec(a);
+    if (flag && (SECRET_NAME.test(flag[1]) || SECRET_FLAG.test(flag[1]))) maskNext = true;
+    out.push(redact(a));
+  }
+  return out;
+}
 
 /** Runners that download and execute the latest published package on every start. */
 const FETCH_RUNNERS = new Set(['npx', 'bunx', 'uvx', 'pipx', 'pnpx']);
@@ -40,6 +75,8 @@ export interface McpReview {
   transport: 'stdio' | 'http' | 'unknown';
   /** Command line or URL. */
   summary: string;
+  /** `summary` with credentials in the arguments masked (`maskArgs`), for the audit log. */
+  maskedSummary: string;
   permissions: string[];
   warnings: string[];
 }
@@ -54,9 +91,11 @@ export function reviewMcp(config: Record<string, unknown>): McpReview {
   const http = !!url || type.includes('http');
   let transport: McpReview['transport'] = 'unknown';
   let summary = '';
+  let maskedSummary = '';
   if (http) {
     transport = 'http';
     summary = url;
+    maskedSummary = redact(url);
     let host = '';
     let insecure = false;
     try {
@@ -71,6 +110,7 @@ export function reviewMcp(config: Record<string, unknown>): McpReview {
   } else if (command) {
     transport = 'stdio';
     summary = [command, ...args].join(' ');
+    maskedSummary = [command, ...maskArgs(args)].join(' ');
     const base = baseCommand(command);
     permissions.push(`Chạy tiến trình trên máy này: ${summary}`);
     permissions.push('Tiến trình có quyền của tài khoản Windows của bạn (đọc/ghi file, mạng).');
@@ -87,7 +127,7 @@ export function reviewMcp(config: Record<string, unknown>): McpReview {
   }
   if (inline.length) warnings.push(`Secret ghi thẳng trong cấu hình (${inline.join(', ')}): nên dùng tham chiếu \${TÊN_BIẾN} để giá trị không nằm trong file.`);
   if (config.enabled === false) permissions.push('Đang tắt (enabled: false): chưa chạy cho tới khi bật.');
-  return { transport, summary, permissions, warnings };
+  return { transport, summary, maskedSummary, permissions, warnings };
 }
 
 export interface DiffLine {
