@@ -543,6 +543,8 @@ export interface MuseApi {
     purge(id: string): Promise<OpResult>;
     /** Deletes every entry for good; `details` lists the removed ids. */
     empty(): Promise<OpResult>;
+    /** Main removed entries on its own (the 7-day purge); reload the list. */
+    onChanged(cb: () => void): () => void;
   };
   cli: {
     locate(): Promise<CliInfo>;

@@ -40,6 +40,14 @@ function fixture(id = ID) {
   return { base, museHome, sessions, dir, caches, other, logPath: join(dir, 'session.jsonl'), root: join(base, 'data', 'trash') };
 }
 
+/** A rename that fails with EXDEV whenever it crosses the trash root (another volume). */
+const crossVolume = (root: string) => (from: string, to: string) => {
+  const into = !relative(root, to).startsWith('..');
+  const outOf = !relative(root, from).startsWith('..');
+  if (into !== outOf) throw Object.assign(new Error('cross-device'), { code: 'EXDEV' });
+  renameSync(from, to);
+};
+
 const manifestOf = (root: string, id: string): TrashManifest => JSON.parse(readFileSync(join(root, id, MANIFEST), 'utf8'));
 const general = { kind: 'general' } as const;
 
@@ -168,6 +176,80 @@ describe('AppTrash.moveToTrash', () => {
     expect(existsSync(join(f.root, r.id!))).toBe(false);
   });
 
+  it('EXDEV, source delete fails after the verified copy landed: the copy is kept (moving), recover() finishes it', async () => {
+    const f = fixture();
+    const busy = Object.assign(new Error('resource busy'), { code: 'EBUSY' });
+    let rmCalls = 0;
+    const trash = new AppTrash(f.root, {
+      sleep: noSleep,
+      rename: crossVolume(f.root),
+      rm: (p) => {
+        if (p === f.dir) {
+          rmCalls++;
+          // Part of the source is gone, one file stays open.
+          rmSync(join(f.dir, 'children'), { recursive: true, force: true });
+          throw busy;
+        }
+        rmSync(p, { recursive: true, force: true });
+      },
+    });
+    const r = await trash.moveToTrash({ sessionId: ID, logPath: f.logPath }, f.museHome, general);
+    expect(r).toMatchObject({ ok: false, reason: 'failed' });
+    expect(rmCalls).toBeGreaterThan(1);
+    const [entryId] = readdirSync(f.root);
+    expect(manifestOf(f.root, entryId).state).toBe('moving');
+    expect(readFileSync(join(f.root, entryId, 'session', 'session.jsonl'), 'utf8')).toBe('{"type":"turn"}\n{"type":"item"}\n');
+    expect(readFileSync(join(f.root, entryId, 'session', 'children', 'a.jsonl'), 'utf8')).toBe('child');
+    expect(trash.list()).toEqual([]);
+    // Next start: the leftover source goes, the entry is trashed and restores whole.
+    const next = new AppTrash(f.root);
+    expect(next.recover().trashed).toEqual([entryId]);
+    expect(existsSync(f.dir)).toBe(false);
+    expect(next.list().map((e) => e.id)).toEqual([entryId]);
+    expect(next.restore(entryId, f.museHome).ok).toBe(true);
+    expect(readFileSync(join(f.dir, 'children', 'a.jsonl'), 'utf8')).toBe('child');
+  });
+
+  it('EXDEV, source delete busy for a moment: retried, entry trashed', async () => {
+    const f = fixture();
+    const busy = Object.assign(new Error('resource busy'), { code: 'EBUSY' });
+    let refusals = 2;
+    const trash = new AppTrash(f.root, {
+      sleep: noSleep,
+      rename: crossVolume(f.root),
+      rm: (p) => {
+        if (p === f.dir && refusals-- > 0) throw busy;
+        rmSync(p, { recursive: true, force: true });
+      },
+    });
+    const r = await trash.moveToTrash({ sessionId: ID, logPath: f.logPath }, f.museHome, general);
+    expect(r.ok).toBe(true);
+    expect(refusals).toBe(-1);
+    expect(existsSync(f.dir)).toBe(false);
+    expect(manifestOf(f.root, r.id!).state).toBe('trashed');
+    expect(manifestOf(f.root, r.id!).items).toHaveLength(3);
+  });
+
+  it('EXDEV restore whose trash copy cannot be deleted: still restored, entry gone', async () => {
+    const f = fixture();
+    const busy = Object.assign(new Error('resource busy'), { code: 'EBUSY' });
+    const trash = new AppTrash(f.root, {
+      sleep: noSleep,
+      rename: crossVolume(f.root),
+      rm: (p) => {
+        if (!relative(f.root, p).startsWith('..')) throw busy;
+        rmSync(p, { recursive: true, force: true });
+      },
+    });
+    const { id } = await trash.moveToTrash({ sessionId: ID, logPath: f.logPath }, f.museHome, general);
+    const r = trash.restore(id, f.museHome);
+    expect(r).toMatchObject({ ok: true, sessionId: ID });
+    expect(readFileSync(f.logPath, 'utf8')).toBe('{"type":"turn"}\n{"type":"item"}\n');
+    for (const c of f.caches) expect(readFileSync(join(c, 'view.bin'), 'utf8')).toBe('cache');
+    expect(existsSync(join(f.root, id!))).toBe(false);
+    expect(trash.list()).toEqual([]);
+  });
+
   it('EXDEV with a copy that does not match: nothing deleted, entry dropped', async () => {
     const f = fixture();
     const exdev = Object.assign(new Error('cross-device'), { code: 'EXDEV' });
@@ -280,6 +362,40 @@ describe('AppTrash.restore', () => {
     writeFileSync(join(f.root, id!, MANIFEST), JSON.stringify(m));
     expect(trash.restore(id)).toMatchObject({ ok: false, reason: 'invalid' });
     expect(existsSync(join(f.base, 'Windows'))).toBe(false);
+  });
+
+  it('refuses original paths outside the CLI sessions root (current museHome, else the session item\'s)', async () => {
+    const f = fixture();
+    const trash = new AppTrash(f.root, { sleep: noSleep });
+    const { id } = await trash.moveToTrash({ sessionId: ID, logPath: f.logPath }, f.museHome, general);
+    const good = manifestOf(f.root, id!);
+    // The host now reports another muse home.
+    expect(trash.restore(id, join(f.base, 'other-muse'))).toMatchObject({ ok: false, reason: 'invalid' });
+    const rewrite = (edit: (m: TrashManifest) => void) => {
+      const m: TrashManifest = JSON.parse(JSON.stringify(good));
+      edit(m);
+      writeFileSync(join(f.root, id!, MANIFEST), JSON.stringify(m));
+    };
+    // Right basename, but no sessions root above it.
+    rewrite((m) => (m.items[0].original = join(f.base, 'evil', ID)));
+    expect(trash.restore(id)).toMatchObject({ ok: false, reason: 'invalid' });
+    // Nor does recover() roll such an entry forward.
+    rewrite((m) => {
+      m.state = 'restoring';
+      m.items[0].original = join(f.base, 'evil', ID);
+    });
+    expect(trash.recover().restored).toEqual([]);
+    // A view cache under another sessions root than the session.
+    rewrite((m) => (m.items[1].original = join(f.base, 'x', 'sessions', '.msp-view-1', ID)));
+    expect(trash.restore(id)).toMatchObject({ ok: false, reason: 'invalid' });
+    // A session item pointing into a view cache folder.
+    rewrite((m) => (m.items[0].original = join(f.sessions, '.msp-view-9', ID)));
+    expect(trash.restore(id, f.museHome)).toMatchObject({ ok: false, reason: 'invalid' });
+    expect(existsSync(join(f.base, 'evil'))).toBe(false);
+    expect(existsSync(join(f.base, 'x'))).toBe(false);
+    rewrite(() => undefined);
+    expect(trash.restore(id, f.museHome)).toMatchObject({ ok: true, sessionId: ID });
+    expect(readFileSync(f.logPath, 'utf8')).toContain('"turn"');
   });
 });
 

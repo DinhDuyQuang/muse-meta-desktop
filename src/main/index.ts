@@ -48,7 +48,10 @@ const trash = new AppTrash(dataPath('trash'));
 const sessionActive = (id: string) => host.isLoaded(id);
 
 function auditPurged(ids: string[]): void {
-  if (ids.length) audit({ action: 'trash: tự xoá vĩnh viễn mục quá 7 ngày', risk: 'write', target: trash.root, details: ids.map((id) => `mục ${id}`), origin: 'app' }, true);
+  if (!ids.length) return;
+  audit({ action: 'trash: tự xoá vĩnh viễn mục quá 7 ngày', risk: 'write', target: trash.root, details: ids.map((id) => `mục ${id}`), origin: 'app' }, true);
+  // The sidebar count and an open Thùng rác popup reload the list.
+  send('trash:changed');
 }
 
 function audit(facts: AuditFacts, ok: boolean, error?: string): void {
@@ -409,7 +412,9 @@ function registerIpc(): void {
     }
   });
   ipcMain.handle('trash:restore', (_e, id: unknown) => {
-    const r = trash.restore(id);
+    // Original paths must lie under the CLI's sessions root (the current one once the host has reported it).
+    const s = host.getState();
+    const r = trash.restore(id, s.status === 'ready' ? s.init.museHome : undefined);
     audit({ action: 'trash: khôi phục session', risk: 'write', target: r.sessionId ?? (typeof id === 'string' ? id.slice(0, 80) : '') }, r.ok, r.ok ? undefined : r.error || r.reason);
     return r;
   });

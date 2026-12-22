@@ -782,7 +782,9 @@ export async function bootstrap(): Promise<void> {
     toast('Đã nạp lại userSettings.json.', 'info');
   });
   muse.app.onNotice((text) => toast(text, 'ok'));
-  // The sidebar shows how many chats are in the Trash (main purged expired ones at startup).
+  // The sidebar shows how many chats are in the Trash (main purged expired ones at startup,
+  // and tells when the 6-hour purge removes more).
+  muse.trash.onChanged(() => void loadTrash());
   void loadTrash();
   if (host.status === 'ready') void onHostReady();
   // The account allowance changes as any client uses it; keep it current.

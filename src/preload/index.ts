@@ -32,6 +32,7 @@ const api: MuseApi = {
     restore: (id) => ipcRenderer.invoke('trash:restore', id),
     purge: (id) => ipcRenderer.invoke('trash:purge', id),
     empty: () => ipcRenderer.invoke('trash:empty'),
+    onChanged: (cb) => on('trash:changed', cb),
   },
   cli: {
     locate: () => ipcRenderer.invoke('cli:locate'),

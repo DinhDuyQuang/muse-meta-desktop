@@ -72,7 +72,20 @@ export interface AppTrashOptions {
   rename?: (from: string, to: string) => void;
   /** Recursive directory copy used when a rename crosses volumes. */
   cp?: (from: string, to: string) => void;
+  /** Recursive delete of a moved directory's source (tests inject a failure). */
+  rm?: (p: string) => void;
   sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * A cross-volume move whose complete, verified copy is in place at `<dst>`
+ * but whose source could not be deleted (or only partly). Never a reason to
+ * delete the copy: it is the only complete one.
+ */
+class SourceLeftError extends Error {
+  constructor(readonly src: string, cause: unknown) {
+    super(`Đã chép xong nhưng chưa xoá hết thư mục gốc: ${errText(cause)}`);
+  }
 }
 
 export type TrashOpResult = { ok: true } | { ok: false; reason: 'invalid' | 'notFound' | 'inUse' | 'failed'; error: string };
@@ -141,11 +154,24 @@ function rmTree(p: string): void {
   rmSync(p, { recursive: true, force: true, maxRetries: 2 });
 }
 
+/** `p` lies strictly inside `root`. */
+function under(root: string, p: string): boolean {
+  const rel = relative(root, p);
+  return !!rel && !rel.startsWith('..') && !isAbsolute(rel);
+}
+
+/** The nearest ancestor of `p` named `sessions` (the CLI's sessions root), or ''. */
+function sessionsRootOf(p: string): string {
+  for (let d = dirname(p); d !== dirname(d); d = dirname(d)) if (basename(d).toLowerCase() === 'sessions') return d;
+  return '';
+}
+
 export class AppTrash {
   readonly root: string;
   private readonly now: () => number;
   private readonly rename: (from: string, to: string) => void;
   private readonly cp: (from: string, to: string) => void;
+  private readonly rm: (p: string) => void;
   private readonly sleep: (ms: number) => Promise<void>;
 
   constructor(root: string, opts: AppTrashOptions = {}) {
@@ -153,6 +179,7 @@ export class AppTrash {
     this.now = opts.now ?? Date.now;
     this.rename = opts.rename ?? renameSync;
     this.cp = opts.cp ?? ((from, to) => cpSync(from, to, { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true }));
+    this.rm = opts.rm ?? rmTree;
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   }
 
@@ -246,6 +273,12 @@ export class AppTrash {
         this.move(dir, target);
         break;
       } catch (e) {
+        if (e instanceof SourceLeftError) {
+          // The complete copy is in the entry: never roll back from here.
+          if (await this.finishSourceDelete(dir)) break;
+          // The manifest stays `moving`, so the next start's recover() removes the rest of the source and marks it trashed.
+          return { ok: false, reason: 'failed', error: 'Đã chép session vào Thùng rác nhưng chưa xoá hết thư mục gốc (có file đang được mở). Muse Desktop sẽ hoàn tất ở lần khởi động sau.' };
+        }
         const busy = BUSY.has(code(e) ?? '') && exists(dir) && !exists(target);
         if (busy && attempt < PROBE_ATTEMPTS) {
           await this.sleep(PROBE_DELAY_MS);
@@ -262,8 +295,11 @@ export class AppTrash {
       try {
         this.move(it.original, join(entry, it.stored));
         kept.push(it);
-      } catch {
-        rmTree(`${join(entry, it.stored)}.partial`);
+      } catch (e) {
+        if (e instanceof SourceLeftError && (await this.finishSourceDelete(it.original))) kept.push(it);
+        // Derived data whose source stays: the copy is dropped so a later restore is not refused for it.
+        else if (e instanceof SourceLeftError) rmTree(join(entry, it.stored));
+        else rmTree(`${join(entry, it.stored)}.partial`);
       }
     }
     this.writeManifest(entry, { ...manifest, items: kept, state: 'trashed' });
@@ -282,8 +318,8 @@ export class AppTrash {
   }
 
   /** Moves an entry's directories back to where they were; refused when something is there again. */
-  restore(id: unknown): TrashRestoreResult {
-    const found = this.open(id);
+  restore(id: unknown, museHome?: string): TrashRestoreResult {
+    const found = this.open(id, museHome);
     if ('error' in found) return { ok: false, reason: found.reason, error: found.error };
     const { dir, m } = found;
     if (m.state !== 'trashed') return { ok: false, reason: 'failed', error: 'Mục này đang được xử lý.' };
@@ -296,6 +332,8 @@ export class AppTrash {
         mkdirSync(dirname(it.original), { recursive: true });
         this.move(join(dir, it.stored), it.original);
       } catch (e) {
+        // A complete copy is back at the original path; what is left in the entry goes with it below.
+        if (e instanceof SourceLeftError) continue;
         if (it.role === 'session') {
           rmTree(`${it.original}.partial`);
           this.writeManifest(dir, { ...m, state: 'trashed' });
@@ -304,7 +342,11 @@ export class AppTrash {
         // A view cache that cannot go back is derived data: dropped with the entry.
       }
     }
-    rmTree(dir);
+    try {
+      rmTree(dir);
+    } catch {
+      /* the manifest says `restoring`: recover() removes the entry at the next start */
+    }
     return { ok: true, sessionId: m.sessionId, scope: m.scope };
   }
 
@@ -358,19 +400,19 @@ export class AppTrash {
    * session directory arrived becomes `trashed`. A `restoring` entry is rolled
    * forward (every directory goes back), then removed.
    */
-  recover(): { trashed: string[]; undone: string[]; restored: string[] } {
+  recover(museHome?: string): { trashed: string[]; undone: string[]; restored: string[] } {
     const out = { trashed: [] as string[], undone: [] as string[], restored: [] as string[] };
     for (const id of this.entryIds()) {
       const dir = join(this.root, id);
       const m = this.readManifest(dir);
-      if (!m || m.state === 'trashed' || !this.sane(m)) continue;
+      if (!m || m.state === 'trashed' || !this.sane(m, museHome)) continue;
       try {
         if (m.state === 'moving') {
           const arrived = m.items.filter((it) => {
             const stored = join(dir, it.stored);
             if (exists(stored)) {
               // A final copy is complete; what is left at the source is a delete that did not finish.
-              if (exists(it.original)) rmTree(it.original);
+              if (exists(it.original)) this.rm(it.original);
               return true;
             }
             rmTree(`${stored}.partial`);
@@ -380,7 +422,7 @@ export class AppTrash {
             this.writeManifest(dir, { ...m, items: arrived, state: 'trashed' });
             out.trashed.push(id);
           } else {
-            for (const it of arrived) if (!exists(it.original)) this.move(join(dir, it.stored), it.original);
+            for (const it of arrived) if (!exists(it.original)) this.moveBack(join(dir, it.stored), it.original);
             rmTree(dir);
             out.undone.push(id);
           }
@@ -391,7 +433,7 @@ export class AppTrash {
             rmTree(`${it.original}.partial`);
             if (exists(stored)) {
               mkdirSync(dirname(it.original), { recursive: true });
-              this.move(stored, it.original);
+              this.moveBack(stored, it.original);
             }
           }
           rmTree(dir);
@@ -436,10 +478,37 @@ export class AppTrash {
       throw e;
     }
     renameSync(part, dst);
-    rmTree(src);
+    try {
+      this.rm(src);
+    } catch (e) {
+      throw new SourceLeftError(src, e);
+    }
   }
 
-  private open(id: unknown): { dir: string; m: TrashManifest } | { reason: 'invalid' | 'notFound'; error: string } {
+  /** `move()` for a way back: a complete copy at `dst` with a leftover source counts as moved (the entry goes anyway). */
+  private moveBack(src: string, dst: string): void {
+    try {
+      this.move(src, dst);
+    } catch (e) {
+      if (!(e instanceof SourceLeftError)) throw e;
+    }
+  }
+
+  /** Retries deleting what is left of a source whose copy is complete (files a fresh host or a re-read opened). */
+  private async finishSourceDelete(src: string): Promise<boolean> {
+    for (let attempt = 0; attempt < PROBE_ATTEMPTS; attempt++) {
+      try {
+        this.rm(src);
+        if (!exists(src)) return true;
+      } catch {
+        /* still busy */
+      }
+      await this.sleep(PROBE_DELAY_MS);
+    }
+    return !exists(src);
+  }
+
+  private open(id: unknown, museHome?: string): { dir: string; m: TrashManifest } | { reason: 'invalid' | 'notFound'; error: string } {
     if (typeof id !== 'string' || !ENTRY_ID.test(id)) return { reason: 'invalid', error: 'Mã mục Thùng rác không hợp lệ.' };
     const dir = join(this.root, id);
     try {
@@ -450,12 +519,17 @@ export class AppTrash {
     }
     const m = this.readManifest(dir);
     if (!m) return { reason: 'notFound', error: 'Mục này không còn trong Thùng rác.' };
-    if (!this.sane(m)) return { reason: 'invalid', error: 'Manifest của mục Thùng rác không hợp lệ.' };
+    if (!this.sane(m, museHome)) return { reason: 'invalid', error: 'Manifest của mục Thùng rác không hợp lệ.' };
     return { dir, m };
   }
 
-  /** Original paths only ever point at a session folder or a view cache of that session. */
-  private sane(m: TrashManifest): boolean {
+  /**
+   * Original paths only ever point at a session folder or a view cache of that
+   * session, inside the CLI's sessions root: `<museHome>\sessions` when the host
+   * has reported it, else the `sessions` folder above the session item (which
+   * every item must then share).
+   */
+  private sane(m: TrashManifest, museHome?: string): boolean {
     if (!UUID_RE.test(m.sessionId) || !Array.isArray(m.items)) return false;
     const id = m.sessionId.toLowerCase();
     let sessions = 0;
@@ -465,7 +539,17 @@ export class AppTrash {
       if (it.role === 'session') sessions++;
       else if (it.role !== 'view-cache' || !basename(dirname(it.original)).startsWith('.msp-view-')) return false;
     }
-    return sessions === 1;
+    if (sessions !== 1) return false;
+    const session = m.items.find((i) => i.role === 'session')!;
+    const root = museHome ? resolve(museHome, 'sessions') : sessionsRootOf(resolve(session.original));
+    if (!root) return false;
+    for (const it of m.items) {
+      const p = resolve(it.original);
+      if (!under(root, p)) return false;
+      const first = relative(root, p).split(/[\\/]/)[0];
+      if (it.role === 'session' ? first.startsWith('.msp-view-') : pathKey(dirname(dirname(p))) !== pathKey(root)) return false;
+    }
+    return true;
   }
 
   private entryIds(): string[] {
