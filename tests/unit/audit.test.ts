@@ -139,7 +139,7 @@ describe('AuditLog', () => {
     const before = process.env.MUSE_DESKTOP_USER_DATA;
     process.env.MUSE_DESKTOP_USER_DATA = 'C:\\tmp\\muse-e2e';
     try {
-      expect(auditDir()).toBe(join('C:\\tmp\\muse-e2e', 'audit'));
+      expect(auditDir()).toBe(join('C:\\tmp\\muse-e2e', 'data', 'audit'));
     } finally {
       if (before === undefined) delete process.env.MUSE_DESKTOP_USER_DATA;
       else process.env.MUSE_DESKTOP_USER_DATA = before;

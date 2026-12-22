@@ -44,6 +44,20 @@ export function compact(n?: number | null): string {
   return String(n);
 }
 
+/** File size, e.g. "512 B", "4,2 KB", "18 MB". */
+export function bytes(n?: number | null): string {
+  if (n === undefined || n === null || !Number.isFinite(n) || n < 0) return '—';
+  if (n < 1024) return `${n} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toLocaleString('vi-VN', { maximumFractionDigits: v >= 10 ? 0 : 1 })} ${units[i]}`;
+}
+
 export function duration(ms?: number | null): string {
   if (!ms && ms !== 0) return '';
   if (ms < 1000) return `${ms} ms`;

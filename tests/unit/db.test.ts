@@ -1,0 +1,186 @@
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { AppDataStore, BACKUP_DIR, DB_FILE } from '../../src/main/db';
+import { MIGRATIONS, type Migration } from '../../src/main/db-migrations';
+
+const dirs: string[] = [];
+const stores: AppDataStore[] = [];
+afterEach(() => {
+  for (const s of stores.splice(0)) s.close();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+const tmp = () => {
+  const d = mkdtempSync(join(tmpdir(), 'muse-db-test-'));
+  dirs.push(d);
+  return d;
+};
+const store = (migrations: readonly Migration[] = MIGRATIONS, now?: () => Date) => {
+  const s = new AppDataStore({ migrations, now });
+  stores.push(s);
+  return s;
+};
+const tables = (s: AppDataStore) => (s.db!.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
+const backups = (dir: string) => (existsSync(join(dir, BACKUP_DIR)) ? readdirSync(join(dir, BACKUP_DIR)) : []);
+
+const v2: Migration = { version: 2, name: 'notes', up: (db) => db.exec('CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)') };
+const v3: Migration = { version: 3, name: 'tags', up: (db) => db.exec('CREATE TABLE tags (id INTEGER PRIMARY KEY)') };
+
+describe('AppDataStore', () => {
+  it('creates a fresh database at the latest version, without a backup', async () => {
+    const dir = tmp();
+    const st = await store().open(dir);
+    expect(st.state).toBe('ok');
+    expect(st.path).toBe(join(dir, DB_FILE));
+    expect(st.version).toBe(MIGRATIONS[MIGRATIONS.length - 1].version);
+    expect(st.latest).toBe(st.version);
+    expect(st.integrity).toBe('ok');
+    expect(st.sizeBytes).toBeGreaterThan(0);
+    expect(st.backups).toEqual([]);
+    expect(backups(dir)).toEqual([]);
+  });
+
+  it('reports FTS5 support', async () => {
+    expect((await store().open(tmp())).fts5).toBe(true);
+  });
+
+  it('a second open applies nothing and writes no backup', async () => {
+    const dir = tmp();
+    const a = store();
+    await a.open(dir);
+    a.db!.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run('k', 'v');
+    a.close();
+    const b = store();
+    const st = await b.open(dir);
+    expect(st.state).toBe('ok');
+    expect(backups(dir)).toEqual([]);
+    expect(b.db!.prepare('SELECT COUNT(*) AS n FROM migrations').get()).toEqual({ n: 1 });
+    expect(b.db!.prepare('SELECT value FROM meta WHERE key = ?').get('k')).toEqual({ value: 'v' });
+  });
+
+  it('pending migrations on an existing database make exactly one backup, named after the old version', async () => {
+    const dir = tmp();
+    const a = store();
+    await a.open(dir);
+    a.db!.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run('k', 'v');
+    a.close();
+    const b = store([...MIGRATIONS, v2, v3]);
+    const st = await b.open(dir);
+    expect(st.state).toBe('ok');
+    expect(st.version).toBe(3);
+    expect(tables(b)).toEqual(expect.arrayContaining(['meta', 'migrations', 'notes', 'tags']));
+    const files = backups(dir);
+    expect(files).toHaveLength(1);
+    expect(files[0]).toMatch(/^app-[0-9TZ-]+-v1\.db$/);
+    expect(st.backups.map((x) => x.name)).toEqual(files);
+    // The backup is a real database at the old version.
+    const other = tmp();
+    copyFileSync(join(dir, BACKUP_DIR, files[0]), join(other, DB_FILE));
+    const copy = store();
+    const restored = await copy.open(other);
+    expect(restored.state).toBe('ok');
+    expect(restored.version).toBe(1);
+    expect(tables(copy)).not.toContain('notes');
+    expect(copy.db!.prepare('SELECT value FROM meta WHERE key = ?').get('k')).toEqual({ value: 'v' });
+  });
+
+  it('a migration that throws is rolled back: version and tables unchanged, state error', async () => {
+    const dir = tmp();
+    const a = store();
+    await a.open(dir);
+    a.close();
+    const bad: Migration = {
+      version: 2,
+      name: 'bad',
+      up: (db) => {
+        db.exec('CREATE TABLE half (id INTEGER)');
+        throw new Error('boom');
+      },
+    };
+    const b = store([...MIGRATIONS, bad]);
+    const st = await b.open(dir);
+    expect(st.state).toBe('error');
+    expect(st.version).toBe(1);
+    expect(st.message).toContain('v2');
+    expect(st.message).toContain('boom');
+    expect(b.db).toBeNull();
+    b.close();
+    const c = store();
+    await c.open(dir);
+    expect(tables(c)).not.toContain('half');
+    expect(c.db!.prepare('SELECT MAX(version) AS v FROM migrations').get()).toEqual({ v: 1 });
+  });
+
+  it('a garbage app.db gives the error state instead of throwing', async () => {
+    const dir = tmp();
+    writeFileSync(join(dir, DB_FILE), 'this is not a database '.repeat(200));
+    const s = store();
+    const st = await s.open(dir);
+    expect(st.state).toBe('error');
+    expect(st.message).toMatch(/cơ sở dữ liệu/i);
+    expect(s.db).toBeNull();
+    expect((await s.backupNow()).ok).toBe(false);
+  });
+
+  it('resetBroken keeps the broken file renamed and creates an empty database', async () => {
+    const dir = tmp();
+    writeFileSync(join(dir, DB_FILE), 'garbage '.repeat(500));
+    const s = store();
+    await s.open(dir);
+    const r = await s.resetBroken();
+    expect(r.ok).toBe(true);
+    expect(s.status().state).toBe('ok');
+    expect(readdirSync(dir).some((n) => /^app\.db\.broken-[0-9TZ-]+$/.test(n))).toBe(true);
+  });
+
+  it('restoreBackup brings back a listed backup', async () => {
+    const dir = tmp();
+    const s = store();
+    await s.open(dir);
+    s.db!.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run('k', 'saved');
+    const b = await s.backupNow();
+    expect(b.ok).toBe(true);
+    s.db!.prepare('UPDATE meta SET value = ? WHERE key = ?').run('changed', 'k');
+    const r = await s.restoreBackup(b.name);
+    expect(r).toEqual({ ok: true });
+    expect(s.db!.prepare('SELECT value FROM meta WHERE key = ?').get('k')).toEqual({ value: 'saved' });
+    expect(readdirSync(dir).some((n) => n.startsWith('app.db.before-restore-'))).toBe(true);
+  });
+
+  it('restoreBackup recovers a database that became garbage', async () => {
+    const dir = tmp();
+    const s = store();
+    await s.open(dir);
+    const b = await s.backupNow();
+    s.close();
+    writeFileSync(join(dir, DB_FILE), 'garbage '.repeat(500));
+    for (const ext of ['-wal', '-shm']) rmSync(join(dir, DB_FILE + ext), { force: true });
+    expect((await s.open(dir)).state).toBe('error');
+    expect((await s.restoreBackup(b.name)).ok).toBe(true);
+    expect(s.status().state).toBe('ok');
+  });
+
+  it('refuses invalid backup names', async () => {
+    const dir = tmp();
+    const s = store();
+    await s.open(dir);
+    for (const bad of ['../app.db', 'app.db', 'app-x-v1.db', '..\\backups\\app-2026-v1.db', 'app-2026-v1.db/../../x', 42, null]) {
+      const r = await s.restoreBackup(bad as unknown as string);
+      expect(r.ok).toBe(false);
+    }
+    expect((await s.restoreBackup('app-2026-01-01T00-00-00-000Z-v1.db')).error).toMatch(/Không tìm thấy/);
+    expect(s.status().state).toBe('ok');
+  });
+
+  it('keeps only the newest 5 backups', async () => {
+    let t = Date.parse('2026-12-23T00:00:00Z');
+    const s = store(MIGRATIONS, () => new Date((t += 1000)));
+    const dir = tmp();
+    await s.open(dir);
+    const names: string[] = [];
+    for (let i = 0; i < 7; i++) names.push((await s.backupNow()).name!);
+    expect(backups(dir).sort()).toEqual(names.slice(2).sort());
+    expect(s.status().backups[0].name).toBe(names[6]);
+  });
+});

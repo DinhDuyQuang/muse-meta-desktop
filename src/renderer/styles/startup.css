@@ -40,6 +40,59 @@
   font-size: 1.05em;
 }
 
+/* App database cannot be used (DbErrorScreen). */
+.db-error-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.db-error-head h2 {
+  margin: 0;
+}
+
+.db-error-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: var(--r-ctl);
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+}
+
+.db-error .error-text {
+  margin: 14px 0 6px;
+}
+
+.db-error-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 14px 0;
+  font-size: 0.9em;
+}
+
+.db-error-facts dt {
+  color: var(--muted);
+}
+
+.db-error-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.db-error-restore {
+  margin: 0 0 14px;
+}
+
+.db-error-pick {
+  display: grid;
+  gap: 4px;
+}
+
 pre.log {
   max-height: 220px;
   overflow: auto;

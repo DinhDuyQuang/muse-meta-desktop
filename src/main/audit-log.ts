@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { auditLine, parseAuditLine, type AuditEntry } from '../shared/audit';
+import { dataPath } from './app-paths';
 
 /**
  * Append-only JSONL audit log of actions that change data, permissions or
@@ -18,14 +18,11 @@ export const AUDIT_FILES = 5;
 
 /**
  * `%LOCALAPPDATA%\Muse Desktop\data\audit` on Windows, `$XDG_DATA_HOME/muse-desktop/audit`
- * (fallback `~/.local/share`) elsewhere; `<MUSE_DESKTOP_USER_DATA>/audit` in verification runs.
+ * (fallback `~/.local/share`) elsewhere; `<MUSE_DESKTOP_USER_DATA>/data/audit` in verification runs
+ * (src/main/app-paths.ts).
  */
 export function auditDir(): string {
-  const test = process.env.MUSE_DESKTOP_USER_DATA;
-  if (test) return join(test, 'audit');
-  if (process.platform === 'win32') return join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Muse Desktop', 'data', 'audit');
-  const xdg = process.env.XDG_DATA_HOME?.trim();
-  return join(xdg || join(homedir(), '.local', 'share'), 'muse-desktop', 'audit');
+  return dataPath('audit');
 }
 
 export class AuditLog {

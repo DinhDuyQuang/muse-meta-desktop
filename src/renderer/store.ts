@@ -21,7 +21,7 @@ import type {
   TurnRef,
   UserInputRequestParams,
 } from '../shared/msp/msp';
-import type { CliFilesSnapshot, CliUpdateCheck, CliUpdateResult, DesktopPrefs, HostFlags, HostState, RpcErrorShape, RpcOutcome, VideoRef } from '../shared/ipc';
+import type { CliFilesSnapshot, CliUpdateCheck, CliUpdateResult, DbStatus, DesktopPrefs, HostFlags, HostState, RpcErrorShape, RpcOutcome, VideoRef } from '../shared/ipc';
 import { methodSupport, type CapabilitySnapshot } from '../shared/capabilities';
 import type { Risk } from '../shared/audit';
 import type { DiffLine } from '../shared/extension-risk';
@@ -228,6 +228,8 @@ export interface State {
   composerSeed: { text: string; nonce: number } | null;
   /** File Explorer "Tag vào chat": paths for the composer of tab `tabKey`. */
   composerMentions: { paths: string[]; nonce: number; tabKey: string } | null;
+  /** The app database (src/main/db.ts); `state: 'error'` shows DbErrorScreen. Null until bootstrap read it. */
+  db: DbStatus | null;
 }
 
 const initial: State = {
@@ -269,6 +271,7 @@ const initial: State = {
   login: null,
   composerSeed: null,
   composerMentions: null,
+  db: null,
 };
 
 let state: State = initial;
@@ -714,8 +717,8 @@ async function fillGap(sessionId: string, after: string, next: string): Promise<
 // ---------------------------------------------------------------------------
 
 export async function bootstrap(): Promise<void> {
-  const [prefs, cliFiles, host] = await Promise.all([muse.prefs.get(), muse.cli.files(), muse.host.state()]);
-  setState({ prefs, cliFiles, host });
+  const [prefs, cliFiles, host, db] = await Promise.all([muse.prefs.get(), muse.cli.files(), muse.host.state(), muse.db.status()]);
+  setState({ prefs, cliFiles, host, db });
   restoreTabs(prefs);
   const onHost = (h: HostState) => {
     const wasReady = state.host.status === 'ready';

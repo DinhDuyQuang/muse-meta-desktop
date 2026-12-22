@@ -90,6 +90,17 @@ const api: MuseApi = {
     read: (limit) => ipcRenderer.invoke('audit:read', limit),
     openFolder: () => ipcRenderer.invoke('audit:openFolder'),
   },
+  db: {
+    status: () => ipcRenderer.invoke('db:status'),
+    backupNow: () => ipcRenderer.invoke('db:backupNow'),
+    restoreBackup: (name) => ipcRenderer.invoke('db:restoreBackup', name),
+    resetBroken: () => ipcRenderer.invoke('db:resetBroken'),
+    reopen: () => ipcRenderer.invoke('db:reopen'),
+    openFolder: () => ipcRenderer.invoke('db:openFolder'),
+  },
+  paths: {
+    get: () => ipcRenderer.invoke('paths:get'),
+  },
   app: {
     version: () => ipcRenderer.invoke('app:version'),
     onNotice: (cb) => on('app:notice', cb),

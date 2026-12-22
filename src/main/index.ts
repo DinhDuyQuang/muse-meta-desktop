@@ -20,6 +20,8 @@ import { listDir, searchFiles } from './files';
 import { transcribe } from './voice';
 import { registerVideo, resolveMedia, saveMediaAs, SCHEME, serveMedia, uploadVideo } from './media';
 import { AuditLog, auditDir } from './audit-log';
+import { AppDataStore } from './db';
+import { dataPath, dataRoot, tempRoot } from './app-paths';
 import { auditForMcpSave, type AuditFacts, type Risk } from '../shared/audit';
 import { postureDiff, widening } from '../shared/permissions';
 import { reviewMcp } from '../shared/extension-risk';
@@ -28,6 +30,9 @@ const host = new HostManager();
 
 /** Persistent record of data/permission changes and commands (src/main/audit-log.ts). */
 const auditLog = new AuditLog(auditDir());
+
+/** Muse Desktop's own SQLite database (src/main/db.ts); opened in app.whenReady(). */
+const store = new AppDataStore();
 
 function audit(facts: AuditFacts, ok: boolean, error?: string): void {
   auditLog.append({ at: new Date().toISOString(), action: facts.action, risk: facts.risk, ok, origin: facts.origin ?? 'user', target: facts.target, details: facts.details, error });
@@ -412,6 +417,34 @@ function registerIpc(): void {
     return err ? { ok: false, error: err } : { ok: true };
   });
 
+  ipcMain.handle('paths:get', () => ({ dataRoot: dataRoot(), tempRoot: tempRoot() }));
+  ipcMain.handle('db:status', () => store.status());
+  ipcMain.handle('db:backupNow', async () => {
+    const r = await store.backupNow();
+    host.record({ at: Date.now(), method: 'db:backupNow', cls: 'config-write', ok: r.ok, ms: 0, error: r.error });
+    return { ok: r.ok, error: r.error, status: store.status() };
+  });
+  ipcMain.handle('db:restoreBackup', async (_e, name: unknown) => {
+    const r = await store.restoreBackup(name);
+    audit({ action: 'db: khôi phục từ bản sao lưu', risk: 'write', target: typeof name === 'string' ? name.slice(0, 80) : '' }, r.ok, r.error);
+    return { ok: r.ok, error: r.error, status: store.status() };
+  });
+  ipcMain.handle('db:resetBroken', async () => {
+    const r = await store.resetBroken();
+    audit({ action: 'db: tạo cơ sở dữ liệu mới', risk: 'write', target: store.path, details: ['file cũ giữ lại dạng app.db.broken-<thời điểm>'] }, r.ok, r.error);
+    return { ok: r.ok, error: r.error, status: store.status() };
+  });
+  ipcMain.handle('db:reopen', () => store.open(dataPath('db')));
+  ipcMain.handle('db:openFolder', async () => {
+    try {
+      mkdirSync(store.dir, { recursive: true });
+    } catch {
+      /* openPath reports the error */
+    }
+    const err = await shell.openPath(store.dir);
+    return err ? { ok: false, error: err } : { ok: true };
+  });
+
   ipcMain.handle('prefs:path', () => userSettingsPath());
   ipcMain.handle('prefs:get', () => getPrefs());
   ipcMain.handle('prefs:set', (_e, patch: Partial<DesktopPrefs>) => {
@@ -536,9 +569,11 @@ if (!single) {
       win.focus();
     }
   });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     restrictPermissions();
     protocol.handle(SCHEME, (req) => serveMedia(host, req));
+    // Never throws: a broken database shows the recovery screen instead (DbErrorScreen).
+    await store.open(dataPath('db'));
     registerIpc();
     createWindow();
     void host.start();
@@ -552,6 +587,9 @@ if (!single) {
     quitting = true;
     e.preventDefault();
     // Let the CLI host close its sessions in an orderly way before exiting.
-    host.stop().finally(() => app.exit(0));
+    host.stop().finally(() => {
+      store.close();
+      app.exit(0);
+    });
   });
 }

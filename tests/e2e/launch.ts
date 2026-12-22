@@ -12,6 +12,8 @@ export interface LaunchOptions {
   prefs?: Record<string, unknown>;
   /** Extra environment variables for the app. */
   env?: Record<string, string>;
+  /** Runs after the folders exist and before the app starts (e.g. to plant files under userData). */
+  setup?: (dirs: { userData: string; project: string }) => void;
 }
 
 export interface Launched {
@@ -54,6 +56,7 @@ export async function launchApp(opts: LaunchOptions = {}): Promise<Launched> {
   const cleanup = () => rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   let app: ElectronApplication;
   try {
+    opts.setup?.({ userData, project });
     app = await electron.launch({ args: [ROOT], cwd: ROOT, env });
   } catch (e) {
     cleanup();

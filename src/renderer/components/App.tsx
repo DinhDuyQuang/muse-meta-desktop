@@ -11,6 +11,7 @@ import { SidePanel } from './SidePanel';
 import { Modals } from './Modals';
 import { Toasts } from './Toasts';
 import { StartupScreen } from './StartupScreen';
+import { DbErrorScreen } from './DbErrorScreen';
 import { SandboxNotice } from './SandboxNotice';
 import { ReconnectBanner } from './ReconnectBanner';
 import { Dashboard } from './Dashboard';
@@ -59,6 +60,7 @@ function useExplorerShortcut() {
 export function App() {
   const hostStatus = useStore((s) => s.host.status);
   const screen = useStore((s) => s.screen);
+  const db = useStore((s) => s.db);
   const theme = useStore((s) => s.prefs?.theme ?? 'muse-light');
   const colorMode = useStore((s) => s.prefs?.colorMode ?? 'light');
   const accent = useStore((s) => s.prefs?.accent ?? '');
@@ -80,7 +82,9 @@ export function App() {
       <Sidebar />
       <main className="main">
         {/* While reconnecting, the tabs stay on screen (read-only) under a status bar. */}
-        {hostStatus === 'ready' || hostStatus === 'reconnecting' ? (
+        {db?.state === 'error' ? (
+          <DbErrorScreen db={db} />
+        ) : hostStatus === 'ready' || hostStatus === 'reconnecting' ? (
           <>
             <TabBar />
             <ReconnectBanner />

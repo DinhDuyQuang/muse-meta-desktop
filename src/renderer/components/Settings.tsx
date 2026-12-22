@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import type { ActivityEntry, CliInfo, DesktopPrefs, DockerState, DockerStatus, OpResult, Runtime } from '../../shared/ipc';
+import type { ActivityEntry, AppPaths, CliInfo, DesktopPrefs, DockerState, DockerStatus, OpResult, Runtime } from '../../shared/ipc';
 import { isMounted, toContainer } from '../../shared/path-map';
 import type { ReasoningEffort, Session, SessionLimits } from '../../shared/msp/msp';
 import { hostPosture, projectTrust, type SandboxState, type TrustState } from '../../shared/permissions';
@@ -10,7 +10,8 @@ import { withProvider } from '../../shared/cli-settings';
 import { AUTO_KINDS, defaultAutoModel, type AutoKind, type AutoRule } from '../../shared/auto-model';
 import { act, muse, read } from '../api';
 import { EFFORTS } from '../commands';
-import { dateTime, fold, samePath } from '../format';
+import { bytes, dateTime, fold, samePath } from '../format';
+import { openDbFolder } from './DbErrorScreen';
 import { changeHostFlags, confirmAction, errorText, refreshCliFiles, requestAutoApprove, setState, toast, updatePrefs, useStore } from '../store';
 import { ACCENTS, familyOf, MUSE_FAMILIES, resolveTheme, THEME_PAIRS, THEMES, TUI_THEME_IDS, type Palette } from '../themes';
 import { AccountSection } from './AccountSection';
@@ -1117,6 +1118,94 @@ function RuntimeTab() {
   );
 }
 
+/** Chẩn đoán ▸ Dữ liệu ứng dụng: where Desktop keeps its own data and how the database is. */
+function AppDataDiagnostics() {
+  const db = useStore((s) => s.db);
+  const [paths, setPaths] = useState<AppPaths | null>(null);
+  const [busy, setBusy] = useState(false);
+  const refresh = () => void muse.db.status().then((d) => setState({ db: d }));
+  useEffect(() => {
+    void muse.paths.get().then(setPaths);
+    refresh();
+  }, []);
+  const backupNow = async () => {
+    setBusy(true);
+    try {
+      const r = await muse.db.backupNow();
+      setState({ db: r.status });
+      toast(r.ok ? 'Đã sao lưu cơ sở dữ liệu.' : r.error || 'Không sao lưu được.', r.ok ? 'ok' : 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const newest = db?.backups[0];
+  return (
+    <>
+      <div className="row between">
+        <h3 className="settings-sub">Dữ liệu ứng dụng</h3>
+        <div className="row gap-sm">
+          <button className="btn tiny ghost" onClick={refresh}>
+            Làm mới
+          </button>
+          <button className="btn tiny ghost" onClick={openDbFolder}>
+            <IconFolder size={13} /> Mở thư mục
+          </button>
+        </div>
+      </div>
+      <div className="settings-group" aria-label="Dữ liệu ứng dụng" data-testid="app-data">
+        <Field label="Thư mục dữ liệu">
+          <code className="small path-code">{paths?.dataRoot || '…'}</code>
+        </Field>
+        <Field label="Cơ sở dữ liệu">
+          <code className="small path-code" data-testid="db-path">
+            {db?.path || '…'}
+          </code>
+        </Field>
+        <Field label="Trạng thái">
+          {db ? (
+            <StatusChip tone={db.state === 'ok' ? 'ok' : 'warn'}>
+              <span data-testid="db-state">{db.state}</span>
+            </StatusChip>
+          ) : (
+            <span className="small muted">Đang đọc…</span>
+          )}
+        </Field>
+        {db && (
+          <>
+            <Field label="Phiên bản schema">
+              <span className="small">
+                {db.version} / {db.latest}
+              </span>
+            </Field>
+            <Field label="Dung lượng">
+              <span className="small">{bytes(db.sizeBytes)}</span>
+            </Field>
+            <Field label="Tìm kiếm toàn văn (FTS5)">
+              <StatusChip tone={db.fts5 ? 'ok' : 'warn'}>{db.fts5 ? 'Có' : 'Không có'}</StatusChip>
+            </Field>
+            <Field label="integrity_check">
+              <code className="small">{db.integrity ?? '—'}</code>
+            </Field>
+            <Field label="Bản sao lưu mới nhất" hint="Desktop tự sao lưu trước mỗi lần nâng cấp schema và giữ 5 bản mới nhất.">
+              <div className="row gap-sm wrap">
+                <span className="small">{newest ? `${dateTime(newest.at)} · ${bytes(newest.bytes)}` : 'Chưa có'}</span>
+                <button className="btn tiny" disabled={busy || db.state !== 'ok'} aria-busy={busy} onClick={() => void backupNow()}>
+                  Sao lưu ngay
+                </button>
+              </div>
+            </Field>
+            {db.message && (
+              <p className="small error-text" role="status">
+                {db.message}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
 const COMPAT_TONE: Record<VersionStatus, Tone> = { tested: 'ok', supported: 'ok', newer: 'accent', tooOld: 'warn', unknown: 'neutral' };
 
 function DiagnosticsTab() {
@@ -1203,6 +1292,7 @@ function DiagnosticsTab() {
           )}
         </>
       )}
+      <AppDataDiagnostics />
       <div className="row gap wrap">
         <button className="btn" onClick={() => void muse.host.restart()}>
           Khởi động lại kết nối CLI

@@ -396,6 +396,39 @@ export interface ExportRequest {
   redacted: boolean;
 }
 
+/** Muse Desktop's own data and temp roots (src/main/app-paths.ts). */
+export interface AppPaths {
+  dataRoot: string;
+  tempRoot: string;
+}
+
+export interface DbBackup {
+  /** File name inside `<db>/backups` (`app-<UTC stamp>-v<version>.db`). */
+  name: string;
+  /** ISO time the backup was written. */
+  at: string;
+  bytes: number;
+}
+
+/** The app database (src/main/db.ts). `error` keeps the app on the recovery screen. */
+export interface DbStatus {
+  state: 'ok' | 'error';
+  /** `<data>/db/app.db`. */
+  path: string;
+  /** Schema version applied (0 when nothing could be read). */
+  version: number;
+  /** Newest schema version this build knows. */
+  latest: number;
+  sizeBytes: number;
+  fts5: boolean;
+  /** First line of `PRAGMA integrity_check` (`ok` when healthy), null when it could not run. */
+  integrity: string | null;
+  /** Newest first. */
+  backups: DbBackup[];
+  /** Vietnamese reason when `state` is `error`. */
+  message?: string;
+}
+
 export interface MuseApi {
   host: {
     state(): Promise<HostState>;
@@ -497,6 +530,22 @@ export interface MuseApi {
     read(limit?: number): Promise<AuditSnapshot>;
     /** Opens the audit folder in Explorer. */
     openFolder(): Promise<OpResult>;
+  };
+  db: {
+    status(): Promise<DbStatus>;
+    /** Writes a backup of the healthy database now (keeps the newest 5). */
+    backupNow(): Promise<OpResult & { status: DbStatus }>;
+    /** Replaces app.db with a listed backup (the current file is kept renamed). Confirmed in the renderer. */
+    restoreBackup(name: string): Promise<OpResult & { status: DbStatus }>;
+    /** Renames app.db to app.db.broken-<stamp> and creates an empty database. Confirmed in the renderer. */
+    resetBroken(): Promise<OpResult & { status: DbStatus }>;
+    /** Opens the same file again ("Thử lại" after the cause was fixed outside the app). */
+    reopen(): Promise<DbStatus>;
+    /** Opens the database folder in Explorer. */
+    openFolder(): Promise<OpResult>;
+  };
+  paths: {
+    get(): Promise<AppPaths>;
   };
   app: {
     version(): Promise<string>;
