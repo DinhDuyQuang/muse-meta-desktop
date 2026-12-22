@@ -618,6 +618,50 @@ export interface AnalysisRun {
 
 export type AnalysisBegin = { ok: true; analysis: AnalysisVersion } | { ok: false; error: string };
 
+/** `running` until the edit turn ends; `noResult`: the turn ended without a new image file (CHAT-03). */
+export type ImageVersionStatus = 'running' | 'done' | 'noResult' | 'failed';
+
+/** One "Chỉnh sửa" of a session image (CHAT-03, src/main/image-versions.ts). The source file is never overwritten by Desktop. */
+export interface ImageVersion {
+  id: string;
+  sessionId: string;
+  /** Absolute (real) path of the edited image inside the session's workspace. */
+  sourcePath: string;
+  sourceSha256: string;
+  /** The user's edit request (the turn text adds Desktop's fixed instructions around it). */
+  prompt: string;
+  status: ImageVersionStatus;
+  /** The new image the turn produced, inside the workspace. */
+  resultPath: string | null;
+  turnId: string | null;
+  modelId: string | null;
+  cliVersion: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  error: string | null;
+  /** The source file's content changed during the edit (Desktop's copy of the original is still there). */
+  sourceChanged: boolean;
+}
+
+/** One image of a version chain as the viewer shows it. */
+export interface ImageNode {
+  /** Workspace path of the image (copy, save and edit start from it). */
+  path: string;
+  url: string;
+  /** Served from Desktop's copy taken when this image was edited (`muse-media://imgsrc/<versionId>`): `imageVersions.copySource` / `saveSource` use this id. */
+  copyOf: string | null;
+}
+
+/** The versions around one image: its original, then every edit of it or of its results, oldest first. */
+export interface ImageChain {
+  original: ImageNode;
+  versions: Array<{ version: ImageVersion; result: ImageNode | null }>;
+}
+
+export type ImageEditBegin =
+  | { ok: true; version: ImageVersion; part: { type: 'image'; mediaType: string; base64Data: string }; text: string }
+  | { ok: false; error: string };
+
 /** Groups of Settings ▸ Lưu trữ (STORE-02, src/main/storage.ts). */
 export type StorageGroup = 'library' | 'memory' | 'rag' | 'cache' | 'trash' | 'temp' | 'db';
 
@@ -785,6 +829,20 @@ export interface MuseApi {
     saveAs(sessionId: string, path: string): Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
     /** "Sao chép ảnh": main checks the file like `resolve` and puts the image (PNG/JPEG) on the clipboard. */
     copyImage(sessionId: string, path: string): Promise<{ ok: boolean; error?: string }>;
+  };
+  /** Image edits of session images (CHAT-03): version chain, the edit turn's record, Desktop's copy of each edited image. */
+  imageVersions: {
+    /** Versions around `path` (null when it was never edited nor produced by an edit). */
+    chain(sessionId: string, path: string): Promise<ImageChain | null>;
+    /** After the user confirmed: checks the image, keeps a copy, adds a `running` version; returns the turn's image part and text. */
+    begin(sessionId: string, path: string, prompt: string): Promise<ImageEditBegin>;
+    setRun(id: string, run: { turnId?: string; modelId?: string; cliVersion?: string }): Promise<OpResult>;
+    /** The edit turn completed: the first new image among `candidates` (or the suggested name) becomes the result, else `noResult`. */
+    complete(id: string, candidates: string[]): Promise<{ ok: boolean; version?: ImageVersion; error?: string }>;
+    fail(id: string, error: string): Promise<OpResult>;
+    /** Desktop's copy of the image version `id` edited: to the clipboard (PNG/JPEG) or saved where the user picks. */
+    copySource(id: string): Promise<{ ok: boolean; error?: string }>;
+    saveSource(id: string): Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
   };
   shell: {
     openExternal(url: string): Promise<void>;

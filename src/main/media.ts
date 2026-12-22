@@ -178,8 +178,8 @@ function inside(realRoot: string, real: string): boolean {
   return p === r || p.startsWith(r.endsWith(sep) ? r : r + sep);
 }
 
-/** A media file inside the session's workspace, or null. `candidate` may be relative to the workspace. */
-async function check(host: HostLike, sessionId: unknown, candidate: unknown): Promise<{ path: string; mime: string; kind: 'image' | 'video'; size: number } | null> {
+/** A media file inside the session's workspace, or null. `candidate` may be relative to the workspace. `root`: the workspace's real path. */
+export async function checkMedia(host: HostLike, sessionId: unknown, candidate: unknown): Promise<{ path: string; mime: string; kind: 'image' | 'video'; size: number; root: string } | null> {
   if (typeof sessionId !== 'string' || !UUID_RE.test(sessionId) || typeof candidate !== 'string' || !candidate || candidate.length > 4096 || candidate.includes('\0')) return null;
   const type = SERVE_TYPES[extname(candidate).toLowerCase()];
   if (!type) return null;
@@ -192,10 +192,11 @@ async function check(host: HostLike, sessionId: unknown, candidate: unknown): Pr
   if (!existsSync(abs)) return null;
   try {
     const real = realpathSync(abs);
-    if (!inside(realpathSync(root), real) || !SERVE_TYPES[extname(real).toLowerCase()]) return null;
+    const realRoot = realpathSync(root);
+    if (!inside(realRoot, real) || !SERVE_TYPES[extname(real).toLowerCase()]) return null;
     const st = statSync(real);
     if (!st.isFile()) return null;
-    return { path: real, mime: type.mime, kind: type.kind, size: st.size };
+    return { path: real, mime: type.mime, kind: type.kind, size: st.size, root: realRoot };
   } catch {
     return null;
   }
@@ -210,7 +211,7 @@ export async function resolveMedia(host: HostLike, sessionId: unknown, candidate
   const out: MediaFile[] = [];
   const seen = new Set<string>();
   for (const c of candidates.slice(0, 6)) {
-    const f = await check(host, sessionId, c);
+    const f = await checkMedia(host, sessionId, c);
     if (!f || seen.has(f.path.toLowerCase())) continue;
     seen.add(f.path.toLowerCase());
     out.push({ path: f.path, url: mediaUrl(sessionId as string, f.path), kind: f.kind, size: f.size });
@@ -248,6 +249,11 @@ function fileResponse(req: Request, path: string, mime: string, size: number): R
   return new Response(body, { status: 200, headers: { 'Content-Type': mime, 'Content-Length': String(size), 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' } });
 }
 
+/** Desktop's copy of an image taken when it was edited (src/main/image-versions.ts, CHAT-03); the id comes from the URL. */
+export interface ImageCopyServe {
+  copy(versionId: string): { path: string; mime: string; size: number } | null;
+}
+
 function serveLibrary(req: Request, kind: string, parts: string[], library: LibraryServe | undefined): Response {
   if (!library || parts.length !== 1 || !LIBRARY_ID.test(parts[0])) return notFound();
   if (kind === 'thumb') {
@@ -267,10 +273,11 @@ function serveLibrary(req: Request, kind: string, parts: string[], library: Libr
 /**
  * `protocol.handle('muse-media', …)`:
  *  - muse-media://file/<sessionId>/<base64url(absolute path)>: a media file inside the session's workspace;
- *  - muse-media://library/<itemId>: the blob of a Library image/video; muse-media://thumb/<itemId>: its PNG thumbnail.
+ *  - muse-media://library/<itemId>: the blob of a Library image/video; muse-media://thumb/<itemId>: its PNG thumbnail;
+ *  - muse-media://imgsrc/<versionId>: Desktop's copy of an image as it was when that edit started (CHAT-03).
  * Range is supported for video seeking.
  */
-export async function serveMedia(host: HostLike, req: Request, library?: LibraryServe): Promise<Response> {
+export async function serveMedia(host: HostLike, req: Request, library?: LibraryServe, images?: ImageCopyServe): Promise<Response> {
   let u: URL;
   try {
     u = new URL(req.url);
@@ -279,6 +286,10 @@ export async function serveMedia(host: HostLike, req: Request, library?: Library
   }
   const parts = u.pathname.split('/').filter(Boolean);
   if (u.hostname === 'library' || u.hostname === 'thumb') return serveLibrary(req, u.hostname, parts, library);
+  if (u.hostname === 'imgsrc') {
+    const c = images && parts.length === 1 && LIBRARY_ID.test(parts[0]) ? images.copy(parts[0]) : null;
+    return c ? fileResponse(req, c.path, c.mime, c.size) : notFound();
+  }
   if (u.hostname !== 'file' || parts.length !== 2) return notFound();
   let p: string;
   try {
@@ -287,7 +298,7 @@ export async function serveMedia(host: HostLike, req: Request, library?: Library
     return notFound();
   }
   if (!isAbsolute(p)) return notFound();
-  const f = await check(host, parts[0], p);
+  const f = await checkMedia(host, parts[0], p);
   if (!f) return notFound();
   return fileResponse(req, f.path, f.mime, f.size);
 }
@@ -302,7 +313,7 @@ const CLIPBOARD_IMAGE_TYPES = new Set(['image/png', 'image/jpeg']);
  * the file does not decode.
  */
 export async function copyMediaImage(host: HostLike, sessionId: unknown, path: unknown, write: (file: string) => boolean | Promise<boolean>): Promise<{ ok: boolean; error?: string }> {
-  const f = await check(host, sessionId, path);
+  const f = await checkMedia(host, sessionId, path);
   if (!f) return { ok: false, error: 'File không nằm trong dự án của session.' };
   if (f.kind !== 'image') return { ok: false, error: 'Chỉ sao chép được ảnh.' };
   if (!CLIPBOARD_IMAGE_TYPES.has(f.mime)) return { ok: false, error: `Chưa chép được ảnh ${extname(f.path).toLowerCase()} vào clipboard (chỉ PNG, JPEG); dùng "Lưu ảnh…".` };
@@ -320,7 +331,7 @@ export async function saveMediaAs(
   path: unknown,
   pick: (defaultName: string) => Promise<string | null>,
 ): Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }> {
-  const f = await check(host, sessionId, path);
+  const f = await checkMedia(host, sessionId, path);
   if (!f) return { ok: false, error: 'File không nằm trong dự án của session.' };
   const target = await pick(basename(f.path));
   if (!target) return { ok: false, canceled: true };

@@ -95,6 +95,15 @@ const api: MuseApi = {
     saveAs: (sessionId, p) => ipcRenderer.invoke('media:saveAs', sessionId, p),
     copyImage: (sessionId, p) => ipcRenderer.invoke('media:copyImage', sessionId, p),
   },
+  imageVersions: {
+    chain: (sessionId, p) => ipcRenderer.invoke('image:chain', sessionId, p),
+    begin: (sessionId, p, prompt) => ipcRenderer.invoke('image:editBegin', sessionId, p, prompt),
+    setRun: (id, run) => ipcRenderer.invoke('image:setRun', id, run),
+    complete: (id, candidates) => ipcRenderer.invoke('image:complete', id, candidates),
+    fail: (id, error) => ipcRenderer.invoke('image:fail', id, error),
+    copySource: (id) => ipcRenderer.invoke('image:copySource', id),
+    saveSource: (id) => ipcRenderer.invoke('image:saveSource', id),
+  },
   docker: {
     status: () => ipcRenderer.invoke('docker:status'),
     applyMounts: () => ipcRenderer.invoke('docker:applyMounts'),

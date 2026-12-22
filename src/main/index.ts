@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, nativeTheme, protocol, session, shell, Menu } from 'electron';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { basename, extname, join } from 'node:path';
 import type { DesktopPrefs, ExportRequest, LibraryAddResult, LibraryFilter, TerminalRequest, TrashRequest } from '../shared/ipc';
 import { LibraryStore } from './library-store';
 import { AnalysisStore } from './analysis-store';
@@ -24,7 +24,10 @@ import { redact } from '../shared/redact';
 import type { McpSaveRequest, PluginOp, SkillAction, SkillInstallRequest, SkillRow } from '../shared/ipc';
 import { listDir, projectIcon, searchFiles } from './files';
 import { transcribe } from './voice';
-import { buildLibraryPayload, copyMediaImage, registerVideo, resolveMedia, saveMediaAs, SCHEME, serveMedia, uploadVideo } from './media';
+import { buildLibraryPayload, checkMedia, copyMediaImage, mediaUrl, registerVideo, resolveMedia, saveMediaAs, SCHEME, serveMedia, uploadVideo } from './media';
+import { ImageVersions } from './image-versions';
+import { sourceCopyOf } from '../shared/image-edit';
+import type { ImageChain, ImageNode, ImageVersion } from '../shared/ipc';
 import { clipboardImage, clipboardState, clipboardText } from './clipboard';
 import { AuditLog, auditDir } from './audit-log';
 import { AppDataStore } from './db';
@@ -52,6 +55,23 @@ const library = new LibraryStore(dataPath('library'), () => store.db, temp, { th
 
 /** Versioned analyses of Library files (src/main/analysis-store.ts, LIB-03). */
 const analysis = new AnalysisStore(() => store.db);
+
+/** Edits of session images (src/main/image-versions.ts, CHAT-03): records in the app database, copies of edited images in <data>/image-versions. */
+const imageVersions = new ImageVersions(dataPath('image-versions'), () => store.db, (sessionId, candidate) => checkMedia(host, sessionId, candidate));
+
+/** One image of a chain: from Desktop's copy when that image was edited (its content then), else the workspace file. */
+function imageNode(sessionId: string, path: string, versions: ImageVersion[]): ImageNode {
+  const copyOf = sourceCopyOf(versions, path);
+  return { path, url: copyOf ? `${SCHEME}://imgsrc/${copyOf}` : mediaUrl(sessionId, path), copyOf };
+}
+
+/** Puts an image file on the clipboard as PNG (decoded by nativeImage: PNG/JPEG only). */
+async function writeClipboardImage(file: string): Promise<boolean> {
+  const img = nativeImage.createFromPath(file);
+  if (img.isEmpty()) return false;
+  await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })]);
+  return true;
+}
 
 function auditLibraryAdd(r: LibraryAddResult): LibraryAddResult {
   if (r.canceled) return r;
@@ -778,15 +798,58 @@ function registerIpc(): void {
       return pick.canceled || !pick.filePath ? null : pick.filePath;
     }),
   );
-  ipcMain.handle('media:copyImage', (_e, sessionId: unknown, p: unknown) =>
-    copyMediaImage(host, sessionId, p, async (file) => {
-      // Decoded and re-encoded as PNG: the one image type every app pastes.
-      const img = nativeImage.createFromPath(file);
-      if (img.isEmpty()) return false;
-      await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })]);
-      return true;
-    }),
-  );
+  // Decoded and re-encoded as PNG: the one image type every app pastes.
+  ipcMain.handle('media:copyImage', (_e, sessionId: unknown, p: unknown) => copyMediaImage(host, sessionId, p, writeClipboardImage));
+
+  // Image edits (CHAT-03). The edit turn itself goes through turn/start from the renderer after the user confirmed.
+  ipcMain.handle('image:chain', (_e, sessionId: unknown, p: unknown): ImageChain | null => {
+    try {
+      const c = imageVersions.chain(sessionId, p);
+      if (!c || typeof sessionId !== 'string') return null;
+      return {
+        original: imageNode(sessionId, c.original, c.versions),
+        versions: c.versions.map((v) => ({ version: v, result: v.status === 'done' && v.resultPath ? imageNode(sessionId, v.resultPath, c.versions) : null })),
+      };
+    } catch {
+      return null;
+    }
+  });
+  ipcMain.handle('image:editBegin', async (_e, sessionId: unknown, p: unknown, prompt: unknown) => {
+    const r = await imageVersions.begin(sessionId, p, prompt);
+    audit(
+      { action: 'ảnh: sửa ảnh (dùng model)', risk: 'write', target: typeof p === 'string' ? p.slice(0, 300) : '', details: r.ok ? [`yêu cầu: ${r.version.prompt.slice(0, 200)}`] : undefined },
+      r.ok,
+      r.ok ? undefined : r.error,
+    );
+    if (!r.ok) return r;
+    return { ok: true, version: r.version, part: { type: 'image', mediaType: r.mime, base64Data: r.base64 }, text: r.text };
+  });
+  ipcMain.handle('image:setRun', (_e, id: unknown, run: unknown) => imageVersions.setRun(id, run));
+  ipcMain.handle('image:complete', (_e, id: unknown, candidates: unknown) => imageVersions.complete(id, candidates));
+  ipcMain.handle('image:fail', (_e, id: unknown, error: unknown) => imageVersions.fail(id, error));
+  ipcMain.handle('image:copySource', async (_e, id: unknown) => {
+    const c = imageVersions.copy(id);
+    if (!c) return { ok: false, error: 'Không còn bản sao của ảnh này.' };
+    if (c.mime !== 'image/png' && c.mime !== 'image/jpeg') return { ok: false, error: 'Chỉ chép được ảnh PNG hoặc JPEG vào clipboard; dùng "Tải về".' };
+    try {
+      return (await writeClipboardImage(c.path)) ? { ok: true } : { ok: false, error: 'Không đọc được nội dung ảnh.' };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  });
+  ipcMain.handle('image:saveSource', async (_e, id: unknown) => {
+    const c = imageVersions.copy(id);
+    const r = imageVersions.get(id);
+    if (!c || !r) return { ok: false, error: 'Không còn bản sao của ảnh này.' };
+    const pick = await dialog.showSaveDialog(win!, { title: 'Tải về', defaultPath: join(app.getPath('downloads'), basename(r.sourcePath)) });
+    if (pick.canceled || !pick.filePath) return { ok: false, canceled: true };
+    try {
+      copyFileSync(c.path, pick.filePath);
+      return { ok: true, path: pick.filePath };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  });
   ipcMain.handle('app:version', () => app.getVersion());
 }
 
@@ -805,12 +868,13 @@ if (!single) {
   });
   app.whenReady().then(async () => {
     restrictPermissions();
-    protocol.handle(SCHEME, (req) => serveMedia(host, req, { blob: (id) => library.blob(id), thumb: (id) => library.thumbFile(id) }));
+    protocol.handle(SCHEME, (req) => serveMedia(host, req, { blob: (id) => library.blob(id), thumb: (id) => library.thumbFile(id) }, { copy: (id) => imageVersions.copy(id) }));
     // Never throws: a broken database shows the recovery screen instead (DbErrorScreen).
     await store.open(dataPath('db'));
-    // An analysis left `running` by an earlier process can never finish.
+    // An analysis or image edit left `running` by an earlier process can never finish.
     try {
       analysis.recover();
+      imageVersions.recover();
     } catch {
       /* the database is not usable; DbErrorScreen handles it */
     }

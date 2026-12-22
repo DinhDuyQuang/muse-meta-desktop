@@ -51,4 +51,17 @@ export const MIGRATIONS: readonly Migration[] = [
           'UNIQUE (attachment_id, version))',
       ),
   },
+  {
+    // Edits of session images (CHAT-03, src/main/image-versions.ts): source, result, request. `source_copy` is Desktop's copy under <data>/image-versions.
+    version: 5,
+    name: 'image_versions',
+    up: (db) => {
+      db.exec(
+        'CREATE TABLE image_versions (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, source_path TEXT NOT NULL, source_sha256 TEXT NOT NULL, source_copy TEXT NOT NULL, ' +
+          'suggested_path TEXT, prompt TEXT NOT NULL, status TEXT NOT NULL, result_path TEXT, result_sha256 TEXT, turn_id TEXT, model_id TEXT, cli_version TEXT, ' +
+          'created_at TEXT NOT NULL, completed_at TEXT, error TEXT, source_changed INTEGER NOT NULL DEFAULT 0)',
+      );
+      db.exec('CREATE INDEX image_versions_session ON image_versions (session_id)');
+    },
+  },
 ];
