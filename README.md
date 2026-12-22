@@ -54,6 +54,9 @@ Yêu cầu: Node.js 22+, Windows, Muse Code CLI đã cài.
 npm install
 npm start          # build và chạy ứng dụng
 npm run typecheck
+npm test           # unit/integration (Vitest, tests/unit); npm run check chạy cùng bộ này
+npm run e2e        # build main + renderer rồi chạy E2E (Playwright _electron, tests/e2e) với provider echo
+npm run smoke      # handshake MSP + session/list với CLI đang cài, provider echo, không gọi model
 npm run dist       # tạo bộ cài release/MuseDesktop-Setup-<version>.exe và bản portable release/MuseDesktop-Portable-<version>-x64.zip
 npm run dist:portable  # chỉ tạo bản portable (.zip)
 npm run gen:msp    # sinh lại src/shared/msp/msp.d.ts từ CLI đang cài
@@ -65,4 +68,5 @@ Cấu trúc:
 - `src/preload` — cầu nối IPC an toàn.
 - `src/renderer` — giao diện React.
 - `build/` — script NSIS của bộ cài và `check-muse.ps1` (kiểm tra CLI trên máy hoặc Docker Desktop, chỉ đọc).
-- `scripts/` — build, sinh icon, kiểm thử đầu-cuối bằng provider `echo` (không gọi model).
+- `scripts/` — build, sinh icon, smoke MSP, script chụp màn hình bằng provider `echo` (không gọi model).
+- `tests/` — `unit/` (Vitest) và `e2e/` (Playwright; `launch.ts` mở app với hồ sơ, data home và provider `echo` ở thư mục tạm).
