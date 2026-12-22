@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { copyFileSync, createReadStream, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, extname, isAbsolute, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
-import type { MediaFile, RpcOutcome, VideoRef, VideoUpload } from '../shared/ipc';
+import type { LibraryItem, LibraryPart, LibraryPayload, MediaFile, RpcOutcome, VideoRef, VideoUpload } from '../shared/ipc';
+import { planParts } from '../shared/attachments';
 import { toHost } from '../shared/path-map';
 import { uuidv7, UUID_RE } from '../shared/uuid';
 
@@ -68,14 +69,25 @@ export function registerVideo(p: unknown): VideoRef | { error: string } {
 export async function uploadVideo(host: HostLike, token: unknown, sessionId: unknown): Promise<VideoUpload> {
   const v = typeof token === 'string' ? videos.get(token) : undefined;
   if (!v) return { ok: false, error: 'Video đính kèm không còn hợp lệ, hãy chọn lại.' };
+  return uploadFile(host, v.path, v.mediaType, sessionId, v.size);
+}
+
+/**
+ * Sends a local video file (a registered drop/pick, or a Library blob) to the
+ * session's video store with `media/upload`, in 1 MiB chunks. `expectSize`:
+ * the file must still have that size (it changed otherwise).
+ */
+export async function uploadFile(host: HostLike, path: string, mediaType: string, sessionId: unknown, expectSize?: number): Promise<VideoUpload> {
   if (typeof sessionId !== 'string' || !UUID_RE.test(sessionId)) return { ok: false, error: 'Session không hợp lệ.' };
+  if (!Object.values(VIDEO_TYPES).includes(mediaType)) return { ok: false, error: 'Chỉ gửi được video .mp4 hoặc .mov.' };
   let bytes: Buffer;
   try {
-    bytes = readFileSync(v.path);
+    bytes = readFileSync(path);
   } catch {
     return { ok: false, error: 'Không đọc được file video.' };
   }
-  if (bytes.length !== v.size || bytes.length > MAX_VIDEO_BYTES) return { ok: false, error: 'File video đã thay đổi, hãy chọn lại.' };
+  if ((expectSize !== undefined && bytes.length !== expectSize) || !bytes.length || bytes.length > MAX_VIDEO_BYTES) return { ok: false, error: 'File video đã thay đổi, hãy chọn lại.' };
+  const v = { path, mediaType };
   const uploadId = uuidv7();
   const chunkCount = Math.max(1, Math.ceil(bytes.length / CHUNK));
   for (let i = 0; i < chunkCount; i++) {
@@ -96,6 +108,51 @@ export async function uploadVideo(host: HostLike, token: unknown, sessionId: unk
     if (!r.ok) return { ok: false, error: r.error.message };
   }
   return { ok: true, uploadId, sourcePath: v.path };
+}
+
+// ---------------------------------------------------------------------------
+// Library attachments (LIB-02)
+// ---------------------------------------------------------------------------
+
+/** The parts of LibraryStore the payload needs. */
+export interface LibraryReader {
+  get(id: unknown): LibraryItem | null;
+  verify(id: unknown): Promise<{ ok: true; blob: { path: string; mime: string; size: number } } | { ok: false; error: string }>;
+}
+
+/**
+ * Turn parts for Library items, built when the user presses Send (after the
+ * session exists): every item must be sendable (`planParts`), still present
+ * and unchanged (re-hashed); images go inline, videos through `media/upload`.
+ * All or nothing: one refused or changed file stops the send with its reason.
+ */
+export async function buildLibraryPayload(host: HostLike, lib: LibraryReader, ids: unknown, sessionId: unknown): Promise<LibraryPayload> {
+  if (typeof sessionId !== 'string' || !UUID_RE.test(sessionId)) return { ok: false, parts: [], error: 'Session không hợp lệ.' };
+  if (!Array.isArray(ids) || !ids.every((x) => typeof x === 'string')) return { ok: false, parts: [], error: 'Danh sách file đính kèm không hợp lệ.' };
+  const items: LibraryItem[] = [];
+  for (const id of ids) {
+    const it = lib.get(id);
+    if (!it) return { ok: false, parts: [], error: 'Một file đính kèm không còn trong Thư viện.' };
+    items.push(it);
+  }
+  const plan = planParts(items);
+  if (plan.refused.length) {
+    const r = plan.refused[0];
+    return { ok: false, parts: [], error: `${items.find((i) => i.id === r.id)?.name ?? 'File'}: ${r.reason}` };
+  }
+  const parts: LibraryPart[] = [];
+  for (const p of plan.parts) {
+    const v = await lib.verify(p.id);
+    if (!v.ok) return { ok: false, parts: [], error: v.error };
+    if (p.kind === 'image') {
+      parts.push({ type: 'image', mediaType: v.blob.mime, base64Data: readFileSync(v.blob.path).toString('base64') });
+      continue;
+    }
+    const up = await uploadFile(host, v.blob.path, v.blob.mime, sessionId, v.blob.size);
+    if (!up.ok || !up.uploadId) return { ok: false, parts: [], error: `Không tải được video lên Muse CLI: ${up.error || 'lỗi'}` };
+    parts.push({ type: 'video', uploadId: up.uploadId });
+  }
+  return { ok: true, parts };
 }
 
 // ---------------------------------------------------------------------------

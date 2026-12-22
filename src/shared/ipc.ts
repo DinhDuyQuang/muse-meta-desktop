@@ -188,10 +188,6 @@ export interface MediaFile {
   size: number;
 }
 
-export type PickedAttachment =
-  | { kind: 'image'; name: string; mediaType: string; base64: string }
-  | ({ kind: 'video' } & VideoRef);
-
 // ---------------------------------------------------------------------------
 // CLI administration (one-shot `muse skills|mcp|plugins` commands)
 // ---------------------------------------------------------------------------
@@ -535,6 +531,20 @@ export interface LibraryAddResult {
   canceled?: boolean;
 }
 
+/** `TurnInputPart`s built in main from Library items at send time (LIB-02). */
+export type LibraryPart = { type: 'image'; mediaType: string; base64Data: string } | { type: 'video'; uploadId: string };
+
+export interface LibraryPayload {
+  ok: boolean;
+  /** In the order of the ids given. */
+  parts: LibraryPart[];
+  /** Vietnamese reason: a file was refused (CLI types/limits), is gone, or changed since it was added. */
+  error?: string;
+}
+
+/** Result of adding one item (paste). */
+export type LibraryAddOne = { ok: true; item: LibraryItem; existed: boolean } | { ok: false; error: string };
+
 export interface LibraryRef {
   sessionId: string;
   turnId: string;
@@ -648,8 +658,8 @@ export interface MuseApi {
   dialog: {
     pickFolder(): Promise<string | null>;
     pickImage(): Promise<{ name: string; mediaType: string; base64: string } | null>;
-    /** Image (read inline) or video (registered for media/upload). */
-    pickAttachment(): Promise<PickedAttachment | null>;
+    /** Images/videos picked in a dialog in main, added to the Library (the composer attaches them by reference). */
+    pickAttachment(): Promise<LibraryAddResult>;
   };
   voice: {
     /** 16 kHz mono WAV, base64. Runs `muse voice transcribe` (model usage; mic button only). */
@@ -735,6 +745,12 @@ export interface MuseApi {
     remove(id: string): Promise<OpResult & { refs?: number }>;
     /** Chat turns that reference the item. */
     refs(id: string): Promise<LibraryRefs>;
+    /** Adds pasted bytes (base64); the same content returns the existing item. */
+    addBytes(name: string, mime: string, base64: string): Promise<LibraryAddOne>;
+    /** Turn parts for these items, built at send time (re-hashed; videos uploaded with media/upload). */
+    buildPayload(ids: string[], sessionId: string): Promise<LibraryPayload>;
+    /** Records that turn `turnId` of `sessionId` sent these items (after turn/start succeeded). */
+    addRefs(ids: string[], sessionId: string, turnId: string): Promise<OpResult>;
   };
   temp: {
     /** Every task folder under the temp root (src/main/temp-manager.ts). */

@@ -125,6 +125,9 @@ const api: MuseApi = {
     setTags: (id, tags) => ipcRenderer.invoke('library:setTags', id, tags),
     remove: (id) => ipcRenderer.invoke('library:remove', id),
     refs: (id) => ipcRenderer.invoke('library:refs', id),
+    addBytes: (name, mime, base64) => ipcRenderer.invoke('library:addBytes', name, mime, base64),
+    buildPayload: (ids, sessionId) => ipcRenderer.invoke('library:buildPayload', ids, sessionId),
+    addRefs: (ids, sessionId, turnId) => ipcRenderer.invoke('library:addRefs', ids, sessionId, turnId),
   },
   temp: {
     list: () => ipcRenderer.invoke('temp:list'),

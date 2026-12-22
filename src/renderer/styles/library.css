@@ -253,6 +253,38 @@
   animation: fade var(--dur-fast) var(--ease);
 }
 
+/* Picker mode ("Từ Thư viện…"): no preview pane, a bar with the choice. */
+.lib-body.picker {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 300px;
+}
+
+.lib-card {
+  position: relative;
+}
+
+.lib-check {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--accent-fg);
+  box-shadow: var(--shadow-sm);
+}
+
+.lib-pick-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
 @media (max-width: 860px) {
   .lib-body {
     grid-template-columns: minmax(0, 1fr);

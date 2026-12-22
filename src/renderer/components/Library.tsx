@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { LibraryFilter, LibraryItem, LibraryKind, LibrarySize, LibrarySource } from '../../shared/ipc';
 import { bytes, relTime } from '../format';
-import { addLibraryFiles, addLibraryFromDialog, confirmRemoveLibraryItem, loadLibrary, renameLibraryItem, setLibraryTags, useStore } from '../store';
-import { IconAudio, IconFile, IconImage, IconLibrary, IconPlus, IconRefresh, IconSearch, IconTag, IconTrash, IconVideo, IconX } from './Icons';
+import { partFor } from '../../shared/attachments';
+import { addLibraryFiles, addLibraryFromDialog, closePopup, confirmRemoveLibraryItem, loadLibrary, pickFromLibrary, renameLibraryItem, setLibraryTags, useStore } from '../store';
+import { IconAudio, IconCheck, IconFile, IconImage, IconLibrary, IconPlus, IconRefresh, IconSearch, IconTag, IconTrash, IconVideo, IconX } from './Icons';
 
 /** Blob of a Library item served by main (images/videos only). */
 export const libraryUrl = (id: string) => `muse-media://library/${id}`;
@@ -163,9 +164,21 @@ function Preview({ item, onRemoved }: { item: LibraryItem; onRemoved: () => void
  * size; preview images and videos; rename, tag, delete (refused while a chat
  * references the file).
  */
-export function LibraryView() {
-  const open = useStore((s) => s.popup === 'library');
+export function LibraryView({ picker = false }: { picker?: boolean }) {
+  const open = useStore((s) => s.popup === (picker ? 'libraryPick' : 'library'));
   const lib = useStore((s) => s.library);
+  // Picker mode ("Từ Thư viện…" of the composer): several items, only what the CLI can take.
+  const [picked, setPicked] = useState<string[]>([]);
+  useEffect(() => {
+    if (open && picker) setPicked([]);
+  }, [open, picker]);
+  const togglePick = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const selectAdded = (items: LibraryItem[]) => {
+    if (picker) {
+      const ok = items.filter((i) => partFor(i).ok).map((i) => i.id);
+      setPicked((p) => [...p, ...ok.filter((id) => !p.includes(id))]);
+    } else if (items[0]) setSelected(items[0].id);
+  };
   const [q, setQ] = useState('');
   const [kind, setKind] = useState<LibraryKind | ''>('');
   const [since, setSince] = useState('');
@@ -203,8 +216,7 @@ export function LibraryView() {
   const pick = async () => {
     setBusy(true);
     try {
-      const items = await addLibraryFromDialog();
-      if (items[0]) setSelected(items[0].id);
+      selectAdded(await addLibraryFromDialog());
     } finally {
       setBusy(false);
     }
@@ -217,8 +229,7 @@ export function LibraryView() {
     if (!files.length) return;
     setBusy(true);
     try {
-      const items = await addLibraryFiles(files);
-      if (items[0]) setSelected(items[0].id);
+      selectAdded(await addLibraryFiles(files));
     } finally {
       setBusy(false);
     }
@@ -299,7 +310,7 @@ export function LibraryView() {
         </div>
       )}
 
-      <div className="lib-body">
+      <div className={`lib-body ${picker ? 'picker' : ''}`}>
         <div className="lib-grid-wrap">
           {lib.loaded && !lib.items.length && !lib.error && (
             <div className="trash-empty lib-empty">
@@ -322,24 +333,39 @@ export function LibraryView() {
             </div>
           )}
           {lib.items.length > 0 && (
-            <ul className="lib-grid" aria-label="File trong Thư viện">
-              {lib.items.map((i) => (
-                <li key={i.id}>
-                  <button type="button" className={`lib-card ${i.id === selected ? 'on' : ''}`} aria-pressed={i.id === selected} data-item={i.id} onClick={() => setSelected(i.id)}>
-                    <LibraryThumb item={i} />
-                    <span className="lib-card-name" title={i.name}>
-                      {i.name}
-                    </span>
-                    <span className="lib-card-sub">
-                      {bytes(i.size)} · {relTime(i.createdAt)}
-                    </span>
-                  </button>
-                </li>
-              ))}
+            <ul className="lib-grid" aria-label={picker ? 'Chọn file để đính kèm' : 'File trong Thư viện'}>
+              {lib.items.map((i) => {
+                const sendable = picker ? partFor(i) : null;
+                const on = picker ? picked.includes(i.id) : i.id === selected;
+                return (
+                  <li key={i.id}>
+                    <button
+                      type="button"
+                      className={`lib-card ${on ? 'on' : ''}`}
+                      aria-pressed={on}
+                      data-item={i.id}
+                      disabled={!!sendable && !sendable.ok}
+                      title={sendable && !sendable.ok ? sendable.reason : undefined}
+                      onClick={() => (picker ? togglePick(i.id) : setSelected(i.id))}
+                    >
+                      <LibraryThumb item={i} />
+                      <span className="lib-card-name" title={i.name}>
+                        {i.name}
+                      </span>
+                      <span className="lib-card-sub">{sendable && !sendable.ok ? 'Không gửi được trong chat' : `${bytes(i.size)} · ${relTime(i.createdAt)}`}</span>
+                      {on && picker && (
+                        <span className="lib-check" aria-hidden="true">
+                          <IconCheck size={13} />
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
-        {item ? (
+        {picker ? null : item ? (
           <Preview item={item} onRemoved={() => setSelected(null)} />
         ) : (
           <aside className="lib-preview empty" aria-label="Xem trước">
@@ -347,6 +373,25 @@ export function LibraryView() {
           </aside>
         )}
       </div>
+      {picker && (
+        <div className="lib-pick-bar">
+          <span className="muted small" role="status">
+            {picked.length ? `Đã chọn ${picked.length} file` : 'Chọn ảnh hoặc video để đính kèm; file đã ở Thư viện không phải tải lại.'}
+          </span>
+          <div className="grow" />
+          <button type="button" className="btn small" onClick={closePopup}>
+            Huỷ
+          </button>
+          <button
+            type="button"
+            className="btn small primary"
+            disabled={!picked.length}
+            onClick={() => pickFromLibrary(picked.map((id) => lib.items.find((i) => i.id === id)).filter((i): i is LibraryItem => !!i))}
+          >
+            Đính kèm ({picked.length})
+          </button>
+        </div>
+      )}
       {dragging && (
         <div className="lib-drop" aria-hidden="true">
           <IconPlus size={22} />

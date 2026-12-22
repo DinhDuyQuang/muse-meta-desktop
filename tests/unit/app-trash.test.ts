@@ -315,6 +315,36 @@ describe('AppTrash purge', () => {
     expect(readFileSync(join(target, 'keep.txt'), 'utf8')).toBe('keep');
   });
 
+  it('tells onPurged which chat is gone for good (purge, empty, 7-day purge), not when a purge is refused', async () => {
+    const purged: string[] = [];
+    const ID2 = '019b4c2e-2222-7000-8000-000000000002';
+    const ID3 = '019b4c2e-3333-7000-8000-000000000003';
+    const f = fixture();
+    const g = fixture(ID2);
+    const h = fixture(ID3);
+    const trash = new AppTrash(f.root, { now: () => T0, sleep: noSleep, onPurged: (s) => purged.push(s) });
+    const a = await trash.moveToTrash({ sessionId: ID, logPath: f.logPath }, f.museHome, general);
+    await trash.moveToTrash({ sessionId: ID2, logPath: g.logPath }, g.museHome, general);
+    expect(trash.purge(a.id, (s) => s === ID).ok).toBe(false);
+    expect(purged).toEqual([]);
+    expect(trash.purge(a.id).ok).toBe(true);
+    expect(trash.purgeExpired(T0 + 8 * 24 * HOUR)).toHaveLength(1);
+    await trash.moveToTrash({ sessionId: ID3, logPath: h.logPath }, h.museHome, general);
+    trash.empty();
+    expect(purged).toEqual([ID, ID2, ID3]);
+    // A failing hook never blocks the purge.
+    const k = fixture('019b4c2e-4444-7000-8000-000000000004');
+    const bad = new AppTrash(k.root, {
+      now: () => T0,
+      sleep: noSleep,
+      onPurged: () => {
+        throw new Error('db');
+      },
+    });
+    const e = await bad.moveToTrash({ sessionId: '019b4c2e-4444-7000-8000-000000000004', logPath: k.logPath }, k.museHome, general);
+    expect(bad.purge(e.id)).toEqual({ ok: true });
+  });
+
   it('refuses traversal and malformed ids', () => {
     const f = fixture();
     const trash = new AppTrash(f.root, { sleep: noSleep });

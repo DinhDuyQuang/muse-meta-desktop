@@ -22,7 +22,7 @@ import { redact } from '../shared/redact';
 import type { McpSaveRequest, PluginOp, SkillAction, SkillInstallRequest, SkillRow } from '../shared/ipc';
 import { listDir, projectIcon, searchFiles } from './files';
 import { transcribe } from './voice';
-import { registerVideo, resolveMedia, saveMediaAs, SCHEME, serveMedia, uploadVideo } from './media';
+import { buildLibraryPayload, registerVideo, resolveMedia, saveMediaAs, SCHEME, serveMedia, uploadVideo } from './media';
 import { AuditLog, auditDir } from './audit-log';
 import { AppDataStore } from './db';
 import { dataPath, dataRoot, tempRoot } from './app-paths';
@@ -54,7 +54,7 @@ function auditLibraryAdd(r: LibraryAddResult): LibraryAddResult {
 }
 
 /** Muse Desktop's Trash for deleted chats (src/main/app-trash.ts): 7 days, then deleted for good. */
-const trash = new AppTrash(dataPath('trash'));
+const trash = new AppTrash(dataPath('trash'), { onPurged: (sessionId) => library.dropRefs(sessionId) });
 /** A session the CLI host has loaded is never purged. */
 const sessionActive = (id: string) => host.isLoaded(id);
 
@@ -532,6 +532,15 @@ function registerIpc(): void {
     return r;
   });
   ipcMain.handle('library:refs', (_e, id: unknown) => library.refs(id));
+  // LIB-02: pasted images go into the Library first; a turn references Library items.
+  ipcMain.handle('library:addBytes', async (_e, name: unknown, mime: unknown, base64: unknown) => {
+    const r = await library.addBytes(name, mime, base64, 'paste');
+    if (r.ok) auditLibraryAdd({ ok: true, items: [r.item], added: r.existed ? 0 : 1, existing: r.existed ? 1 : 0, errors: [] });
+    else audit({ action: 'library: thêm file', risk: 'write', target: library.root }, false, r.error);
+    return r;
+  });
+  ipcMain.handle('library:buildPayload', (_e, ids: unknown, sessionId: unknown) => buildLibraryPayload(host, library, ids, sessionId));
+  ipcMain.handle('library:addRefs', (_e, ids: unknown, sessionId: unknown, turnId: unknown) => library.addRefs(ids, sessionId, turnId));
 
   ipcMain.handle('paths:get', () => ({ dataRoot: dataRoot(), tempRoot: tempRoot() }));
   ipcMain.handle('db:status', () => store.status());
@@ -648,28 +657,19 @@ function registerIpc(): void {
   // Pinned projects only (not the general folder): names of the top level, no contents.
   ipcMain.handle('fs:projectIcon', (_e, root: unknown) => projectIcon(typeof root === 'string' ? root : '', getPrefs().workspaces));
 
+  // "Từ máy tính…" of the composer: the picks go into the Library first; the chat references them (LIB-02).
   ipcMain.handle('dialog:pickAttachment', async () => {
     const r = await dialog.showOpenDialog(win!, {
       title: 'Đính kèm ảnh hoặc video',
-      properties: ['openFile'],
+      properties: ['openFile', 'multiSelections'],
       filters: [
         { name: 'Ảnh hoặc video', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'mp4', 'mov'] },
         { name: 'Ảnh', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] },
         { name: 'Video (mp4, mov)', extensions: ['mp4', 'mov'] },
       ],
     });
-    const f = r.filePaths[0];
-    if (r.canceled || !f) return null;
-    const ext = extname(f).toLowerCase();
-    if (ext === '.mp4' || ext === '.mov') {
-      const v = registerVideo(f);
-      if ('error' in v) throw new Error(v.error);
-      return { kind: 'video', ...v };
-    }
-    const mediaType = IMAGE_TYPES[ext];
-    if (!mediaType) return null;
-    if (statSync(f).size > MAX_IMAGE_BYTES) throw new Error('Ảnh lớn hơn 8 MB.');
-    return { kind: 'image', name: f.split(/[\\/]/).pop(), mediaType, base64: readFileSync(f).toString('base64') };
+    if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true, items: [], added: 0, existing: 0, errors: [] } satisfies LibraryAddResult;
+    return auditLibraryAdd(await library.addPaths(r.filePaths, 'attach'));
   });
 
   ipcMain.handle('voice:transcribe', (_e, wav: unknown) => journal('muse voice transcribe', 'model-usage', null, async () => transcribe(await cliNow(), typeof wav === 'string' ? wav : '', temp)));

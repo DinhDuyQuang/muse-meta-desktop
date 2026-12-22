@@ -4,7 +4,7 @@ import { basename, dirname, extname, isAbsolute, join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { DatabaseSync } from 'node:sqlite';
-import type { LibraryAddResult, LibraryFilter, LibraryItem, LibraryKind, LibraryRefs, LibrarySize, LibrarySnapshot, LibrarySource, OpResult, TempOwner } from '../shared/ipc';
+import type { LibraryAddOne, LibraryAddResult, LibraryFilter, LibraryItem, LibraryKind, LibraryRefs, LibrarySize, LibrarySnapshot, LibrarySource, OpResult, TempOwner } from '../shared/ipc';
 
 /**
  * Muse Desktop's Library (LIB-01): files kept outside every project, in
@@ -172,7 +172,7 @@ interface Row {
   refs?: number;
 }
 
-export type LibraryAddOne = { ok: true; item: LibraryItem; existed: boolean } | { ok: false; error: string };
+export type { LibraryAddOne };
 
 /** A blob to serve or send: absolute path inside `<library>/blobs`. */
 export interface LibraryBlob {
@@ -409,6 +409,46 @@ export class LibraryStore {
     } catch {
       return null;
     }
+  }
+
+  /** The blob of an item after re-hashing it (send time, LIB-02): null with the reason when it is gone or changed. */
+  async verify(id: unknown): Promise<{ ok: true; blob: LibraryBlob } | { ok: false; error: string }> {
+    const item = this.get(id);
+    if (!item) return { ok: false, error: 'File không còn trong Thư viện.' };
+    const b = this.blob(id);
+    if (!b) return { ok: false, error: `${item.name}: không còn file trong thư mục Thư viện.` };
+    try {
+      const hash = createHash('sha256');
+      for await (const chunk of createReadStream(b.path)) hash.update(chunk as Buffer);
+      if (hash.digest('hex') !== b.sha256) return { ok: false, error: `${item.name}: file trong Thư viện đã bị thay đổi hoặc hỏng.` };
+    } catch (e) {
+      return { ok: false, error: `${item.name}: ${errText(e)}` };
+    }
+    return { ok: true, blob: b };
+  }
+
+  /** Records that a chat turn sent these items (once per item, session and turn). Unknown ids are skipped. */
+  addRefs(ids: unknown, sessionId: unknown, turnId: unknown): OpResult & { added?: number } {
+    const db = this.db();
+    if (!db) return { ok: false, error: 'Cơ sở dữ liệu chưa sẵn sàng.' };
+    if (!Array.isArray(ids) || typeof sessionId !== 'string' || !ID_RE.test(sessionId) || typeof turnId !== 'string' || !turnId || turnId.length > 200) {
+      return { ok: false, error: 'Tham chiếu không hợp lệ.' };
+    }
+    const at = this.now().toISOString();
+    const ins = db.prepare('INSERT OR IGNORE INTO attachment_refs (attachment_id, session_id, turn_id, created_at) VALUES (?, ?, ?, ?)');
+    let added = 0;
+    for (const id of new Set(ids)) {
+      if (!this.row(id)) continue;
+      added += Number(ins.run(id as string, sessionId, turnId, at).changes);
+    }
+    return { ok: true, added };
+  }
+
+  /** A chat is gone for good (Trash purge): its references go; every blob stays in the Library. */
+  dropRefs(sessionId: unknown): number {
+    const db = this.db();
+    if (!db || typeof sessionId !== 'string' || !ID_RE.test(sessionId)) return 0;
+    return Number(db.prepare('DELETE FROM attachment_refs WHERE session_id = ?').run(sessionId).changes);
   }
 
   /** The PNG thumbnail of an item, or null. */

@@ -75,6 +75,8 @@ export interface AppTrashOptions {
   /** Recursive delete of a moved directory's source (tests inject a failure). */
   rm?: (p: string) => void;
   sleep?: (ms: number) => Promise<void>;
+  /** A chat was deleted for good (purge, empty, 7-day purge): e.g. drop its Library references. Errors are ignored. */
+  onPurged?: (sessionId: string) => void;
 }
 
 /**
@@ -173,9 +175,11 @@ export class AppTrash {
   private readonly cp: (from: string, to: string) => void;
   private readonly rm: (p: string) => void;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly onPurged?: (sessionId: string) => void;
 
   constructor(root: string, opts: AppTrashOptions = {}) {
     this.root = root;
+    this.onPurged = opts.onPurged;
     this.now = opts.now ?? Date.now;
     this.rename = opts.rename ?? renameSync;
     this.cp = opts.cp ?? ((from, to) => cpSync(from, to, { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true }));
@@ -368,6 +372,13 @@ export class AppTrash {
       rmTree(dir);
     } catch (e) {
       return { ok: false, reason: 'failed', error: errText(e) };
+    }
+    if (m?.sessionId) {
+      try {
+        this.onPurged?.(m.sessionId);
+      } catch {
+        /* the chat is gone either way */
+      }
     }
     return { ok: true };
   }

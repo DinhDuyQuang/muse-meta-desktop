@@ -19,6 +19,7 @@ const POPUPS: Array<{ kind: Exclude<Popup, null>; title: string; body: () => Rea
   { kind: 'tasks', title: 'Tác vụ nền', body: () => <TasksView /> },
   { kind: 'history', title: 'Lịch sử', body: () => <HistoryView /> },
   { kind: 'library', title: 'Thư viện', body: () => <LibraryView /> },
+  { kind: 'libraryPick', title: 'Chọn file từ Thư viện', body: () => <LibraryView picker /> },
   { kind: 'trash', title: 'Thùng rác', body: () => <TrashView /> },
 ];
 

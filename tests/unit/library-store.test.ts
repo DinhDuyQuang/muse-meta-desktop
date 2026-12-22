@@ -216,6 +216,46 @@ describe('LibraryStore', () => {
     expect(walk(join(lib.root, 'thumbs'))).toEqual([]);
   });
 
+  it('refs are added once per (item, session, turn); dropRefs of a deleted chat keeps every blob', async () => {
+    const { lib, file } = await setup();
+    const a = await lib.addFile(file('a.png', PNG), 'import');
+    const b = await lib.addFile(file('b.txt', 'b'), 'import');
+    if (!a.ok || !b.ok) throw new Error('add');
+    const S2 = '0190f5a2-2222-7000-8000-000000000002';
+    expect(lib.addRefs([a.item.id, a.item.id, b.item.id, '0190f5a2-9999-4000-8000-000000000009'], SID, 't1')).toEqual({ ok: true, added: 2 });
+    expect(lib.addRefs([a.item.id], SID, 't1')).toEqual({ ok: true, added: 0 });
+    expect(lib.addRefs([a.item.id], SID, 't2')).toEqual({ ok: true, added: 1 });
+    expect(lib.addRefs([a.item.id], S2, 't1')).toEqual({ ok: true, added: 1 });
+    expect(lib.refCount(a.item.id)).toBe(3);
+    expect(lib.addRefs([a.item.id], 'not-a-session', 't')).toMatchObject({ ok: false });
+    expect(lib.addRefs('x', SID, 't')).toMatchObject({ ok: false });
+
+    // Chat SID is purged from the Trash: its refs go, the other chat's ref and every blob stay.
+    expect(lib.dropRefs(SID)).toBe(3);
+    expect(lib.refCount(a.item.id)).toBe(1);
+    expect(lib.refCount(b.item.id)).toBe(0);
+    expect(existsSync(lib.blobPath(a.item.sha256))).toBe(true);
+    expect(existsSync(lib.blobPath(b.item.sha256))).toBe(true);
+    expect(lib.list().items).toHaveLength(2);
+    expect(lib.remove(a.item.id).ok).toBe(false);
+    expect(lib.dropRefs(S2)).toBe(1);
+    expect(lib.remove(a.item.id)).toEqual({ ok: true });
+    expect(lib.dropRefs('bad')).toBe(0);
+  });
+
+  it('verify re-hashes the blob at send time and refuses a changed or missing one', async () => {
+    const { lib, file } = await setup();
+    const r = await lib.addFile(file('a.png', PNG), 'import');
+    if (!r.ok) throw new Error(r.error);
+    const v = await lib.verify(r.item.id);
+    expect(v.ok && v.blob.path).toBe(lib.blobPath(r.item.sha256));
+    writeFileSync(lib.blobPath(r.item.sha256), Buffer.concat([PNG, Buffer.from('x')]));
+    expect(await lib.verify(r.item.id)).toMatchObject({ ok: false, error: expect.stringMatching(/thay đổi hoặc hỏng/) });
+    rmSync(lib.blobPath(r.item.sha256));
+    expect(await lib.verify(r.item.id)).toMatchObject({ ok: false, error: expect.stringMatching(/không còn file/) });
+    expect(await lib.verify('0190f5a2-9999-4000-8000-000000000009')).toMatchObject({ ok: false });
+  });
+
   it('reports an unavailable database instead of throwing', async () => {
     const { box, temp, file } = await setup();
     const lib = new LibraryStore(join(box, 'data', 'library'), () => null, temp);

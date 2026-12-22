@@ -622,6 +622,22 @@
   padding: 2px;
 }
 
+/* Paperclip menu (Từ máy tính… / Từ Thư viện…): looks like the other icon buttons. */
+.composer-bar .attach-menu .dropdown-trigger {
+  padding: 6px;
+  color: var(--muted);
+}
+
+.composer-bar .attach-menu .dropdown-trigger:hover,
+.composer-bar .attach-menu .dropdown-trigger[aria-expanded='true'] {
+  color: var(--fg);
+}
+
+.composer-bar .attach-menu .dropdown-trigger:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 /* ---------- usage ring (USG-01) ---------- */
 .usage-ring-wrap {
   position: relative;

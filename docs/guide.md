@@ -132,8 +132,12 @@ Lần đầu, Windows có thể hỏi quyền micro. Nếu bị từ chối, b�
 
 ## Ảnh và video
 
-- **Ảnh:** dán (Ctrl+V), kéo thả hoặc bấm nút kẹp giấy. png, jpg, gif, webp, tối đa 8 MB mỗi ảnh. Ảnh đi kèm lượt chat.
-- **Video:** bấm nút kẹp giấy hoặc kéo thả file **mp4** hoặc **mov**, tối đa **50 MB**. Video hiện thành chip; khi bấm Gửi, Desktop tải video lên session bằng `media/upload` (từng phần 1 MB, chỉ khi bạn bấm Gửi), rồi gửi lượt chat có video. Việc tải lên không tự gọi model; model chỉ xem video trong lượt chat bạn gửi.
+Mọi file đính kèm đi qua **Thư viện**: ảnh dán (Ctrl+V), file kéo thả và file chọn bằng nút kẹp giấy ▸ **Từ máy tính…** được lưu vào Thư viện trước (cùng nội dung chỉ lưu một lần), rồi hiện thành chip trong khung soạn. Nút kẹp giấy ▸ **Từ Thư viện…** mở Thư viện ở chế độ chọn (chọn nhiều, rồi **Đính kèm (N)**) để gửi lại file đã có mà không phải chọn lại file gốc. Khi bấm Gửi, Desktop kiểm lại file trong Thư viện (băm lại sha256) rồi mới gửi.
+
+- **Ảnh:** png, jpg, gif, webp, tối đa 8 MB mỗi ảnh. Ảnh đi kèm lượt chat.
+- **Video:** **mp4** hoặc **mov**, tối đa **50 MB**. Khi bấm Gửi, Desktop tải video lên session bằng `media/upload` (từng phần 1 MB, chỉ khi bạn bấm Gửi), rồi gửi lượt chat có video. Việc tải lên không tự gọi model; model chỉ xem video trong lượt chat bạn gửi.
+- **File khác** (pdf, txt, âm thanh…) vẫn lưu được trong Thư viện nhưng không gửi được trong chat: Muse CLI 1.5.1 chỉ nhận ảnh và video trong một lượt chat. Trong chế độ chọn, các file đó bị tắt kèm lý do; Desktop không chép chúng vào thư mục dự án.
+- Thư viện ghi lại lượt chat nào đã gửi file nào; file đang được chat dùng không xoá được. Khi một cuộc trò chuyện bị xoá vĩnh viễn khỏi Thùng rác, các tham chiếu của nó bị bỏ, file vẫn ở Thư viện.
 
 **Xem ảnh và video Muse tạo ra:** khi câu trả lời hoặc kết quả công cụ nhắc tới một file ảnh/video trong dự án (png, jpg, gif, webp, mp4, webm, mov; đường dẫn tuyệt đối hoặc tương đối với dự án, không có dấu cách), Desktop hiện ảnh hoặc trình phát ngay trong khung chat, có nút **Tải về** (chọn nơi lưu). Desktop chỉ hiện file nằm trong thư mục dự án của session đó.
 

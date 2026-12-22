@@ -36,7 +36,6 @@ import type {
   RpcOutcome,
   SessionPreview,
   TrashEntry,
-  VideoRef,
 } from '../shared/ipc';
 import { methodSupport, type CapabilitySnapshot } from '../shared/capabilities';
 import type { Risk } from '../shared/audit';
@@ -107,7 +106,7 @@ export interface Toast {
 /** Right Sidebar panels. The allowance lives in the UsageRing popover next to the composer. */
 export type Panel = null | 'status' | 'tasks';
 /** Workflows, Tác vụ nền and Lịch sử open on top of Home or the chat (they are not screens; Popups.tsx). */
-export type Popup = null | 'workflows' | 'tasks' | 'history' | 'trash' | 'library';
+export type Popup = null | 'workflows' | 'tasks' | 'history' | 'trash' | 'library' | 'libraryPick';
 
 /** The Library (src/main/library-store.ts) as the Thư viện popup shows it, with the filter in use. */
 export interface LibraryState {
@@ -281,6 +280,10 @@ export interface State {
   composerSeed: { text: string; nonce: number } | null;
   /** File Explorer "Tag vào chat": paths for the composer of tab `tabKey`. */
   composerMentions: { paths: string[]; nonce: number; tabKey: string } | null;
+  /** "Từ Thư viện…": the composer tab the Library picker attaches to. */
+  libraryPickFor: string | null;
+  /** Library items picked for the composer of tab `tabKey`. */
+  composerAttach: { items: AttachmentRef[]; nonce: number; tabKey: string } | null;
   /** The app database (src/main/db.ts); `state: 'error'` shows DbErrorScreen. Null until bootstrap read it. */
   db: DbStatus | null;
 }
@@ -328,6 +331,8 @@ const initial: State = {
   login: null,
   composerSeed: null,
   composerMentions: null,
+  libraryPickFor: null,
+  composerAttach: null,
   db: null,
 };
 
@@ -1629,6 +1634,29 @@ export function confirmRemoveLibraryItem(item: LibraryItem, onRemoved?: () => vo
   });
 }
 
+/** A Library item as a composer chip (LIB-02): the turn references it, main builds the part at send time. */
+export interface AttachmentRef {
+  attachmentId: string;
+  name: string;
+  mime: string;
+  kind: LibraryItem['kind'];
+  size: number;
+}
+
+export const toAttachment = (i: LibraryItem): AttachmentRef => ({ attachmentId: i.id, name: i.name, mime: i.mime, kind: i.kind, size: i.size });
+
+/** "Từ Thư viện…" of the composer of tab `tabKey`: the Library in picker mode. */
+export function openLibraryPicker(tabKey: string | null): void {
+  if (!tabKey) return;
+  setState({ libraryPickFor: tabKey, popup: 'libraryPick' });
+}
+
+/** The picker's "Đính kèm": hands the items to the composer that opened it. */
+export function pickFromLibrary(items: LibraryItem[]): void {
+  const tabKey = state.libraryPickFor;
+  setState({ popup: null, libraryPickFor: null, ...(tabKey && items.length ? { composerAttach: { items: items.map(toAttachment), nonce: Date.now(), tabKey } } : {}) });
+}
+
 export function setSelection(sel: string[] | null): void {
   setState({ selection: sel });
 }
@@ -1845,31 +1873,30 @@ export async function setAutoApprove(on: boolean): Promise<void> {
 // Turns
 // ---------------------------------------------------------------------------
 
-export interface Attachment {
-  name: string;
-  mediaType: string;
-  base64: string;
-}
-
 export interface SendOptions {
   skill?: { selector: string; args?: string };
   displayText?: string;
   /** Project-relative paths from File Explorer; folders end with `/`. Sent as `@path` mentions. */
   mentions?: string[];
-  /** Videos registered in main (media:registerVideo / pickAttachment). */
-  videos?: VideoRef[];
   /** The text came from voice input (auto mode treats it as `voice`). */
   fromVoice?: boolean;
 }
 
-export async function sendPrompt(text: string, attachments: Attachment[], opts: SendOptions = {}): Promise<boolean> {
+/**
+ * Sends one turn. `attachments` are Library items (LIB-02): once the session
+ * exists, main builds their parts (`library:buildPayload`: re-hash, image
+ * inline, video via `media/upload`), then `turn/start`, then the references
+ * are recorded per (session, turn).
+ */
+export async function sendPrompt(text: string, attachments: AttachmentRef[], opts: SendOptions = {}): Promise<boolean> {
   const mentions = opts.mentions || [];
-  const videos = opts.videos || [];
+  const images = attachments.filter((a) => a.kind === 'image').length;
+  const videos = attachments.filter((a) => a.kind === 'video').length;
   // "Tự động": choose model + effort for this input before the turn.
   const am = state.prefs?.autoModel;
   const autoPick =
     am?.enabled && !opts.skill
-      ? pickAuto(classifyInput({ text, images: attachments.length, videos: videos.length, mentions: mentions.length, fromVoice: !!opts.fromVoice }), am.rules, state.models, {
+      ? pickAuto(classifyInput({ text, images, videos, mentions: mentions.length, fromVoice: !!opts.fromVoice }), am.rules, state.models, {
           model: state.prefs?.defaultModel || '',
           effort: state.prefs?.defaultEffort || 'medium',
         })
@@ -1898,14 +1925,14 @@ export async function sendPrompt(text: string, attachments: Attachment[], opts: 
   // `@relative/path` is the CLI's mention syntax (TurnInputPart: mentions are text).
   const fullText = mentions.length ? `${mentions.map((m) => '@' + m).join(' ')} ${text}`.trim() : text;
   if (fullText && !opts.skill) input.push({ type: 'text', text: fullText });
-  for (const a of attachments) input.push({ type: 'image', mediaType: a.mediaType, base64Data: a.base64 });
-  for (const vid of videos) {
-    const up = await muse.media.uploadVideo(vid.token, id);
-    if (!up.ok || !up.uploadId) {
-      toast(`Không tải được video ${vid.name} lên Muse CLI: ${up.error || 'lỗi'}`, 'error');
+  const attachmentIds = attachments.map((a) => a.attachmentId);
+  if (attachmentIds.length) {
+    const payload = await muse.library.buildPayload(attachmentIds, id);
+    if (!payload.ok) {
+      toast(`Không gửi được file đính kèm: ${payload.error || 'lỗi'}`, 'error');
       return false;
     }
-    input.push({ type: 'video', uploadId: up.uploadId, ...(up.sourcePath ? { sourcePath: up.sourcePath } : {}) });
+    input.push(...payload.parts);
   }
   if (!input.length) return false;
   const params: Record<string, unknown> = { commandId: uuidv7(), sessionId: id, input };
@@ -1916,6 +1943,10 @@ export async function sendPrompt(text: string, attachments: Attachment[], opts: 
   if (!r.ok) {
     fail(r, 'Không gửi được');
     return false;
+  }
+  if (attachmentIds.length) {
+    const refs = await muse.library.addRefs(attachmentIds, id, r.result.turnId);
+    if (!refs.ok) toast(`Đã gửi, nhưng không ghi được tham chiếu Thư viện: ${refs.error || 'lỗi'}`, 'error');
   }
   if (autoPick) {
     const info: AutoTurn = { kind: autoPick.kind, modelId: applied ? autoPick.modelId : state.views[id]?.modelId ?? null, effort: autoPick.effort, applied };

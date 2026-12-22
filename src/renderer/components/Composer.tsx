@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReasoningEffort, SkillCatalogEntry } from '../../shared/msp/msp';
-import type { VideoRef } from '../../shared/ipc';
+import type { LibraryAddResult, LibraryItem } from '../../shared/ipc';
+import { partFor } from '../../shared/attachments';
 import { muse, read } from '../api';
 import { cancelRecording, startRecording, stopRecording } from '../audio';
 import { EFFORTS, findCommand, SLASH_COMMANDS } from '../commands';
@@ -29,10 +30,14 @@ import {
   toast,
   updatePrefs,
   useStore,
-  type Attachment,
+  openLibraryPicker,
+  toAttachment,
+  loadLibrary,
+  type AttachmentRef,
 } from '../store';
 import { Dropdown } from './Menu';
 import { UsageRing } from './UsageRing';
+import { libraryUrl } from './Library';
 import { IconCpu, IconFile, IconFolder, IconMic, IconPaperclip, IconSend, IconShield, IconSpark, IconStop, IconVideo, IconX } from './Icons';
 
 interface Suggestion {
@@ -198,10 +203,10 @@ async function runSlash(raw: string, skills: SkillCatalogEntry[]): Promise<boole
 
 interface TabDraft {
   text: string;
-  atts: Attachment[];
+  /** Library items attached by reference (LIB-02). */
+  atts: AttachmentRef[];
   /** `@` mentions from File Explorer (folders end with `/`). */
   mentions: string[];
-  videos: VideoRef[];
   /** The text came from voice input. */
   fromVoice: boolean;
 }
@@ -209,9 +214,13 @@ interface TabDraft {
 /** Unsent composer content per tab key (in memory only). */
 const TAB_DRAFTS = new Map<string, TabDraft>();
 const NO_MENTIONS: string[] = [];
-const NO_VIDEOS: VideoRef[] = [];
+const NO_ATTS: AttachmentRef[] = [];
 /** Last File Explorer hand-off applied (so a remount does not re-add removed chips). */
 let consumedMentions = 0;
+/** Last Library picker hand-off applied. */
+let consumedAttach = 0;
+
+const ipcError = (e: unknown) => String((e as Error)?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
 const sizeText = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
@@ -237,11 +246,11 @@ export function Composer() {
   const seed = useStore((s) => s.composerSeed);
   const project = useStore((s) => s.project);
   const mentionSeed = useStore((s) => s.composerMentions);
+  const attachSeed = useStore((s) => s.composerAttach);
   const autoModel = useStore((s) => s.prefs?.autoModel);
   const [text, setText] = useState('');
-  const [atts, setAtts] = useState<Attachment[]>([]);
+  const [atts, setAtts] = useState<AttachmentRef[]>(NO_ATTS);
   const [mentions, setMentions] = useState<string[]>(NO_MENTIONS);
-  const [videos, setVideos] = useState<VideoRef[]>(NO_VIDEOS);
   const [fromVoice, setFromVoice] = useState(false);
   const [rec, setRec] = useState<'idle' | 'recording' | 'transcribing'>('idle');
   const [recStart, setRecStart] = useState(0);
@@ -251,8 +260,8 @@ export function Composer() {
   const [sugIdx, setSugIdx] = useState(0);
   const ta = useRef<HTMLTextAreaElement>(null);
   const activeTab = useStore((s) => s.activeTab);
-  const draftRef = useRef<TabDraft>({ text, atts, mentions, videos, fromVoice });
-  draftRef.current = { text, atts, mentions, videos, fromVoice };
+  const draftRef = useRef<TabDraft>({ text, atts, mentions, fromVoice });
+  draftRef.current = { text, atts, mentions, fromVoice };
 
   const running = !!view?.activeTurnId;
   const live = view?.mode === 'live';
@@ -262,9 +271,8 @@ export function Composer() {
     const key = activeTab;
     const d = key ? TAB_DRAFTS.get(key) : undefined;
     setText(d?.text ?? '');
-    setAtts(d?.atts ?? []);
+    setAtts(d?.atts ?? NO_ATTS);
     setMentions(d?.mentions ?? NO_MENTIONS);
-    setVideos(d?.videos ?? NO_VIDEOS);
     setFromVoice(d?.fromVoice ?? false);
     if (key) ta.current?.focus();
     return () => {
@@ -279,6 +287,14 @@ export function Composer() {
     setMentions((m) => [...m, ...mentionSeed.paths.filter((p) => !m.includes(p))]);
     ta.current?.focus();
   }, [mentionSeed, activeTab]);
+
+  // "Từ Thư viện…" hands Library items to this tab's composer.
+  useEffect(() => {
+    if (!attachSeed || attachSeed.nonce === consumedAttach || attachSeed.tabKey !== activeTab) return;
+    consumedAttach = attachSeed.nonce;
+    setAtts((a) => [...a, ...attachSeed.items.filter((x) => !a.some((k) => k.attachmentId === x.attachmentId))]);
+    ta.current?.focus();
+  }, [attachSeed, activeTab]);
 
   // Recording timer; leaving the composer drops an unfinished recording.
   useEffect(() => {
@@ -368,21 +384,39 @@ export function Composer() {
     };
   }, [activeId, live, project]);
 
-  const addImageFiles = async (files: File[]) => {
+  // Every attachment is a Library item first (LIB-02); a file the CLI cannot take stays in the Library with the reason.
+  const attachItems = (items: LibraryItem[]) => {
+    const ok: AttachmentRef[] = [];
+    for (const it of items) {
+      const p = partFor(it);
+      if (p.ok) ok.push(toAttachment(it));
+      else toast(`${it.name} đã ở Thư viện nhưng không đính kèm được: ${p.reason}`, 'error');
+    }
+    if (ok.length) setAtts((a) => [...a, ...ok.filter((x) => !a.some((k) => k.attachmentId === x.attachmentId))]);
+    void loadLibrary();
+  };
+  const reportAdd = (r: LibraryAddResult) => {
+    if (r.errors.length) toast(`Không thêm được: ${r.errors.slice(0, 3).join(' ')}`, 'error');
+    attachItems(r.items);
+  };
+
+  const addPastedImages = async (files: File[]) => {
     for (const f of files) {
-      if (!/^image\/(png|jpe?g|gif|webp)$/.test(f.type)) continue;
-      if (f.size > 8 * 1024 * 1024) {
-        toast(`${f.name || 'Ảnh'} lớn hơn 8 MB.`, 'error');
-        continue;
-      }
       const base64 = await new Promise<string>((res, rej) => {
         const fr = new FileReader();
         fr.onload = () => res(String(fr.result).replace(/^data:[^,]*,/, ''));
         fr.onerror = () => rej(fr.error);
         fr.readAsDataURL(f);
       });
-      const ext = f.type.split('/')[1].replace('jpeg', 'jpg');
-      setAtts((a) => [...a, { name: f.name && f.name !== 'image.png' ? f.name : `anh-dan-${a.length + 1}.${ext}`, mediaType: f.type, base64 }]);
+      const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+      const name = f.name && f.name !== 'image.png' ? f.name : `anh-dan-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`;
+      try {
+        const r = await muse.library.addBytes(name, f.type, base64);
+        if (r.ok) attachItems([r.item]);
+        else toast(`Không thêm được ảnh dán: ${r.error}`, 'error');
+      } catch (e) {
+        toast(`Không thêm được ảnh dán: ${ipcError(e)}`, 'error');
+      }
     }
   };
 
@@ -393,27 +427,19 @@ export function Composer() {
       .filter((f): f is File => !!f);
     if (!files.length) return;
     e.preventDefault();
-    void addImageFiles(files);
-  };
-
-  const addVideoFiles = async (files: File[]) => {
-    for (const f of files) {
-      const path = muse.fs.pathForFile(f);
-      if (!path) continue;
-      const r = await muse.media.registerVideo(path);
-      if ('error' in r) toast(`${f.name}: ${r.error}`, 'error');
-      else setVideos((v) => [...v, r]);
-    }
+    void addPastedImages(files);
   };
 
   const onDrop = (e: React.DragEvent) => {
-    const all = Array.from(e.dataTransfer.files);
-    const images = all.filter((f) => f.type.startsWith('image/'));
-    const vids = all.filter((f) => f.type.startsWith('video/') || /\.(mp4|mov)$/i.test(f.name));
-    if (!images.length && !vids.length) return;
+    const paths = Array.from(e.dataTransfer.files)
+      .map((f) => muse.fs.pathForFile(f))
+      .filter((p): p is string => !!p);
+    if (!paths.length) return;
     e.preventDefault();
-    void addImageFiles(images);
-    void addVideoFiles(vids);
+    void muse.library
+      .addPaths(paths)
+      .then(reportAdd)
+      .catch((err) => toast(`Không thêm được file: ${ipcError(err)}`, 'error'));
   };
 
   useEffect(() => {
@@ -438,7 +464,7 @@ export function Composer() {
 
   useEffect(() => setSugIdx(0), [suggestions.length]);
 
-  const hasExtras = atts.length > 0 || mentions.length > 0 || videos.length > 0;
+  const hasExtras = atts.length > 0 || mentions.length > 0;
 
   const submit = async () => {
     const t = text.trim();
@@ -457,12 +483,11 @@ export function Composer() {
           return;
         }
       }
-      const ok = await sendPrompt(t, atts, { mentions, videos, fromVoice });
+      const ok = await sendPrompt(t, atts, { mentions, fromVoice });
       if (ok) {
         setText('');
-        setAtts([]);
+        setAtts(NO_ATTS);
         setMentions(NO_MENTIONS);
-        setVideos(NO_VIDEOS);
         setFromVoice(false);
       }
     } finally {
@@ -507,12 +532,10 @@ export function Composer() {
 
   const attach = async () => {
     try {
-      const picked = await muse.dialog.pickAttachment();
-      if (!picked) return;
-      if (picked.kind === 'image') setAtts((a) => [...a, { name: picked.name, mediaType: picked.mediaType, base64: picked.base64 }]);
-      else setVideos((v) => [...v, { token: picked.token, name: picked.name, mediaType: picked.mediaType, size: picked.size }]);
+      const r = await muse.dialog.pickAttachment();
+      if (!r.canceled) reportAdd(r);
     } catch (err) {
-      toast(String((err as Error).message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'error');
+      toast(ipcError(err), 'error');
     }
   };
 
@@ -556,20 +579,17 @@ export function Composer() {
                 </button>
               </span>
             ))}
-            {atts.map((a, i) => (
-              <span key={'i:' + i} className="att">
-                <img className="att-thumb" src={`data:${a.mediaType};base64,${a.base64}`} alt="" /> <span className="att-name">{a.name}</span>
-                <button className="icon-btn tiny" aria-label="Bỏ ảnh" onClick={() => setAtts((x) => x.filter((_, k) => k !== i))}>
-                  <IconX size={12} />
-                </button>
-              </span>
-            ))}
-            {videos.map((v) => (
-              <span key={'v:' + v.token} className="att video" title="Gửi lên Muse CLI bằng media/upload khi bấm Gửi">
-                <IconVideo size={14} />
-                <span className="att-name">{v.name}</span>
-                <span className="muted">{sizeText(v.size)}</span>
-                <button className="icon-btn tiny" aria-label={`Bỏ video ${v.name}`} onClick={() => setVideos((x) => x.filter((k) => k.token !== v.token))}>
+            {atts.map((a) => (
+              <span
+                key={'a:' + a.attachmentId}
+                className={`att ${a.kind === 'video' ? 'video' : ''}`}
+                data-attachment={a.attachmentId}
+                title={a.kind === 'video' ? 'Từ Thư viện; gửi lên Muse CLI bằng media/upload khi bấm Gửi' : 'Từ Thư viện; gửi kèm lượt chat khi bấm Gửi'}
+              >
+                {a.kind === 'image' ? <img className="att-thumb" src={libraryUrl(a.attachmentId)} alt="" /> : <IconVideo size={14} />}
+                <span className="att-name">{a.name}</span>
+                {a.kind === 'video' && <span className="muted">{sizeText(a.size)}</span>}
+                <button className="icon-btn tiny" aria-label={`Bỏ ${a.name}`} onClick={() => setAtts((x) => x.filter((k) => k.attachmentId !== a.attachmentId))}>
                   <IconX size={12} />
                 </button>
               </span>
@@ -588,9 +608,18 @@ export function Composer() {
           disabled={!project && !activeId}
         />
         <div className="composer-bar">
-          <button className="icon-btn" title="Đính kèm ảnh hoặc video mp4/mov (hoặc dán ảnh Ctrl+V, kéo thả)" aria-label="Đính kèm ảnh hoặc video" onClick={() => void attach()}>
-            <IconPaperclip />
-          </button>
+          <Dropdown
+            up
+            iconOnly
+            className="attach-menu"
+            title="Đính kèm"
+            trigger={<IconPaperclip />}
+            items={[
+              { header: 'Ảnh hoặc video (dán Ctrl+V, kéo thả cũng được)' },
+              { label: 'Từ máy tính…', hint: 'lưu vào Thư viện', onClick: () => void attach() },
+              { label: 'Từ Thư viện…', hint: 'không tải lại file', onClick: () => openLibraryPicker(activeTab) },
+            ]}
+          />
           <button
             className={`icon-btn mic ${rec !== 'idle' ? 'on' : ''}`}
             title={rec === 'recording' ? 'Dừng và chuyển thành chữ (Esc để huỷ)' : rec === 'transcribing' ? 'Đang chuyển giọng nói thành chữ…' : 'Nói thay vì gõ (muse voice transcribe, có tính vào mức sử dụng)'}
