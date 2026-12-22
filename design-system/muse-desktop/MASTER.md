@@ -251,7 +251,7 @@ Hai mức, đặt bằng `data-density` trên `<html>` (Cài đặt ▸ Giao di�
 | `--pad-card` | 14px | 10px | Padding thẻ |
 | `--pad-page-y` / `--pad-page-x` | 22px / 26px | 16px / 20px | Padding màn hình |
 | `--pad-modal-x` | 20px | 16px | Padding ngang của popup |
-| `--sidebar-w` | 256px | 236px | Độ rộng sidebar trái |
+| `--sidebar-w` | 256px | 248px | Độ rộng sidebar trái (nút "Cuộc trò chuyện mới" + gợi ý phím tắt phải vừa) |
 | `--tabbar-h` | 46px | 40px | Thanh tab |
 | `--header-h` | 54px | 46px | Header của chat |
 

@@ -606,7 +606,7 @@
   border: 0;
   outline: none;
   background: transparent;
-  min-height: 26px;
+  min-height: var(--hit-min);
   max-height: 260px;
   padding: 4px 4px;
 }

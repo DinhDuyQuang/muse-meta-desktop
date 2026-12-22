@@ -123,6 +123,8 @@
   justify-content: center;
   width: 20px;
   height: 20px;
+  /* no UA padding, so the 12px icon is not squeezed */
+  padding: 0;
   border: 0;
   border-radius: var(--r-xs);
   background: transparent;

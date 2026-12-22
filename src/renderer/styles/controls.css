@@ -15,6 +15,10 @@
   transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 
+.btn > svg {
+  flex-shrink: 0;
+}
+
 .btn:hover:not(:disabled) {
   background: var(--surface2);
 }
@@ -112,6 +116,8 @@
   border: 0;
   background: transparent;
   color: var(--muted);
+  /* no UA padding: it squeezed 14px icons to 12px in the 24px tiny buttons */
+  padding: 0;
   width: var(--hit-min);
   height: var(--hit-min);
   border-radius: var(--r-sm);
@@ -397,8 +403,8 @@ input[type='checkbox'] {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--r-ctl);
-  min-height: var(--ctl-h);
-  padding: 4px 10px;
+  min-height: max(var(--ctl-h), calc(var(--hit-min) + 2px));
+  padding: 0 10px;
   color: var(--muted);
   transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
@@ -412,6 +418,8 @@ input[type='checkbox'] {
   border: 0;
   background: transparent;
   outline: none;
+  /* fills the box, so the whole search field is the hit area */
+  align-self: stretch;
   flex: 1;
   min-width: 0;
   color: var(--fg);
@@ -734,10 +742,12 @@ input[type='checkbox'] {
   background: transparent;
   border-radius: var(--r-sm);
   min-height: var(--hit-min);
+  min-width: var(--hit-min);
   padding: 4px 6px;
   color: inherit;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   transition: background-color var(--dur-fast) var(--ease);
 }
 

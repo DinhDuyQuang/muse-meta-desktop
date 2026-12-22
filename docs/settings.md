@@ -20,7 +20,7 @@ Lần đầu chạy bản 0.4 trở lên, Desktop chuyển dữ liệu từ `%AP
 | `theme` | `"muse-light"` | Theme của Desktop: một theme Muse (`muse-light`/`muse-dark` hồng, `muse-sea-*`, `muse-sky-*`, `muse-indigo-*` xanh dương, `muse-mint-*`, `muse-emerald-*`, `muse-moss-*` xanh lá; mỗi họ có `-light` và `-dark`), `cli` (theo `tui.theme` của CLI) hoặc một trong 24 theme của TUI |
 | `colorMode` | `"light"` | `light`, `dark` hoặc `system` (theo cài đặt sáng/tối của Windows). Xem phần dưới |
 | `accent` | `""` | Màu nhấn thay cho màu của theme: `rose`, `sea`, `sky`, `indigo`, `mint`, `emerald`, `moss`, `amber`, `violet`; rỗng = màu của theme |
-| `density` | `"comfortable"` | `comfortable` (Thoải mái) hoặc `compact` (Gọn: khoảng cách nhỏ hơn) |
+| `density` | `"comfortable"` | `comfortable` (Thoải mái, từ 0.7 gọn hơn trước: control 34 px, sidebar 256 px) hoặc `compact` (Gọn: control 32 px, sidebar 248 px, khoảng cách nhỏ hơn). Ở cả hai mức vùng bấm của mọi control ít nhất 32 px; bảng token ở `design-system/muse-desktop/MASTER.md` |
 | `radius` | `"md"` | Bo góc thẻ: `sm` 8 px, `md` 14 px (như bản mẫu), `lg` 18 px |
 | `chatWidth` | `"normal"` | Độ rộng tối đa của khung chat: `narrow` 680 px, `normal` 820 px, `wide` 1040 px, `full` (toàn màn hình) |
 | `reduceMotion` | `false` | `true`: luôn tắt hiệu ứng chuyển động. `false`: theo cài đặt giảm chuyển động của Windows (Desktop luôn tôn trọng cài đặt này) |
