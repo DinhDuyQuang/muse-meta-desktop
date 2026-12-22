@@ -33,7 +33,7 @@ import type { TaskRow } from './tasks';
 import type { AutoKind } from '../shared/auto-model';
 import { classify as classifyInput, pick as pickAuto } from './auto-model';
 import { classifyRefresh, type UsageCheck } from './usage-model';
-import { pageGap, spliceGap, type GapPage, type ViewEvent } from './view-gap';
+import { afterRead, pageGap, spliceGap, type GapPage, type ViewEvent } from './view-gap';
 
 // ---------------------------------------------------------------------------
 // State
@@ -696,8 +696,14 @@ async function fillGap(sessionId: string, after: string, next: string): Promise<
       patchView(sessionId, (v) => spliceGap(v, after, r.missing, fill.buffered, foldEvent));
       return;
     }
-    await loadView(sessionId, true, true);
-    patchView(sessionId, (v) => spliceGap(v, '', [], fill.buffered, foldEvent));
+    // Buffered events already in the re-read are dropped (an `item/delta` folded twice duplicates text).
+    let head: string | undefined;
+    let received = 0;
+    await loadView(sessionId, true, true, (cursor) => {
+      head = cursor;
+      received = fill.buffered.length;
+    });
+    patchView(sessionId, (v) => spliceGap(v, '', [], afterRead(fill.buffered, head, received), foldEvent));
   } finally {
     gapFills.delete(sessionId);
   }
@@ -1328,8 +1334,11 @@ export async function openSession(id: string): Promise<void> {
  * Loads a session view with `session/read` (no lease, no load, no record).
  * `refresh`: re-read a view already shown, keeping its content until the new one arrives.
  * `keepMode`: a live view stays live (the session is still loaded here; used to re-sync, not after a host change).
+ * A snapshot carries no approval/input payloads, so a re-sync keeps the cards
+ * shown and, for a live view, re-pulls `approval/listPending`.
+ * `onRead`: called with the read's `viewCursor` as soon as `session/read` answers.
  */
-async function loadView(id: string, refresh = false, keepMode = false): Promise<void> {
+async function loadView(id: string, refresh = false, keepMode = false, onRead?: (viewCursor: string) => void): Promise<void> {
   const existing = state.views[id];
   if (existing && !existing.error && !refresh) return;
   if (!existing || existing.error) setState((s) => ({ views: { ...s.views, [id]: emptyView(id, 'read') } }));
@@ -1341,6 +1350,7 @@ async function loadView(id: string, refresh = false, keepMode = false): Promise<
     else patchView(id, () => ({ loading: false, error: errorText(r.error) }));
     return;
   }
+  onRead?.(r.result.viewCursor);
   const folded = await foldHistory(id, r.result.history, r.result.viewCursor);
   upsertSessionRow(r.result.session);
   // Restored tabs may predate the row lookup; fix their workspace.
@@ -1350,11 +1360,24 @@ async function loadView(id: string, refresh = false, keepMode = false): Promise<
   patchView(id, (cur) => ({
     ...sessionFacts(r.result.session),
     ...folded,
+    ...(keepMode ? { approvals: cur.approvals, inputs: cur.inputs } : {}),
     lastTurn: r.result.lastTurn,
     turnError: r.result.lastTurn?.terminal === 'failed' && r.result.lastTurn.error ? { ...r.result.lastTurn.error, turnId: r.result.lastTurn.turnId } : undefined,
     loading: false,
     mode: keepMode ? cur.mode : 'read',
   }));
+  if (keepMode && state.views[id]?.mode === 'live') await pullPending(id);
+}
+
+/** Pulls full payloads of anything pending on a loaded session (read-only fold). */
+async function pullPending(id: string): Promise<void> {
+  const pend = await read<{ approvals: ApprovalRequestParams[]; userInputs: UserInputRequestParams[] }>('approval/listPending', { sessionId: id });
+  if (pend.ok) {
+    patchView(id, (cur) => ({
+      approvals: Object.fromEntries(pend.result.approvals.filter((a) => !isSettled(id, a.approvalId)).map((a) => [a.approvalId, a])),
+      inputs: { ...cur.inputs, ...Object.fromEntries(pend.result.userInputs.filter((u) => !isSettled(id, u.userInputId)).map((u) => [u.userInputId, u])) },
+    }));
+  }
 }
 
 /** Re-reads a view already shown (`session/read`, read-only), keeping a live view live. */
@@ -1395,14 +1418,7 @@ export async function ensureLive(id: string, opts: { autoRecover?: false } = {})
     error: undefined,
   }));
   await applyAutoApprove(id);
-  // Pull full payloads of anything already pending (read-only fold).
-  const pend = await read<{ approvals: ApprovalRequestParams[]; userInputs: UserInputRequestParams[] }>('approval/listPending', { sessionId: id });
-  if (pend.ok) {
-    patchView(id, (cur) => ({
-      approvals: Object.fromEntries(pend.result.approvals.filter((a) => !isSettled(id, a.approvalId)).map((a) => [a.approvalId, a])),
-      inputs: { ...cur.inputs, ...Object.fromEntries(pend.result.userInputs.filter((u) => !isSettled(id, u.userInputId)).map((u) => [u.userInputId, u])) },
-    }));
-  }
+  await pullPending(id);
   return true;
 }
 

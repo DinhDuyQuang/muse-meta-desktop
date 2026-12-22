@@ -45,6 +45,20 @@ export async function pageGap(page: (cursor: string) => Promise<{ ok: true; resu
   return { ok: true, missing, reached: false };
 }
 
+/**
+ * Buffered live events not already contained in a `session/read` taken while
+ * they were buffered (the re-read fallback). `head` is the read's
+ * `viewCursor`: the buffered events up to and including it are in the read.
+ * When none carries `head`, the first `received` (those that arrived before
+ * the read answered) are taken as included. A failed read passes no `head`
+ * and `received = 0`: everything is kept. Matters for `item/delta`, which has
+ * no revision guard and would be appended a second time.
+ */
+export function afterRead(buffered: ViewEvent[], head: string | undefined, received: number): ViewEvent[] {
+  const i = head ? buffered.findIndex((e) => e?.params?.viewCursor === head) : -1;
+  return buffered.slice(i >= 0 ? i + 1 : received);
+}
+
 type Fold<V> = (v: V, method: string, params: any) => Partial<V>;
 
 /**

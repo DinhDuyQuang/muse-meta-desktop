@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { SessionView } from '../../src/renderer/store';
-import { pageGap, spliceGap, takeBefore, type GapPage, type ViewEvent } from '../../src/renderer/view-gap';
+import { afterRead, pageGap, spliceGap, takeBefore, type GapPage, type ViewEvent } from '../../src/renderer/view-gap';
 
 // store.ts reads `window.muse` (the preload bridge) when it loads; foldEvent never calls it.
 let foldEvent: (v: SessionView, method: string, p: unknown) => Partial<SessionView>;
@@ -73,6 +73,24 @@ describe('pageGap', () => {
 
   it('reports a page error', async () => {
     expect(await pageGap(pager([]), 'nope', 'c5')).toEqual({ ok: false, error: 'boom' });
+  });
+});
+
+describe('afterRead', () => {
+  const buffered = [ev('item/delta', 'c2'), ev('item/delta', 'c3'), ev('item/delta', 'c4')];
+
+  it('drops the buffered events up to and including the read head', () => {
+    expect(afterRead(buffered, 'c3', 3)).toEqual([buffered[2]]);
+    expect(afterRead(buffered, 'c4', 1)).toEqual([]);
+  });
+
+  it('without a matching head, drops the events received before the read answered', () => {
+    expect(afterRead(buffered, 'c9', 2)).toEqual([buffered[2]]);
+    expect(afterRead(buffered, 'c9', 0)).toEqual(buffered);
+  });
+
+  it('keeps everything when the read failed', () => {
+    expect(afterRead(buffered, undefined, 0)).toEqual(buffered);
   });
 });
 
