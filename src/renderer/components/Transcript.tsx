@@ -9,6 +9,7 @@ import { ApprovalPanel, UserInputPanel } from './Pending';
 import { Logo } from './Logo';
 import { IconCpu, IconPaperclip } from './Icons';
 import { StatusChip } from './ui';
+import { messageMenuItems, selectionItems, selectionTouching, useChatMenu } from './ChatMenu';
 
 function AutoChip({ pick }: { pick: AutoTurn }) {
   const target = pick.applied && pick.modelId ? pick.modelId : `giữ model hiện tại${pick.modelId ? ` (${pick.modelId})` : ''}`;
@@ -22,9 +23,11 @@ function AutoChip({ pick }: { pick: AutoTurn }) {
 }
 
 function UserMessage({ item, prevTurnId, sessionId, autoPick }: { item: Item; prevTurnId: string | null; sessionId: string; autoPick?: AutoTurn }) {
+  const menu = useChatMenu();
   return (
     <div className={`msg user ${item.retracted ? 'retracted' : ''}`}>
-      <div className="bubble">
+      {menu.node}
+      <div className="bubble" onContextMenu={(e) => menu.open(e, 'Menu tin nhắn', messageMenuItems(e.currentTarget, item.displayText || item.text || ''))}>
         {item.steered && <span className="pill">chèn giữa lượt</span>}
         <Markdown text={item.displayText || item.text || ''} />
         {item.attachments && item.attachments.length > 0 && (
@@ -96,6 +99,12 @@ export function Transcript() {
   const showInternal = useStore((s) => s.prefs?.showInternalItems ?? false);
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const menu = useChatMenu();
+  // Elsewhere in the transcript (tool output, notes): only "Sao chép phần đã chọn", and only with a selection.
+  const onContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    const items = selectionItems(selectionTouching(e.currentTarget));
+    if (items.length) menu.open(e, 'Menu chọn chữ', items);
+  };
 
   const rows = useMemo(() => {
     if (!view) return [];
@@ -140,7 +149,8 @@ export function Transcript() {
   }
 
   return (
-    <div className="transcript" ref={ref} onScroll={onScroll}>
+    <div className="transcript" ref={ref} onScroll={onScroll} onContextMenu={onContextMenu}>
+      {menu.node}
       <div className="transcript-inner">
         {view?.loading && <div className="muted pad">Đang tải lịch sử từ Muse CLI…</div>}
         {view?.error && <div className="error-text pad">{view.error}</div>}

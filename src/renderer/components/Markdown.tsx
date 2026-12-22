@@ -8,6 +8,7 @@ import powershell from 'highlight.js/lib/languages/powershell';
 import { muse } from '../api';
 import { safeExternalUrl, stabilizeStreaming } from '../markdown-stream';
 import { IconCheck, IconCopy } from './Icons';
+import { selectionItems, selectionTouching, useChatMenu } from './ChatMenu';
 
 type HighlightOptions = NonNullable<Parameters<typeof rehypeHighlight>[0]>;
 type HighlightTree = Parameters<ReturnType<typeof rehypeHighlight>>[0];
@@ -55,11 +56,17 @@ function codeLanguage(code: HastNode | undefined): string {
 function CodeBlock({ lang, code, children }: { lang: string; code: string; children: ReactNode }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const menu = useChatMenu();
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
   }, []);
   return (
-    <div className="codeblock">
+    <div
+      className="codeblock"
+      // CHAT-01: "Sao chép mã" copies the code text from the Markdown tree, never the header (language, button label).
+      onContextMenu={(e) => menu.open(e, 'Menu khối mã', [...selectionItems(selectionTouching(e.currentTarget)), { label: 'Sao chép mã', onClick: () => void muse.shell.copy(code) }])}
+    >
+      {menu.node}
       <div className="codeblock-head">
         <span className="codeblock-lang">{lang || 'text'}</span>
         <button

@@ -181,6 +181,15 @@ export interface VideoUpload {
 }
 
 /** A media file inside the session's workspace, served through `muse-media:`. */
+/** What the clipboard holds that the composer can paste (CHAT-01). */
+export interface ClipboardState {
+  hasText: boolean;
+  hasImage: boolean;
+}
+
+/** The clipboard image as PNG for "Dán ảnh", or why not. */
+export type ClipboardImage = { ok: true; mime: 'image/png'; base64: string } | { ok: false; error: string };
+
 export interface MediaFile {
   path: string;
   url: string;
@@ -774,11 +783,19 @@ export interface MuseApi {
     /** Media files among `candidates` (absolute or workspace-relative) inside the session's workspace. */
     resolve(sessionId: string, candidates: string[]): Promise<MediaFile[]>;
     saveAs(sessionId: string, path: string): Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
+    /** "Sao chép ảnh": main checks the file like `resolve` and puts the image (PNG/JPEG) on the clipboard. */
+    copyImage(sessionId: string, path: string): Promise<{ ok: boolean; error?: string }>;
   };
   shell: {
     openExternal(url: string): Promise<void>;
     showItemInFolder(path: string): Promise<void>;
     copy(text: string): Promise<void>;
+  };
+  /** Clipboard reads for the composer context menu (CHAT-01); writes go through `shell.copy` / `media.copyImage`. */
+  clipboard: {
+    state(): Promise<ClipboardState>;
+    readText(): Promise<string>;
+    readImage(): Promise<ClipboardImage>;
   };
   fs: {
     isDirectory(path: string): Promise<boolean>;

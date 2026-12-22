@@ -5,6 +5,8 @@ import { baseName } from '../format';
 import { extractMediaPaths } from '../media-paths';
 import { toast } from '../store';
 import { IconDownload } from './Icons';
+import { useChatMenu } from './ChatMenu';
+import type { MenuEntry } from './Menu';
 
 /**
  * Inline previews of image/video files a session produced (agent text or
@@ -13,6 +15,7 @@ import { IconDownload } from './Icons';
  */
 export function MediaPreview({ sessionId, text }: { sessionId: string; text: string }) {
   const [files, setFiles] = useState<MediaFile[]>([]);
+  const menu = useChatMenu();
   useEffect(() => {
     const candidates = extractMediaPaths(text);
     if (!candidates.length) {
@@ -36,11 +39,29 @@ export function MediaPreview({ sessionId, text }: { sessionId: string; text: str
     if (r.ok) toast(`Đã lưu: ${r.path}`, 'ok');
     else toast(`Không lưu được: ${r.error}`, 'error');
   };
+  const copyImage = async (f: MediaFile) => {
+    const r = await muse.media.copyImage(sessionId, f.path);
+    if (r.ok) toast('Đã sao chép ảnh vào clipboard.', 'ok');
+    else toast(`Không sao chép được ảnh: ${r.error}`, 'error');
+  };
+  // CHAT-01: main decodes PNG/JPEG for the clipboard; GIF/WebP can still be saved.
+  const imageMenu = (f: MediaFile): MenuEntry[] => {
+    const decodable = /\.(png|jpe?g)$/i.test(f.path);
+    return [
+      { label: 'Sao chép ảnh', disabled: !decodable, title: decodable ? undefined : 'Chỉ chép được ảnh PNG hoặc JPEG vào clipboard; dùng "Lưu ảnh…"', onClick: () => void copyImage(f) },
+      { label: 'Lưu ảnh…', onClick: () => void save(f) },
+    ];
+  };
   return (
     <div className="media-previews">
+      {menu.node}
       {files.map((f) => (
         <figure key={f.path} className={`media-preview ${f.kind}`}>
-          {f.kind === 'image' ? <img src={f.url} alt={baseName(f.path)} loading="lazy" /> : <video src={f.url} controls preload="metadata" aria-label={baseName(f.path)} />}
+          {f.kind === 'image' ? (
+            <img src={f.url} alt={baseName(f.path)} loading="lazy" onContextMenu={(e) => menu.open(e, 'Menu ảnh', imageMenu(f))} />
+          ) : (
+            <video src={f.url} controls preload="metadata" aria-label={baseName(f.path)} />
+          )}
           <figcaption>
             <span className="ellipsis" title={f.path}>
               {baseName(f.path)}

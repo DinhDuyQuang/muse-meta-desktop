@@ -37,6 +37,7 @@ import {
   type AttachmentRef,
 } from '../store';
 import { Dropdown } from './Menu';
+import { useChatMenu } from './ChatMenu';
 import { UsageRing } from './UsageRing';
 import { libraryUrl } from './Library';
 import { IconCpu, IconFile, IconFolder, IconMic, IconPaperclip, IconSend, IconShield, IconSpark, IconStop, IconVideo, IconX } from './Icons';
@@ -269,6 +270,7 @@ export function Composer() {
   const [skills, setSkills] = useState<SkillCatalogEntry[]>([]);
   const [sugIdx, setSugIdx] = useState(0);
   const ta = useRef<HTMLTextAreaElement>(null);
+  const menu = useChatMenu();
   const activeTab = useStore((s) => s.activeTab);
   const draftRef = useRef<TabDraft>({ text, atts, mentions, fromVoice });
   draftRef.current = { text, atts, mentions, fromVoice };
@@ -410,6 +412,17 @@ export function Composer() {
     attachItems(r.items);
   };
 
+  const pastedName = (ext: string) => `anh-dan-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`;
+  const addImageBytes = async (name: string, mime: string, base64: string) => {
+    try {
+      const r = await muse.library.addBytes(name, mime, base64);
+      if (r.ok) attachItems([r.item]);
+      else toast(`Không thêm được ảnh dán: ${r.error}`, 'error');
+    } catch (e) {
+      toast(`Không thêm được ảnh dán: ${ipcError(e)}`, 'error');
+    }
+  };
+
   const addPastedImages = async (files: File[]) => {
     for (const f of files) {
       const base64 = await new Promise<string>((res, rej) => {
@@ -419,15 +432,75 @@ export function Composer() {
         fr.readAsDataURL(f);
       });
       const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
-      const name = f.name && f.name !== 'image.png' ? f.name : `anh-dan-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`;
-      try {
-        const r = await muse.library.addBytes(name, f.type, base64);
-        if (r.ok) attachItems([r.item]);
-        else toast(`Không thêm được ảnh dán: ${r.error}`, 'error');
-      } catch (e) {
-        toast(`Không thêm được ảnh dán: ${ipcError(e)}`, 'error');
-      }
+      await addImageBytes(f.name && f.name !== 'image.png' ? f.name : pastedName(ext), f.type, base64);
     }
+  };
+
+  // "Dán ảnh" of the context menu: main reads the clipboard image as PNG; it goes into the Library like Ctrl+V.
+  const pasteClipboardImage = async () => {
+    try {
+      const r = await muse.clipboard.readImage();
+      if (!r.ok) toast(r.error, 'error');
+      else await addImageBytes(pastedName('png'), r.mime, r.base64);
+    } catch (e) {
+      toast(`Không dán được ảnh: ${ipcError(e)}`, 'error');
+    }
+    ta.current?.focus();
+  };
+
+  /**
+   * CHAT-01: right-click (or Shift+F10) in the text box. Edits go back through
+   * the text box with its selection restored (`execCommand`), so Ctrl+Z undoes them.
+   */
+  const onComposerMenu = (e: React.MouseEvent<HTMLTextAreaElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const el = e.currentTarget;
+    const { selectionStart: start, selectionEnd: end } = el;
+    const x = e.clientX;
+    const y = e.clientY;
+    void muse.clipboard
+      .state()
+      .catch(() => ({ hasText: false, hasImage: false }))
+      .then((clip) => {
+        const picked = el.value.slice(start, end);
+        const edit = (fn: () => void) => {
+          el.focus();
+          el.setSelectionRange(start, end);
+          fn();
+        };
+        menu.openAt(x, y, 'Menu khung soạn', [
+          {
+            label: 'Cắt',
+            hint: 'Ctrl+X',
+            disabled: !picked,
+            onClick: () =>
+              edit(() => {
+                void muse.shell.copy(picked);
+                document.execCommand('delete');
+              }),
+          },
+          { label: 'Sao chép', hint: 'Ctrl+C', disabled: !picked, onClick: () => edit(() => void muse.shell.copy(picked)) },
+          {
+            label: 'Dán',
+            hint: 'Ctrl+V',
+            disabled: !clip.hasText,
+            title: clip.hasText ? undefined : 'Clipboard không có chữ',
+            onClick: () => void muse.clipboard.readText().then((t) => t && edit(() => document.execCommand('insertText', false, t))),
+          },
+          { label: 'Dán ảnh', hint: 'vào Thư viện', disabled: !clip.hasImage, title: clip.hasImage ? undefined : 'Clipboard không có ảnh', onClick: () => void pasteClipboardImage() },
+          'sep',
+          {
+            label: 'Chọn tất cả',
+            hint: 'Ctrl+A',
+            disabled: !el.value,
+            onClick: () => {
+              el.focus();
+              el.select();
+            },
+          },
+        ]);
+      });
   };
 
   const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -566,6 +639,7 @@ export function Composer() {
 
   return (
     <div className="composer-wrap">
+      {menu.node}
       {suggestions.length > 0 && (
         <div className="suggest" role="listbox">
           {suggestions.map((s, i) => (
@@ -624,6 +698,7 @@ export function Composer() {
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
           onPaste={onPaste}
+          onContextMenu={onComposerMenu}
           placeholder={placeholder}
           rows={1}
           aria-label="Soạn tin nhắn"

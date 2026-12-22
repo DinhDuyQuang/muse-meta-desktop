@@ -7,6 +7,7 @@ import { errorText, toast } from '../store';
 import { stepState } from '../workflows';
 import { Markdown } from './Markdown';
 import { MediaPreview } from './MediaPreview';
+import { messageMenuItems, useChatMenu } from './ChatMenu';
 import { IconCheck, IconChevron, IconCopy, IconGlobe, IconSpeaker, IconStop, IconWorkflow, IconX } from './Icons';
 
 const STATUS_LABEL: Record<string, string> = {
@@ -107,28 +108,34 @@ function toolArgSummary(item: Item): string {
   return '';
 }
 
+function AgentMessage({ item, sessionId }: { item: Item; sessionId: string }) {
+  const menu = useChatMenu();
+  return (
+    <div className={`msg agent ${item.messagePhase === 'commentary' ? 'commentary' : ''}`} onContextMenu={(e) => menu.open(e, 'Menu tin nhắn', messageMenuItems(e.currentTarget, item.text || ''))}>
+      {menu.node}
+      <Markdown text={item.text || ''} streaming={item.status === 'inProgress'} />
+      {item.status === 'inProgress' && <span className="cursor-blink" aria-hidden="true" />}
+      {item.cutOff && <div className="warn small">Phản hồi bị ngắt giữa chừng.</div>}
+      {item.status !== 'inProgress' && item.text && <MediaPreview sessionId={sessionId} text={item.text} />}
+      {item.status !== 'inProgress' && item.text && (
+        <div className="msg-actions">
+          <button className="icon-btn tiny" title="Copy" aria-label="Copy" onClick={() => void muse.shell.copy(item.text || '')}>
+            <IconCopy size={13} />
+          </button>
+          <ReadAloud id={`${sessionId}|${item.itemId}`} text={item.text} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ItemView({ item, sessionId }: { item: Item; sessionId: string }) {
   switch (item.kind) {
     case 'userMessage':
       // Rendered by Transcript (needs turn context for rewind).
       return null;
     case 'agentMessage':
-      return (
-        <div className={`msg agent ${item.messagePhase === 'commentary' ? 'commentary' : ''}`}>
-          <Markdown text={item.text || ''} streaming={item.status === 'inProgress'} />
-          {item.status === 'inProgress' && <span className="cursor-blink" aria-hidden="true" />}
-          {item.cutOff && <div className="warn small">Phản hồi bị ngắt giữa chừng.</div>}
-          {item.status !== 'inProgress' && item.text && <MediaPreview sessionId={sessionId} text={item.text} />}
-          {item.status !== 'inProgress' && item.text && (
-            <div className="msg-actions">
-              <button className="icon-btn tiny" title="Copy" aria-label="Copy" onClick={() => void muse.shell.copy(item.text || '')}>
-                <IconCopy size={13} />
-              </button>
-              <ReadAloud id={`${sessionId}|${item.itemId}`} text={item.text} />
-            </div>
-          )}
-        </div>
-      );
+      return <AgentMessage item={item} sessionId={sessionId} />;
     case 'reasoning': {
       const summary = (item.summary || []).filter(Boolean).join('\n\n') || item.text || '';
       if (!summary) return item.status === 'inProgress' ? <div className="thinking">Đang suy luận…</div> : null;

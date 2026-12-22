@@ -292,6 +292,27 @@ export async function serveMedia(host: HostLike, req: Request, library?: Library
   return fileResponse(req, f.path, f.mime, f.size);
 }
 
+/** Image types Electron's `nativeImage` decodes on every platform (GIF and WebP it does not). */
+const CLIPBOARD_IMAGE_TYPES = new Set(['image/png', 'image/jpeg']);
+
+/**
+ * "Sao chép ảnh" (CHAT-01): a session image, checked like the media URL (inside
+ * the session's workspace, realpath, image MIME), handed to `write` (main puts
+ * it on the clipboard with `clipboard.writeImage`). `write` returns false when
+ * the file does not decode.
+ */
+export async function copyMediaImage(host: HostLike, sessionId: unknown, path: unknown, write: (file: string) => boolean): Promise<{ ok: boolean; error?: string }> {
+  const f = await check(host, sessionId, path);
+  if (!f) return { ok: false, error: 'File không nằm trong dự án của session.' };
+  if (f.kind !== 'image') return { ok: false, error: 'Chỉ sao chép được ảnh.' };
+  if (!CLIPBOARD_IMAGE_TYPES.has(f.mime)) return { ok: false, error: `Chưa chép được ảnh ${extname(f.path).toLowerCase()} vào clipboard (chỉ PNG, JPEG); dùng "Lưu ảnh…".` };
+  try {
+    return write(f.path) ? { ok: true } : { ok: false, error: 'Không đọc được nội dung ảnh.' };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 /** Copies a validated session media file to where the user picks. */
 export async function saveMediaAs(
   host: HostLike,

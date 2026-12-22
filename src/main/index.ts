@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, protocol, session, shell, Menu } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, session, shell, Menu } from 'electron';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { DesktopPrefs, ExportRequest, LibraryAddResult, LibraryFilter, TerminalRequest, TrashRequest } from '../shared/ipc';
@@ -24,7 +24,8 @@ import { redact } from '../shared/redact';
 import type { McpSaveRequest, PluginOp, SkillAction, SkillInstallRequest, SkillRow } from '../shared/ipc';
 import { listDir, projectIcon, searchFiles } from './files';
 import { transcribe } from './voice';
-import { buildLibraryPayload, registerVideo, resolveMedia, saveMediaAs, SCHEME, serveMedia, uploadVideo } from './media';
+import { buildLibraryPayload, copyMediaImage, registerVideo, resolveMedia, saveMediaAs, SCHEME, serveMedia, uploadVideo } from './media';
+import { clipboardImagePng, clipboardState, clipboardText } from './clipboard';
 import { AuditLog, auditDir } from './audit-log';
 import { AppDataStore } from './db';
 import { dataPath, dataRoot, tempRoot } from './app-paths';
@@ -733,6 +734,10 @@ function registerIpc(): void {
     if (typeof p === 'string' && p) shell.showItemInFolder(p);
   });
   ipcMain.handle('shell:copy', (_e, text: string) => clipboard.writeText(String(text ?? '')));
+  // Composer context menu (CHAT-01): read only when the user opens the menu or picks Dán / Dán ảnh.
+  ipcMain.handle('clipboard:state', () => clipboardState(clipboard));
+  ipcMain.handle('clipboard:readText', () => clipboardText(clipboard));
+  ipcMain.handle('clipboard:readImage', () => clipboardImagePng(clipboard));
 
   ipcMain.handle('fs:isDirectory', (_e, p: string) => {
     try {
@@ -771,6 +776,14 @@ function registerIpc(): void {
     saveMediaAs(host, sessionId, p, async (name) => {
       const pick = await dialog.showSaveDialog(win!, { title: 'Tải về', defaultPath: join(app.getPath('downloads'), name) });
       return pick.canceled || !pick.filePath ? null : pick.filePath;
+    }),
+  );
+  ipcMain.handle('media:copyImage', (_e, sessionId: unknown, p: unknown) =>
+    copyMediaImage(host, sessionId, p, (file) => {
+      const img = nativeImage.createFromPath(file);
+      if (img.isEmpty()) return false;
+      clipboard.writeImage(img);
+      return true;
     }),
   );
   ipcMain.handle('app:version', () => app.getVersion());

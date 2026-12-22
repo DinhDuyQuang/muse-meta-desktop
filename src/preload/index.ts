@@ -72,6 +72,11 @@ const api: MuseApi = {
     showItemInFolder: (p) => ipcRenderer.invoke('shell:showItemInFolder', p),
     copy: (t) => ipcRenderer.invoke('shell:copy', t),
   },
+  clipboard: {
+    state: () => ipcRenderer.invoke('clipboard:state'),
+    readText: () => ipcRenderer.invoke('clipboard:readText'),
+    readImage: () => ipcRenderer.invoke('clipboard:readImage'),
+  },
   fs: {
     isDirectory: (p) => ipcRenderer.invoke('fs:isDirectory', p),
     gitBranch: (p) => ipcRenderer.invoke('fs:gitBranch', p),
@@ -88,6 +93,7 @@ const api: MuseApi = {
     uploadVideo: (token, sessionId) => ipcRenderer.invoke('media:uploadVideo', token, sessionId),
     resolve: (sessionId, candidates) => ipcRenderer.invoke('media:resolve', sessionId, candidates),
     saveAs: (sessionId, p) => ipcRenderer.invoke('media:saveAs', sessionId, p),
+    copyImage: (sessionId, p) => ipcRenderer.invoke('media:copyImage', sessionId, p),
   },
   docker: {
     status: () => ipcRenderer.invoke('docker:status'),
