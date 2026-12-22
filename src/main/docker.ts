@@ -7,6 +7,16 @@ import type { CliInfo, DockerState, DockerStatus, OpResult, TempRemote } from '.
 import { composeOverrideYaml, mapInboundValue, toHost } from '../shared/path-map';
 import { CONTAINER_RE, defaultComposeDir, getPrefs } from './prefs';
 import { CONTAINER_TEMP_ROOT, type TempTask } from './temp-manager';
+import { dataPath } from './app-paths';
+
+/**
+ * Host folders bind-mounted into the container: every pinned project plus the
+ * general chat folder (`<data>/general`), so a chat without a project works
+ * on the Docker runtime too.
+ */
+export function mountRoots(): string[] {
+  return [...getPrefs().workspaces, dataPath('general')];
+}
 
 /**
  * "CLI trên Docker" runtime: the Muse CLI runs in a long-running container
@@ -141,7 +151,7 @@ export async function dockerMounts(container = containerName()): Promise<string[
   } catch {
     return [];
   }
-  const pinned = getPrefs().workspaces;
+  const pinned = mountRoots();
   const out: string[] = [];
   for (const m of list) {
     if (typeof m?.Destination !== 'string') continue;
@@ -187,13 +197,14 @@ export async function dockerStatus(): Promise<DockerStatus> {
   return { ...base, serverVersion, state: 'running', mounts: await dockerMounts(container), message: dockerMessage('running', container, dir) };
 }
 
-/** Writes docker-compose.override.yml (one bind mount per pinned project) and runs `docker compose up -d`. */
+/** Writes docker-compose.override.yml (one bind mount per pinned project + the general chat folder) and runs `docker compose up -d`. */
 export async function applyMounts(): Promise<OpResult> {
   const d = ensureComposeDir();
   if (!d.ok) return d;
-  const p = getPrefs();
-  const yaml = composeOverrideYaml(p.workspaces, containerName());
+  const yaml = composeOverrideYaml(mountRoots(), containerName());
   try {
+    // Docker would create a missing bind source itself (root-owned); create it as the user first.
+    mkdirSync(dataPath('general'), { recursive: true });
     writeFileSync(join(d.dir, OVERRIDE), yaml, 'utf8');
   } catch (e) {
     return { ok: false, error: `Không ghi được ${OVERRIDE}: ${e instanceof Error ? e.message : String(e)}` };

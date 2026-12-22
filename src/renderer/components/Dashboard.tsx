@@ -1,14 +1,13 @@
 import type { ReactNode } from 'react';
 import type { Session } from '../../shared/msp/msp';
 import { baseName, greeting, profileName, relTime, sessionTitle, untilTime } from '../format';
-import { newDraft, openPopup, openSession, pickProject, setState, useStore } from '../store';
+import { openPopup, openSession, setState, useStore, wsKey } from '../store';
+import { NewChatButton } from './NewChatPopover';
 import { clockLabel, fmtPercent, userTimeZone, type UsageBlock } from '../usage-model';
 import { collectWorkflows, type WorkflowRun } from '../workflows';
 import { IconArrowRight, IconContainer, IconMonitor, IconPlus, IconTaskList, IconWorkflow } from './Icons';
 import { Kpi } from './ui';
 import { useUsageModel } from './UsageRing';
-
-const NO_IDS: string[] = [];
 
 function StepBars({ run }: { run: WorkflowRun }) {
   if (!run.total) return <div className="steps empty" aria-hidden="true" />;
@@ -53,6 +52,7 @@ function RecentCard() {
   const ids = useStore((s) => s.recentIds);
   const sessions = useStore((s) => s.sessions);
   const hostReady = useStore((s) => s.host.status === 'ready');
+  const generalDir = useStore((s) => s.generalDir);
   const rows = ids.map((id) => sessions.find((x) => x.sessionId === id)).filter((x): x is Session => !!x).slice(0, 6);
   return (
     <section className="ui-card list-card">
@@ -68,7 +68,7 @@ function RecentCard() {
             <div className="list-main">
               <div className="list-title">{sessionTitle(s)}</div>
               <div className="list-sub">
-                {s.workspaceRoot ? baseName(s.workspaceRoot) : '—'} · {relTime(s.lastActivityAt || s.updatedAt)}
+                {!s.workspaceRoot || wsKey(s.workspaceRoot) === wsKey(generalDir) ? 'Chat chung' : baseName(s.workspaceRoot)} · {relTime(s.lastActivityAt || s.updatedAt)}
               </div>
             </div>
             {s.status === 'running' ? <span className="pill run">đang chạy</span> : s.turnCount ? <span className="pill">{s.turnCount} lượt</span> : null}
@@ -137,7 +137,6 @@ export function Home() {
   const account = useStore((s) => s.account);
   const runsAll = useStore((s) => collectWorkflows(s.views, s.sessions));
   const tasks = useStore((s) => s.taskRows);
-  const workspaces = useStore((s) => s.prefs?.workspaces ?? NO_IDS);
   const hostReady = useStore((s) => s.host.status === 'ready');
   // Same selector as the UsageRing; it also re-renders every 30 s (countdowns, greeting).
   const usage = useUsageModel();
@@ -168,15 +167,9 @@ export function Home() {
             </h1>
             <p className="sub">{summary}</p>
           </div>
-          {workspaces.length === 0 ? (
-            <button className="btn primary home-new" onClick={() => void pickProject()}>
-              <IconPlus /> Thêm dự án…
-            </button>
-          ) : (
-            <button className="btn primary home-new" onClick={() => newDraft()} disabled={!hostReady} title="Mở một cuộc trò chuyện mới (Ctrl+T)">
-              <IconPlus /> Cuộc trò chuyện mới
-            </button>
-          )}
+          <NewChatButton className="btn primary home-new" disabled={!hostReady} title="Cuộc trò chuyện mới: chọn dự án hoặc chat chung">
+            <IconPlus /> Cuộc trò chuyện mới
+          </NewChatButton>
         </div>
 
         <div className="bento">

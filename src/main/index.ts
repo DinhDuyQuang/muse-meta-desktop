@@ -5,7 +5,8 @@ import type { DesktopPrefs, ExportRequest, TerminalRequest, TrashRequest } from 
 import { trashSession } from './session-trash';
 import { locateCli, OFFICIAL_INSTALL_COMMAND } from './cli-locator';
 import { readCliFiles, readCliFilesNow } from './cli-files';
-import { applyMounts, containerName, dockerCli, dockerStatus, ensureComposeDir, isDocker, removeContainerTemp } from './docker';
+import { applyMounts, containerName, dockerCli, dockerStatus, ensureComposeDir, isDocker, mountRoots, removeContainerTemp } from './docker';
+import { getPreviews, putPreview } from './previews';
 import { TempFileManager } from './temp-manager';
 import { exportSession, gitBranch, openTerminal } from './cli-commands';
 import { checkCliUpdate, runCliUpdate } from './cli-update';
@@ -320,6 +321,11 @@ function createWindow(): void {
   });
 }
 
+/** Folders the File Explorer may read: pinned projects plus the general chat folder. */
+function explorerRoots(): string[] {
+  return [...getPrefs().workspaces, dataPath('general')];
+}
+
 function registerIpc(): void {
   ipcMain.handle('host:state', () => host.getState());
   ipcMain.handle('host:start', () => host.start());
@@ -424,6 +430,20 @@ function registerIpc(): void {
     return err ? { ok: false, error: err } : { ok: true };
   });
 
+  // Chats without a project run in <data>/general (created on first use only).
+  ipcMain.handle('chat:generalDir', () => {
+    const dir = dataPath('general');
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  });
+  ipcMain.handle('previews:get', (_e, ids: unknown) => getPreviews(store.db, ids));
+  ipcMain.handle('previews:put', (_e, id: unknown, preview: unknown) => {
+    try {
+      return putPreview(store.db, id, preview);
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  });
   ipcMain.handle('paths:get', () => ({ dataRoot: dataRoot(), tempRoot: tempRoot() }));
   ipcMain.handle('db:status', () => store.status());
   ipcMain.handle('db:backupNow', async () => {
@@ -484,7 +504,7 @@ function registerIpc(): void {
 
   ipcMain.handle('docker:status', () => dockerStatus());
   ipcMain.handle('docker:applyMounts', () =>
-    journal('docker compose up -d', 'config-write', { risk: 'execute', target: containerName(), details: getPrefs().workspaces.map((w) => `mount ${w}`) }, async () => {
+    journal('docker compose up -d', 'config-write', { risk: 'execute', target: containerName(), details: mountRoots().map((w) => `mount ${w}`) }, async () => {
       // Recreating the container ends the `docker exec … muse serve` host: stop it first, start it again after.
       const docker = isDocker();
       if (docker) await host.stop();
@@ -534,8 +554,8 @@ function registerIpc(): void {
     }
   });
   ipcMain.handle('fs:gitBranch', (_e, p: string) => gitBranch(String(p || '')));
-  ipcMain.handle('fs:listDir', (_e, root: unknown, rel: unknown) => listDir(String(root ?? ''), String(rel ?? ''), getPrefs().workspaces));
-  ipcMain.handle('fs:searchFiles', (_e, root: unknown, query: unknown, force: unknown) => searchFiles(String(root ?? ''), String(query ?? ''), getPrefs().workspaces, force === true));
+  ipcMain.handle('fs:listDir', (_e, root: unknown, rel: unknown) => listDir(String(root ?? ''), String(rel ?? ''), explorerRoots()));
+  ipcMain.handle('fs:searchFiles', (_e, root: unknown, query: unknown, force: unknown) => searchFiles(String(root ?? ''), String(query ?? ''), explorerRoots(), force === true));
 
   ipcMain.handle('dialog:pickAttachment', async () => {
     const r = await dialog.showOpenDialog(win!, {

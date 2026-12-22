@@ -37,6 +37,7 @@ test('a killed muse serve mid-turn comes back by itself, and the prompt is neith
   // An echo turn from a new chat (no model, no quota).
   const prompt = `kiểm thử kết nối lại ${Date.now()}`;
   await page.locator('.new-session').click();
+  await page.getByRole('dialog', { name: 'Cuộc trò chuyện mới' }).getByRole('button', { name: 'Tạo' }).click();
   const box = page.getByRole('textbox', { name: 'Soạn tin nhắn' });
   await box.fill(prompt);
   await box.press('Enter');

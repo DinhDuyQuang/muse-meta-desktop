@@ -3,6 +3,7 @@ import { baseName, sessionTitle } from '../format';
 import { activateTab, closeOtherTabs, closeTab, cycleTab, getState, moveTab, newDraft, setState, showHome, useStore, type Tab } from '../store';
 import { IconContainer, IconHome, IconPlus, IconX } from './Icons';
 import { StatusChip } from './ui';
+import { NewChatButton } from './NewChatPopover';
 
 /** Home is not a tab (NAV-01): a button before the tabs, pressed while Home shows. */
 function HomeButton() {
@@ -19,6 +20,8 @@ function TabItem({ tab, index, onMenu }: { tab: Tab; index: number; onMenu: (key
   const row = useStore((s) => (tab.sessionId ? s.sessions.find((x) => x.sessionId === tab.sessionId) : undefined));
   const view = useStore((s) => (tab.sessionId ? s.views[tab.sessionId] : undefined));
   const multiWs = useStore((s) => new Set(s.tabs.map((t) => t.workspace.toLowerCase())).size > 1);
+  // Folder badge only for project chats; a general chat has none.
+  const badge = multiWs && tab.scope !== 'general';
   const [dragOver, setDragOver] = useState(false);
 
   const firstPrompt = view ? view.order.map((k) => view.items[k]).find((i) => i?.kind === 'userMessage')?.text : undefined;
@@ -32,7 +35,7 @@ function TabItem({ tab, index, onMenu }: { tab: Tab; index: number; onMenu: (key
       aria-selected={active}
       tabIndex={active ? 0 : -1}
       className={`tab ${active ? 'active' : ''} ${dragOver ? 'drag-over' : ''}`}
-      title={`${title}\n${tab.workspace}`}
+      title={tab.scope === 'general' ? `${title}\nChat chung (không thuộc dự án)` : `${title}\n${tab.workspace}`}
       draggable
       onDragStart={(e) => e.dataTransfer.setData('text/x-muse-tab', tab.key)}
       onDragOver={(e) => {
@@ -60,7 +63,7 @@ function TabItem({ tab, index, onMenu }: { tab: Tab; index: number; onMenu: (key
     >
       <span className={`tab-dot ${running ? 'running' : attention ? 'attention' : tab.sessionId ? (view?.mode === 'live' ? 'live' : '') : 'draft'}`} aria-hidden="true" />
       <span className="tab-title">{title}</span>
-      {multiWs && <span className="tab-ws">{baseName(tab.workspace)}</span>}
+      {badge && <span className="tab-ws">{baseName(tab.workspace)}</span>}
       <button
         className="tab-close"
         aria-label="Đóng tab"
@@ -113,9 +116,9 @@ function TabMenu({ menu, onClose }: { menu: { key: string; x: number; y: number 
       {tab && (
         <>
           <div className="dropdown-sep" />
-          <button className="dropdown-item" role="menuitem" onClick={run(() => newDraft(tab.workspace))}>
+          <button className="dropdown-item" role="menuitem" onClick={run(() => newDraft(tab.scope))}>
             <span className="check" />
-            <span className="label">Cuộc trò chuyện mới trong {baseName(tab.workspace)}</span>
+            <span className="label">{tab.scope === 'general' ? 'Cuộc trò chuyện chung mới' : `Cuộc trò chuyện mới trong ${baseName(tab.workspace)}`}</span>
           </button>
         </>
       )}
@@ -148,7 +151,7 @@ function StatusChips() {
 
 export function TabBar() {
   const tabs = useStore((s) => s.tabs);
-  const canNew = useStore((s) => s.host.status === 'ready' && ((s.prefs?.workspaces.length ?? 0) > 0 || !!s.project));
+  const canNew = useStore((s) => s.host.status === 'ready');
   const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null);
 
   // Ctrl+T new tab, Ctrl+W close, Ctrl+Tab / Ctrl+Shift+Tab cycle, Ctrl+1..9 jump.
@@ -188,9 +191,9 @@ export function TabBar() {
           <TabItem key={t.key} tab={t} index={i} onMenu={(key, x, y) => setMenu({ key, x, y })} />
         ))}
       </div>
-      <button className="icon-btn tab-new" title="Tab mới (Ctrl+T)" aria-label="Tab mới" onClick={() => newDraft()} disabled={!canNew}>
+      <NewChatButton className="icon-btn tab-new" title="Cuộc trò chuyện mới (Ctrl+T: cùng dự án với tab đang mở)" ariaLabel="Tab mới" disabled={!canNew}>
         <IconPlus size={15} />
-      </button>
+      </NewChatButton>
       <div className="grow" />
       <StatusChips />
       {menu && <TabMenu menu={menu} onClose={() => setMenu(null)} />}

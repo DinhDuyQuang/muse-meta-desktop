@@ -46,6 +46,7 @@ test('NAV-01/02: Home on start (saved tabs ignored and kept), a new chat hides H
 
   // A new chat hides Home.
   await home.getByRole('button', { name: 'Cuộc trò chuyện mới' }).click();
+  await page.getByRole('dialog', { name: 'Cuộc trò chuyện mới' }).getByRole('button', { name: 'Tạo' }).click();
   await expect(composer).toBeVisible();
   await expect(home).toHaveCount(0);
   await expect(page.getByRole('tab')).toHaveCount(1);

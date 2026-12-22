@@ -429,6 +429,12 @@ export interface TempSnapshot {
   tasks: TempEntry[];
 }
 
+/** Cached sidebar preview of one session (src/main/previews.ts). */
+export interface SessionPreview {
+  title: string | null;
+  firstPrompt: string | null;
+}
+
 /** Muse Desktop's own data and temp roots (src/main/app-paths.ts). */
 export interface AppPaths {
   dataRoot: string;
@@ -579,6 +585,16 @@ export interface MuseApi {
   };
   paths: {
     get(): Promise<AppPaths>;
+  };
+  chat: {
+    /** Working folder of chats without a project (`<data>/general`, created on first use). */
+    generalDir(): Promise<string>;
+  };
+  previews: {
+    /** Cached previews of up to 200 sessions (UUIDs only). */
+    get(ids: string[]): Promise<Record<string, SessionPreview>>;
+    /** Stores the preview of one session (strings cut to 300 characters). */
+    put(id: string, preview: SessionPreview): Promise<OpResult>;
   };
   temp: {
     /** Every task folder under the temp root (src/main/temp-manager.ts). */

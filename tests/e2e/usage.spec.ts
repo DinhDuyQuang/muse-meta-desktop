@@ -26,6 +26,7 @@ test('usage ring next to the composer opens the popover; the Right Sidebar has n
   await expect(page.getByRole('img', { name: 'Hạn mức tuần: đã dùng 75%' })).toBeVisible();
 
   await page.locator('.new-session').click();
+  await page.getByRole('dialog', { name: 'Cuộc trò chuyện mới' }).getByRole('button', { name: 'Tạo' }).click();
   const composer = page.getByRole('textbox', { name: 'Soạn tin nhắn' });
   await expect(composer).toBeVisible();
 

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { launchApp, mspRead, waitForHostReady, type Launched } from './launch';
 
 let run: Launched | undefined;
@@ -31,6 +31,9 @@ test('an echo turn leaves no temp file in the project; the temp root holds only 
   await waitForHostReady(page);
   // A chat in the pinned project, one echo turn (no model, no quota).
   await page.locator('.new-session').click();
+  const pop = page.getByRole('dialog', { name: 'Cuộc trò chuyện mới' });
+  await pop.getByRole('radio', { name: basename(project) }).check();
+  await pop.getByRole('button', { name: 'Tạo' }).click();
   const box = page.getByRole('textbox', { name: 'Soạn tin nhắn' });
   await expect(box).toBeVisible();
   await box.fill('xin chào từ kiểm thử file tạm');

@@ -98,6 +98,13 @@ const api: MuseApi = {
     reopen: () => ipcRenderer.invoke('db:reopen'),
     openFolder: () => ipcRenderer.invoke('db:openFolder'),
   },
+  chat: {
+    generalDir: () => ipcRenderer.invoke('chat:generalDir'),
+  },
+  previews: {
+    get: (ids) => ipcRenderer.invoke('previews:get', ids),
+    put: (id, preview) => ipcRenderer.invoke('previews:put', id, preview),
+  },
   paths: {
     get: () => ipcRenderer.invoke('paths:get'),
   },

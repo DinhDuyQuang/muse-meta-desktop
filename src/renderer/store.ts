@@ -21,7 +21,7 @@ import type {
   TurnRef,
   UserInputRequestParams,
 } from '../shared/msp/msp';
-import type { CliFilesSnapshot, CliUpdateCheck, CliUpdateResult, DbStatus, DesktopPrefs, HostFlags, HostState, RpcErrorShape, RpcOutcome, VideoRef } from '../shared/ipc';
+import type { CliFilesSnapshot, CliUpdateCheck, CliUpdateResult, DbStatus, DesktopPrefs, HostFlags, HostState, RpcErrorShape, RpcOutcome, SessionPreview, VideoRef } from '../shared/ipc';
 import { methodSupport, type CapabilitySnapshot } from '../shared/capabilities';
 import type { Risk } from '../shared/audit';
 import type { DiffLine } from '../shared/extension-risk';
@@ -35,6 +35,9 @@ import { classify as classifyInput, pick as pickAuto } from './auto-model';
 import { classifyRefresh, type UsageCheck } from './usage-model';
 import { afterRead, pageGap, spliceGap, type GapPage, type ViewEvent } from './view-gap';
 import { afterClose, afterOpen, normalize, showHome as homeNav, type ActiveView, type Nav } from './nav';
+import { hasOwnPreview, placeOf, wsKey } from './session-groups';
+
+export { wsKey };
 
 // ---------------------------------------------------------------------------
 // State
@@ -151,13 +154,20 @@ export interface Draft {
   profileId?: string;
 }
 
+/** A chat belongs to no project (runs in `<data>/general`) or to one pinned project. */
+export type TabScope = 'general' | { project: string };
+
 /** One open tab: an existing session, or a draft that becomes one on first send. */
 export interface Tab {
   key: string;
   sessionId: string | null;
+  /** Working folder of the chat: the project path, or the general folder ('' until known). */
   workspace: string;
+  scope: TabScope;
   draft: Draft;
 }
+
+export const sameScope = (a: TabScope, b: TabScope): boolean => (a === 'general' || b === 'general' ? a === b : samePath(a.project, b.project));
 
 /** The sidebar's session list for one project workspace (ids into `sessions`). */
 export interface WsList {
@@ -168,7 +178,8 @@ export interface WsList {
   error?: string;
 }
 
-export const OTHER_WS = '__other__';
+/** Key of the "Gần đây" list in `wsLists`: general chats and folders that are not pinned (no "Khác" group). */
+export const RECENT_KEY = '__recent__';
 
 /** Stable empty values: a store selector must not return a fresh [] on every call. */
 export const NO_TASKS: TaskRow[] = [];
@@ -193,9 +204,12 @@ export interface State {
   projectBranch: string | null;
   /** Every session row seen so far, any workspace (lookup cache). */
   sessions: Session[];
-  /** Per-workspace ordered lists, keyed by wsKey(); OTHER_WS = not pinned. */
+  /** Per-project ordered lists, keyed by wsKey(); RECENT_KEY = "Gần đây" (session-groups.ts). */
   wsLists: Record<string, WsList>;
-  search: string;
+  /** `<data>/general` (path only; main creates the folder on the first general chat). '' until known. */
+  generalDir: string;
+  /** Cached previews of sessions whose list row has no text (src/main/previews.ts). */
+  previews: Record<string, SessionPreview>;
   tabs: Tab[];
   activeTab: string | null;
   /** Session of the active tab (kept in sync by activateTab). */
@@ -249,7 +263,8 @@ const initial: State = {
   projectBranch: null,
   sessions: [],
   wsLists: {},
-  search: '',
+  generalDir: '',
+  previews: {},
   tabs: [],
   activeTab: null,
   activeId: null,
@@ -580,15 +595,10 @@ function sessionFacts(s: Session): Partial<SessionView> {
 // Notification routing
 // ---------------------------------------------------------------------------
 
-/** Stable key for a workspace path (case/slash-insensitive on Windows). */
-export function wsKey(p: string | null | undefined): string {
-  return (p || '').replace(/[\\/]+$/, '').replace(/\//g, '\\').toLowerCase();
-}
-
-/** Which sidebar group a session belongs to. */
-function groupOf(s: State, row: Session): string {
-  const k = wsKey(row.workspaceRoot);
-  return (s.prefs?.workspaces || []).some((w) => wsKey(w) === k) ? k : OTHER_WS;
+/** Which sidebar list a session belongs to (session-groups.ts): a pinned project key, RECENT_KEY, or none. */
+function groupOf(s: State, row: Session): string | null {
+  const place = placeOf(row, { pinned: s.prefs?.workspaces || [], generalDir: s.generalDir, deleted: s.deleted });
+  return !place ? null : 'project' in place ? place.project : RECENT_KEY;
 }
 
 function upsertSessionRow(row: Session): void {
@@ -599,8 +609,9 @@ function upsertSessionRow(row: Session): void {
     if (i >= 0) sessions[i] = { ...sessions[i], ...row };
     else sessions.unshift(row);
     if (i >= 0 || (row.kind && row.kind !== 'root')) return { sessions };
-    // New root session: put it on top of its workspace group (if that group is loaded).
+    // New root session: put it on top of its group (if that group is loaded).
     const g = groupOf(s, row);
+    if (!g) return { sessions };
     const list = s.wsLists[g];
     if (!list || !list.loaded || list.ids.includes(row.sessionId)) return { sessions };
     return { sessions, wsLists: { ...s.wsLists, [g]: { ...list, ids: [row.sessionId, ...list.ids] } } };
@@ -721,10 +732,13 @@ async function fillGap(sessionId: string, after: string, next: string): Promise<
 // ---------------------------------------------------------------------------
 
 export async function bootstrap(): Promise<void> {
-  const [prefs, cliFiles, host, db] = await Promise.all([muse.prefs.get(), muse.cli.files(), muse.host.state(), muse.db.status()]);
+  const [prefs, cliFiles, host, db, paths] = await Promise.all([muse.prefs.get(), muse.cli.files(), muse.host.state(), muse.db.status(), muse.paths.get()]);
+  // The general chat folder's path, for grouping; the folder itself is created on the first general chat.
+  const sep = paths.dataRoot.includes('\\') ? '\\' : '/';
+  const generalDir = paths.dataRoot.replace(/[\\/]+$/, '') + sep + 'general';
   // NAV-01: always Home with no tab. The `openTabs`/`activeTabIndex` values a
   // previous version saved are neither read nor written (they stay in state.json).
-  setState({ prefs, cliFiles, host, db, tabs: [], activeTab: null, activeView: 'home' });
+  setState({ prefs, cliFiles, host, db, generalDir, tabs: [], activeTab: null, activeView: 'home' });
   const onHost = (h: HostState) => {
     const wasReady = state.host.status === 'ready';
     const wasReconnecting = state.host.status === 'reconnecting';
@@ -943,32 +957,33 @@ function patchList(key: string, patch: Partial<WsList>): void {
 const PAGE = 40;
 
 /**
- * Loads one sidebar group with `session/list` (read-only, no lease).
- * A pinned workspace uses the server-side `workspaceRoot` filter; the
- * "other" group pages the unfiltered list and keeps rows of unpinned folders.
+ * Loads one sidebar list with `session/list` (read-only, no lease).
+ * A pinned project uses the server-side `workspaceRoot` filter; "Gần đây"
+ * (RECENT_KEY) pages the unfiltered list (100 rows, at most 5 pages) and keeps
+ * the rows groupSessions puts in `recent`: general chats and folders that are
+ * not pinned.
  */
 export async function loadWorkspace(ws: string, more = false): Promise<void> {
   if (state.host.status !== 'ready') return;
-  const key = ws === OTHER_WS ? OTHER_WS : wsKey(ws);
+  const recent = ws === RECENT_KEY;
+  const key = recent ? RECENT_KEY : wsKey(ws);
   const cur = state.wsLists[key];
   if (cur?.loading) return;
   patchList(key, { loading: true, error: undefined });
-  const q = state.search.trim();
-  const base: Record<string, unknown> = { limit: ws === OTHER_WS ? 100 : PAGE };
-  if (ws !== OTHER_WS) base.workspaceRoot = ws;
-  if (q) base.filter = { text: { allOf: q.split(/\s+/).slice(0, 8), fields: ['name', 'title'] } };
+  const base: Record<string, unknown> = { limit: recent ? 100 : PAGE };
+  if (!recent) base.workspaceRoot = ws;
 
   let cursor = more ? cur?.cursor ?? null : null;
   const found: Session[] = [];
-  // For the "other" group, keep paging until we have something to show (bounded).
-  for (let page = 0; page < (ws === OTHER_WS ? 5 : 1); page++) {
+  // "Gần đây": keep paging until there is something to show (bounded).
+  for (let page = 0; page < (recent ? 5 : 1); page++) {
     const r = await read<{ sessions: Session[]; nextCursor: string | null }>('session/list', { ...base, ...(cursor ? { cursor } : {}) });
     if (!r.ok) {
       patchList(key, { loading: false, error: errorText(r.error) });
       return;
     }
     let rows = r.result.sessions.filter((x) => (!x.kind || x.kind === 'root') && !state.deleted.includes(x.sessionId));
-    if (ws === OTHER_WS) rows = rows.filter((x) => groupOf(state, x) === OTHER_WS);
+    if (recent) rows = rows.filter((x) => groupOf(state, x) === RECENT_KEY);
     found.push(...rows);
     cursor = r.result.nextCursor;
     if (!cursor || found.length >= PAGE) break;
@@ -980,30 +995,22 @@ export async function loadWorkspace(ws: string, more = false): Promise<void> {
     const merged = more && prev ? [...prev.ids, ...ids.filter((i) => !prev.ids.includes(i))] : ids;
     return { wsLists: { ...s.wsLists, [key]: { ids: merged, cursor, loading: false, loaded: true } } };
   });
+  void fillPreviews(found);
 }
 
-/** Reloads every expanded sidebar group. */
+/** Reloads every pinned project list and "Gần đây". */
 export async function refreshSessions(): Promise<void> {
   const prefs = state.prefs;
   if (!prefs || state.host.status !== 'ready') return;
-  const expanded = new Set(prefs.expandedProjects.map(wsKey));
-  const jobs = prefs.workspaces.filter((w) => expanded.has(wsKey(w))).map((w) => loadWorkspace(w));
-  if (expanded.has(OTHER_WS)) jobs.push(loadWorkspace(OTHER_WS));
-  // Unexpanded groups are stale now; they reload when opened.
-  setState((s) => {
-    const wsLists: Record<string, WsList> = {};
-    for (const [k, v] of Object.entries(s.wsLists)) wsLists[k] = expanded.has(k) ? v : { ...v, loaded: false };
-    return { wsLists };
-  });
-  await Promise.all(jobs);
+  await Promise.all([...prefs.workspaces.map((w) => loadWorkspace(w)), loadWorkspace(RECENT_KEY)]);
 }
 
 export async function toggleWorkspace(ws: string): Promise<void> {
   const prefs = state.prefs;
   if (!prefs) return;
-  const key = ws === OTHER_WS ? OTHER_WS : wsKey(ws);
-  const open = prefs.expandedProjects.some((p) => (p === OTHER_WS ? OTHER_WS : wsKey(p)) === key);
-  const expandedProjects = open ? prefs.expandedProjects.filter((p) => (p === OTHER_WS ? OTHER_WS : wsKey(p)) !== key) : [...prefs.expandedProjects, ws];
+  const key = wsKey(ws);
+  const open = prefs.expandedProjects.some((p) => wsKey(p) === key);
+  const expandedProjects = open ? prefs.expandedProjects.filter((p) => wsKey(p) !== key) : [...prefs.expandedProjects, ws];
   await updatePrefs({ expandedProjects });
   if (!open && !state.wsLists[key]?.loaded) await loadWorkspace(ws);
 }
@@ -1017,18 +1024,20 @@ export async function addWorkspace(dir: string, openDraft = true): Promise<void>
   const expandedProjects = prefs.expandedProjects.some((p) => samePath(p, dir)) ? prefs.expandedProjects : [...prefs.expandedProjects, dir];
   const recentProjects = [dir, ...prefs.recentProjects.filter((p) => !samePath(p, dir))].slice(0, 12);
   await updatePrefs({ workspaces, expandedProjects, recentProjects, lastProject: dir });
-  // Rows of this folder may have been listed under "other" until now.
-  if (!exists && state.wsLists[OTHER_WS]?.loaded) void loadWorkspace(OTHER_WS);
+  // Rows of this folder were listed under "Gần đây" until now.
+  if (!exists && state.wsLists[RECENT_KEY]?.loaded) void loadWorkspace(RECENT_KEY);
   await loadWorkspace(dir);
-  if (openDraft) newDraft(dir);
+  if (openDraft) newDraft({ project: dir });
 }
 
-export async function pickProject(): Promise<void> {
+/** Folder picker → pinned project. Returns the folder (null when cancelled). */
+export async function pickProject(openDraft = true): Promise<string | null> {
   const dir = await muse.dialog.pickFolder();
-  if (dir) await addWorkspace(dir);
+  if (dir) await addWorkspace(dir, openDraft);
+  return dir;
 }
 
-/** Unpins a project from the sidebar. Its sessions stay on disk (and under "Khác"). */
+/** Unpins a project from the sidebar. Its sessions stay on disk (and show under "Gần đây"). */
 export async function removeWorkspace(dir: string): Promise<void> {
   const prefs = state.prefs;
   if (!prefs) return;
@@ -1038,9 +1047,57 @@ export async function removeWorkspace(dir: string): Promise<void> {
   });
   setState((s) => {
     const { [wsKey(dir)]: _gone, ...rest } = s.wsLists;
-    return { wsLists: { ...rest, ...(rest[OTHER_WS] ? { [OTHER_WS]: { ...rest[OTHER_WS], loaded: false } } : {}) } };
+    return { wsLists: rest };
   });
-  if (prefs.expandedProjects.includes(OTHER_WS)) void loadWorkspace(OTHER_WS);
+  void loadWorkspace(RECENT_KEY);
+}
+
+// ---------------------------------------------------------------------------
+// Previews (src/main/previews.ts, docs/cli-compat.md §1)
+// ---------------------------------------------------------------------------
+
+/** Sessions whose preview was looked up in this run (cache, then at most one `session/read`). */
+const previewAsked = new Set<string>();
+const previewQueue: string[] = [];
+let previewsInFlight = 0;
+const PREVIEW_READS = 4;
+
+/**
+ * Rows of `session/list` without name/title/first prompt: take the cached
+ * preview, else read the session once (`session/read` with `excludeItems`,
+ * read-only, at most 4 in flight) and cache what it says.
+ */
+async function fillPreviews(rows: Session[]): Promise<void> {
+  const missing = rows.filter((r) => !hasOwnPreview(r) && !previewAsked.has(r.sessionId)).map((r) => r.sessionId);
+  if (!missing.length) return;
+  for (const id of missing) previewAsked.add(id);
+  const cached: Record<string, SessionPreview> = {};
+  for (let i = 0; i < missing.length; i += 200) Object.assign(cached, await muse.previews.get(missing.slice(i, i + 200)));
+  if (Object.keys(cached).length) setState((s) => ({ previews: { ...s.previews, ...cached } }));
+  previewQueue.push(...missing.filter((id) => !cached[id]));
+  pumpPreviews();
+}
+
+function pumpPreviews(): void {
+  while (previewsInFlight < PREVIEW_READS && previewQueue.length) {
+    const id = previewQueue.shift()!;
+    previewsInFlight++;
+    void readPreview(id).finally(() => {
+      previewsInFlight--;
+      pumpPreviews();
+    });
+  }
+}
+
+async function readPreview(id: string): Promise<void> {
+  if (state.host.status !== 'ready') return;
+  const r = await read<{ session: Session }>('session/read', { sessionId: id, excludeItems: true });
+  if (!r.ok) return;
+  const s = r.result.session;
+  const p: SessionPreview = { title: s.name || s.generatedName || s.title || null, firstPrompt: s.firstUserPrompt || null };
+  if (!p.title && !p.firstPrompt) return;
+  setState((st) => ({ previews: { ...st.previews, [id]: p } }));
+  await muse.previews.put(id, p);
 }
 
 // ---------------------------------------------------------------------------
@@ -1111,15 +1168,36 @@ export async function loadRecentSessions(): Promise<void> {
   if (ids.join() !== state.recentIds.join()) setState({ recentIds: ids.length ? ids : NO_IDS });
 }
 
-/** Opens a new draft tab ("Session mới") in a workspace (defaults to the active one). */
-export function newDraft(workspace?: string): void {
-  const ws = workspace || state.project || state.prefs?.workspaces[0] || '';
-  // Reuse an untouched draft tab of the same workspace instead of piling them up.
-  const reuse = state.tabs.find((t) => !t.sessionId && samePath(t.workspace, ws));
+/** Scope of a chat in `workspace`: general for the general folder (or none), else that folder. */
+export function scopeOf(workspace: string | null | undefined): TabScope {
+  return !workspace || wsKey(workspace) === wsKey(state.generalDir) ? 'general' : { project: workspace };
+}
+
+/**
+ * Opens a new draft tab ("Cuộc trò chuyện mới"). Without a scope it takes the
+ * active tab's scope, else a general chat (no project, runs in `<data>/general`).
+ */
+export function newDraft(scope?: TabScope): void {
+  const active = state.tabs.find((t) => t.key === state.activeTab);
+  const sc: TabScope = scope ?? active?.scope ?? 'general';
+  // Reuse an untouched draft tab of the same scope instead of piling them up.
+  const reuse = state.tabs.find((t) => !t.sessionId && sameScope(t.scope, sc));
   if (reuse) return activateTab(reuse.key);
-  const tab: Tab = { key: newKey(), sessionId: null, workspace: ws, draft: {} };
+  const tab: Tab = { key: newKey(), sessionId: null, workspace: sc === 'general' ? state.generalDir : sc.project, scope: sc, draft: {} };
   setState((s) => ({ tabs: [...s.tabs, tab] }));
   activateTab(tab.key);
+  // The general folder exists from the first general chat on (the File Explorer lists it).
+  if (sc === 'general') void ensureGeneralDir();
+}
+
+/** Creates `<data>/general` if needed (main) and returns its path. */
+async function ensureGeneralDir(): Promise<string> {
+  const dir = await muse.chat.generalDir();
+  if (dir && !samePath(dir, state.generalDir)) {
+    setState((s) => ({ generalDir: dir, tabs: s.tabs.map((t) => (t.scope === 'general' && !t.sessionId ? { ...t, workspace: dir } : t)) }));
+    if (state.activeTab) selectTab(state.activeTab);
+  }
+  return dir;
 }
 
 /**
@@ -1131,7 +1209,7 @@ export function tagIntoChat(workspace: string, paths: string[]): void {
   if (!paths.length) return;
   const cur = state.tabs.find((t) => t.key === state.activeTab);
   if (cur && samePath(cur.workspace, workspace)) activateTab(cur.key);
-  else newDraft(workspace);
+  else newDraft(scopeOf(workspace));
   const tabKey = state.activeTab;
   if (tabKey) setState({ composerMentions: { paths, nonce: Date.now(), tabKey } });
 }
@@ -1154,7 +1232,7 @@ export function openExplorer(): void {
 function openTabFor(sessionId: string, workspace: string): void {
   const existing = state.tabs.find((t) => t.sessionId === sessionId);
   if (existing) return activateTab(existing.key);
-  const tab: Tab = { key: newKey(), sessionId, workspace, draft: {} };
+  const tab: Tab = { key: newKey(), sessionId, workspace, scope: scopeOf(workspace), draft: {} };
   setState((s) => {
     // Insert right after the active tab, like browsers do.
     const i = s.tabs.findIndex((t) => t.key === s.activeTab);
@@ -1406,12 +1484,16 @@ export async function ensureLive(id: string, opts: { autoRecover?: false } = {})
 }
 
 async function startNewSession(override: Draft = {}): Promise<string | null> {
-  if (!state.project) {
-    toast('Hãy chọn thư mục dự án trước khi bắt đầu session.', 'error');
+  const tab = state.tabs.find((t) => t.key === state.activeTab);
+  // A chat without a project runs in <data>/general (created now if needed).
+  const general = tab ? tab.scope === 'general' : !state.project;
+  const workspaceRoot = general ? await ensureGeneralDir() : state.project;
+  if (!workspaceRoot) {
+    toast('Không xác định được thư mục làm việc của cuộc trò chuyện.', 'error');
     return null;
   }
   const d = { ...draftDefaults(), ...state.draft, ...override };
-  const params: Record<string, unknown> = { commandId: uuidv7(), workspaceRoot: state.project };
+  const params: Record<string, unknown> = { commandId: uuidv7(), workspaceRoot };
   if (d.modelId) params.modelId = d.modelId;
   if (d.profileId) params.permissionProfile = d.profileId;
   const r = await act<{ session: Session; viewCursor: string }>('session/start', params);
@@ -1423,8 +1505,8 @@ async function startNewSession(override: Draft = {}): Promise<string | null> {
   const view: SessionView = { ...emptyView(s.sessionId, 'live'), ...sessionFacts(s), loading: false, viewCursor: r.result.viewCursor, effort: d.effort ?? null };
   setState((st) => ({ views: { ...st.views, [s.sessionId]: view } }));
   // The draft tab becomes this session's tab.
-  if (state.activeTab) updateActiveTab({ sessionId: s.sessionId, draft: {} });
-  else openTabFor(s.sessionId, state.project);
+  if (state.activeTab) updateActiveTab({ sessionId: s.sessionId, workspace: workspaceRoot, draft: {} });
+  else openTabFor(s.sessionId, workspaceRoot);
   upsertSessionRow(s);
   if (d.effort) {
     const e = await act('session/setReasoningEffort', { commandId: uuidv7(), sessionId: s.sessionId, reasoningEffort: d.effort });

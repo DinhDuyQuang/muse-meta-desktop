@@ -8,7 +8,7 @@ File cần thiết nằm trong thư mục [`docker/`](../docker) của repo (Des
 |---|---|
 | `Dockerfile` | `debian:bookworm-slim`, người dùng `muse` (uid 1000), cài CLI bằng `curl -fsSL https://dev.meta.ai/install.sh \| bash`, chạy `sleep infinity` |
 | `docker-compose.yml` | Service `muse`, container `muse-cli`, `init: true`, `restart: unless-stopped`, hai volume có tên |
-| `docker-compose.override.yml` | Desktop sinh từ các dự án đã ghim (bind mount). Compose tự gộp file này |
+| `docker-compose.override.yml` | Desktop sinh từ các dự án đã ghim và thư mục chat chung `<data>/general` (bind mount). Compose tự gộp file này |
 
 ## Chuẩn bị
 
@@ -47,7 +47,7 @@ CLI in một mã thiết bị và đường dẫn; mở đường dẫn trên tr
 
 ## Mount dự án và chuyển đường dẫn
 
-Muse CLI trong container chỉ đọc được file nằm trong thư mục được mount. Desktop mount **mỗi dự án đã ghim** theo một quy tắc:
+Muse CLI trong container chỉ đọc được file nằm trong thư mục được mount. Desktop mount **mỗi dự án đã ghim** và **thư mục chat chung** (`%LOCALAPPDATA%\Muse Desktop\data\general`, nơi chạy các cuộc trò chuyện không chọn dự án; Desktop tạo thư mục này trước khi mount) theo một quy tắc:
 
 ```
 E:\CaNhan\Projects\A   →   /host/e/CaNhan/Projects/A
@@ -68,7 +68,7 @@ services:
         target: '/host/e/CaNhan/Projects/A'
 ```
 
-Sau khi ghim dự án mới, bấm lại **Cập nhật mount theo dự án đã ghim** (container được tạo lại; session đang mở được đóng có trật tự). Bảng trong Cài đặt ▸ CLI/Runtime cho biết dự án nào **Đã mount** / **Chưa mount** (đọc bằng `docker inspect`). Mở session trong dự án chưa mount sẽ báo lỗi kèm hướng dẫn này, thay vì để CLI làm việc trong một thư mục không tồn tại.
+Sau khi ghim dự án mới (hoặc lần đầu dùng chat chung trên Docker sau khi nâng cấp từ 0.5), bấm lại **Cập nhật mount theo dự án đã ghim** (container được tạo lại; session đang mở được đóng có trật tự). Bảng trong Cài đặt ▸ CLI/Runtime cho biết dự án nào **Đã mount** / **Chưa mount** (đọc bằng `docker inspect`). Mở session trong dự án chưa mount sẽ báo lỗi kèm hướng dẫn này, thay vì để CLI làm việc trong một thư mục không tồn tại.
 
 Desktop chuyển đường dẫn tự động ở cả hai chiều:
 

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AppDataStore, BACKUP_DIR, DB_FILE } from '../../src/main/db';
 import { MIGRATIONS, type Migration } from '../../src/main/db-migrations';
+import { getPreviews, MAX_IDS, MAX_TEXT, putPreview } from '../../src/main/previews';
 
 const dirs: string[] = [];
 const stores: AppDataStore[] = [];
@@ -24,8 +25,9 @@ const store = (migrations: readonly Migration[] = MIGRATIONS, now?: () => Date) 
 const tables = (s: AppDataStore) => (s.db!.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
 const backups = (dir: string) => (existsSync(join(dir, BACKUP_DIR)) ? readdirSync(join(dir, BACKUP_DIR)) : []);
 
-const v2: Migration = { version: 2, name: 'notes', up: (db) => db.exec('CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)') };
-const v3: Migration = { version: 3, name: 'tags', up: (db) => db.exec('CREATE TABLE tags (id INTEGER PRIMARY KEY)') };
+const LATEST = MIGRATIONS[MIGRATIONS.length - 1].version;
+const v2: Migration = { version: LATEST + 1, name: 'notes', up: (db) => db.exec('CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)') };
+const v3: Migration = { version: LATEST + 2, name: 'tags', up: (db) => db.exec('CREATE TABLE tags (id INTEGER PRIMARY KEY)') };
 
 describe('AppDataStore', () => {
   it('creates a fresh database at the latest version, without a backup', async () => {
@@ -55,7 +57,7 @@ describe('AppDataStore', () => {
     const st = await b.open(dir);
     expect(st.state).toBe('ok');
     expect(backups(dir)).toEqual([]);
-    expect(b.db!.prepare('SELECT COUNT(*) AS n FROM migrations').get()).toEqual({ n: 1 });
+    expect(b.db!.prepare('SELECT COUNT(*) AS n FROM migrations').get()).toEqual({ n: MIGRATIONS.length });
     expect(b.db!.prepare('SELECT value FROM meta WHERE key = ?').get('k')).toEqual({ value: 'v' });
   });
 
@@ -68,11 +70,11 @@ describe('AppDataStore', () => {
     const b = store([...MIGRATIONS, v2, v3]);
     const st = await b.open(dir);
     expect(st.state).toBe('ok');
-    expect(st.version).toBe(3);
+    expect(st.version).toBe(LATEST + 2);
     expect(tables(b)).toEqual(expect.arrayContaining(['meta', 'migrations', 'notes', 'tags']));
     const files = backups(dir);
     expect(files).toHaveLength(1);
-    expect(files[0]).toMatch(/^app-[0-9TZ-]+-v1\.db$/);
+    expect(files[0]).toMatch(new RegExp(`^app-[0-9TZ-]+-v${LATEST}\\.db$`));
     expect(st.backups.map((x) => x.name)).toEqual(files);
     // The backup is a real database at the old version.
     const other = tmp();
@@ -80,7 +82,7 @@ describe('AppDataStore', () => {
     const copy = store();
     const restored = await copy.open(other);
     expect(restored.state).toBe('ok');
-    expect(restored.version).toBe(1);
+    expect(restored.version).toBe(LATEST);
     expect(tables(copy)).not.toContain('notes');
     expect(copy.db!.prepare('SELECT value FROM meta WHERE key = ?').get('k')).toEqual({ value: 'v' });
   });
@@ -91,7 +93,7 @@ describe('AppDataStore', () => {
     await a.open(dir);
     a.close();
     const bad: Migration = {
-      version: 2,
+      version: LATEST + 1,
       name: 'bad',
       up: (db) => {
         db.exec('CREATE TABLE half (id INTEGER)');
@@ -101,15 +103,15 @@ describe('AppDataStore', () => {
     const b = store([...MIGRATIONS, bad]);
     const st = await b.open(dir);
     expect(st.state).toBe('error');
-    expect(st.version).toBe(1);
-    expect(st.message).toContain('v2');
+    expect(st.version).toBe(LATEST);
+    expect(st.message).toContain(`v${LATEST + 1}`);
     expect(st.message).toContain('boom');
     expect(b.db).toBeNull();
     b.close();
     const c = store();
     await c.open(dir);
     expect(tables(c)).not.toContain('half');
-    expect(c.db!.prepare('SELECT MAX(version) AS v FROM migrations').get()).toEqual({ v: 1 });
+    expect(c.db!.prepare('SELECT MAX(version) AS v FROM migrations').get()).toEqual({ v: LATEST });
   });
 
   it('a garbage app.db gives the error state instead of throwing', async () => {
@@ -171,6 +173,41 @@ describe('AppDataStore', () => {
     }
     expect((await s.restoreBackup('app-2026-01-01T00-00-00-000Z-v1.db')).error).toMatch(/Không tìm thấy/);
     expect(s.status().state).toBe('ok');
+  });
+
+  it('v2 session_previews applies on top of a v1 database with one backup, keeping v1 data', async () => {
+    const dir = tmp();
+    const a = store(MIGRATIONS.filter((m) => m.version === 1));
+    await a.open(dir);
+    a.db!.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run('k', 'v');
+    a.close();
+    const b = store();
+    const st = await b.open(dir);
+    expect(st.state).toBe('ok');
+    expect(st.version).toBe(2);
+    expect(tables(b)).toEqual(expect.arrayContaining(['meta', 'session_previews']));
+    expect(b.db!.prepare('SELECT value FROM meta WHERE key = ?').get('k')).toEqual({ value: 'v' });
+    const files = backups(dir);
+    expect(files).toHaveLength(1);
+    expect(files[0]).toMatch(/^app-[0-9TZ-]+-v1\.db$/);
+  });
+
+  it('preview cache: put/get by UUID, strings cut to 300, bad ids refused', async () => {
+    const s = store();
+    await s.open(tmp());
+    const id = '019b0000-0000-7000-8000-000000000001';
+    expect(putPreview(s.db, id, { title: null, firstPrompt: 'x'.repeat(500) })).toEqual({ ok: true });
+    expect(getPreviews(s.db, [id, 'nope', 42])).toEqual({ [id]: { title: null, firstPrompt: 'x'.repeat(MAX_TEXT) } });
+    // Upsert replaces the earlier value.
+    putPreview(s.db, id, { title: 'Tiêu đề', firstPrompt: '  ' });
+    expect(getPreviews(s.db, [id])[id]).toEqual({ title: 'Tiêu đề', firstPrompt: null });
+    expect(putPreview(s.db, '../x', { title: 't' }).ok).toBe(false);
+    expect(putPreview(null, id, { title: 't' }).ok).toBe(false);
+    expect(getPreviews(s.db, 'not-an-array')).toEqual({});
+    // At most 200 ids are looked up.
+    const many = Array.from({ length: 250 }, (_, i) => `019b0000-0000-7000-8000-${String(i).padStart(12, '0')}`);
+    for (const m of many) putPreview(s.db, m, { title: m });
+    expect(Object.keys(getPreviews(s.db, many))).toHaveLength(MAX_IDS);
   });
 
   it('keeps only the newest 5 backups', async () => {

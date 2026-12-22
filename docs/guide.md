@@ -15,6 +15,18 @@ App luôn mở ở Trang chủ, không mở lại tab của lần trước. Tran
 
 Tạo cuộc trò chuyện mới thì Trang chủ ẩn đi. Nút **Trang chủ** (biểu tượng ngôi nhà đầu thanh tab) hoặc logo Muse Desktop ở sidebar đưa bạn về Trang chủ mà không đóng tab nào. Đóng tab cuối cùng thì app tự về Trang chủ.
 
+## Cuộc trò chuyện mới, dự án và Gần đây
+
+Bấm **Cuộc trò chuyện mới** (sidebar, Trang chủ hoặc nút `+` trên thanh tab) để chọn nơi chat chạy:
+
+- **Không chọn dự án (chat chung)** là mặc định. Muse CLI làm việc trong thư mục chat chung của Desktop (`%LOCALAPPDATA%\Muse Desktop\data\general`), không đụng tới dự án nào. File Explorer bên phải hiện thư mục này.
+- Một **dự án đã ghim**: chat chạy trong thư mục dự án và nằm trong nhóm của dự án ở sidebar.
+- **Thêm dự án…** chọn một thư mục, ghim nó rồi chọn luôn.
+
+Enter hoặc **Tạo** để mở tab, Esc để đóng. `Ctrl+T` mở cuộc trò chuyện mới cùng dự án với tab đang xem (hoặc chat chung khi chưa có tab).
+
+Sidebar có từng dự án đã ghim và nhóm **Gần đây**: các chat chung (không có nhãn) và chat ở thư mục chưa ghim (có nhãn tên thư mục), mới nhất ở trên, kèm thời gian. Không còn nhóm "Khác" và ô tìm session theo tên. Muốn đưa một thư mục chưa ghim thành dự án, mở menu ⋯ của dòng đó ▸ **Ghim thành dự án**.
+
 ## Hạn mức (vòng tròn cạnh nút Gửi)
 
 Trong khung chat, vòng tròn cạnh nút Gửi hiện % đã dùng của khối gần chạm hạn mức nhất (cửa sổ 5 giờ hoặc tuần). Màu thường dưới 70 %, cảnh báo từ 70 %, nguy hiểm từ 90 %. Số liệu là của cả tài khoản (mọi session, mọi đoạn chat) và giống hệt số ở Trang chủ.
