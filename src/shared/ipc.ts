@@ -12,6 +12,16 @@ import type { MemoryCreateInput, MemoryFilter, MemoryItem, MemoryScope, MemorySe
 import type { RagHit, RagIndexRequest, RagMessageInput, RagSearchRequest, RagSessionRow, RagStats } from './rag';
 import type { CacheScopeRow, ProjectSummary } from './cache';
 import type { IntegrationStatus, SecretKind, SecretMeta, SecretSetRequest } from './secrets';
+import type {
+  GitHubBranch,
+  GitHubCheckRun,
+  GitHubCommit,
+  GitHubConnectResult,
+  GitHubIssue,
+  GitHubPull,
+  GitHubRepo,
+  GitHubStatus,
+} from './github';
 
 export type { GitChangeEntry, GitChangeGroup, GitChangeItem, GitFileKind, GitGroupKey, GitStatusResult, GitStatusState } from './git';
 export type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow };
@@ -21,6 +31,7 @@ export type { MemoryCreateInput, MemoryFilter, MemoryItem, MemoryScope, MemorySe
 export type { RagHit, RagIndexRequest, RagMessageInput, RagSearchRequest, RagSessionRow, RagStats };
 export type { CacheScopeRow, ProjectSummary };
 export type { IntegrationStatus, SecretKind, SecretMeta, SecretSetRequest };
+export type { GitHubBranch, GitHubCheckRun, GitHubCommit, GitHubConnectResult, GitHubIssue, GitHubPull, GitHubRepo, GitHubStatus };
 
 /** How the desktop app found the Muse Code CLI on this machine. */
 export interface CliInfo {
@@ -934,6 +945,21 @@ export interface MuseApi {
     remove(name: string): Promise<{ ok: boolean; error?: string }>;
     test(name: string): Promise<{ ok: boolean; status: string; message: string }>;
     openFolder(): Promise<{ ok: boolean; error?: string }>;
+  };
+  github: {
+    status(): Promise<GitHubStatus>;
+    connect(opts?: { writeScope?: boolean }): Promise<GitHubConnectResult>;
+    connectPat(token: string): Promise<GitHubConnectResult>;
+    disconnect(): Promise<{ ok: boolean }>;
+    repos(): Promise<{ ok: boolean; repos: GitHubRepo[]; error?: string }>;
+    branches(owner: string, repo: string): Promise<{ ok: boolean; branches: GitHubBranch[]; error?: string }>;
+    commits(owner: string, repo: string, branch?: string): Promise<{ ok: boolean; commits: GitHubCommit[]; error?: string }>;
+    pulls(owner: string, repo: string): Promise<{ ok: boolean; pulls: GitHubPull[]; error?: string }>;
+    issues(owner: string, repo: string): Promise<{ ok: boolean; issues: GitHubIssue[]; error?: string }>;
+    checks(owner: string, repo: string, ref: string): Promise<{ ok: boolean; checks: GitHubCheckRun[]; error?: string }>;
+    mergePull(owner: string, repo: string, number: number): Promise<{ ok: boolean; error?: string }>;
+    closeIssue(owner: string, repo: string, number: number): Promise<{ ok: boolean; error?: string }>;
+    clone(cloneUrl: string, repoName: string): Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
   };
   docker: {
     /** Engine, container and mounts (read-only `docker version` / `docker inspect`). */

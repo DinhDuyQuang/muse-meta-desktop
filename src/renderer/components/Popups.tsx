@@ -6,6 +6,7 @@ import { LibraryView } from './Library';
 import { TasksView, WorkflowsView } from './Screens';
 import { TrashView } from './Trash';
 import { MemoryView } from './Memory';
+import { GitHubPopup } from './GitHubPopup';
 
 /**
  * Outside-click policy for every popup, chosen once here: a click on the
@@ -23,6 +24,7 @@ const POPUPS: Array<{ kind: Exclude<Popup, null>; title: string; body: () => Rea
   { kind: 'libraryPick', title: 'Chọn file từ Thư viện', body: () => <LibraryView picker /> },
   { kind: 'trash', title: 'Thùng rác', body: () => <TrashView /> },
   { kind: 'memory', title: 'Memory', body: () => <MemoryView /> },
+  { kind: 'github', title: 'GitHub', body: () => <GitHubPopup /> },
 ];
 
 /** State.popup on top of Home or the chat (NAV-04): one shared Dialog per kind, mounted from its first open. */

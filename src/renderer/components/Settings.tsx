@@ -13,7 +13,7 @@ import { act, muse, read } from '../api';
 import { EFFORTS } from '../commands';
 import { bytes, dateTime, fold, samePath } from '../format';
 import { openDbFolder } from './DbErrorScreen';
-import { changeHostFlags, confirmAction, errorText, refreshCliFiles, requestAutoApprove, setState, toast, updatePrefs, useStore } from '../store';
+import { changeHostFlags, confirmAction, errorText, openPopup, refreshCliFiles, requestAutoApprove, setState, toast, updatePrefs, useStore } from '../store';
 import { ACCENTS, familyOf, MUSE_FAMILIES, resolveTheme, THEME_PAIRS, THEMES, TUI_THEME_IDS, type Palette } from '../themes';
 import { AccountSection } from './AccountSection';
 import { CliUpdateBox } from './CliUpdate';
@@ -719,26 +719,112 @@ function SecretsTab() {
 
 function ConnectionsTab() {
   const [secrets, setSecrets] = useState<SecretMeta[]>([]);
+  const [gh, setGh] = useState<{ connected: boolean; login?: string; readOnly: boolean; error?: string } | null>(null);
+  const [pat, setPat] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    const [sec, ghSt] = await Promise.all([muse.secrets.list(), muse.github.status()]);
+    setSecrets(sec);
+    setGh(ghSt);
+  };
   useEffect(() => {
-    void muse.secrets.list().then(setSecrets);
+    void load();
   }, []);
+
+  const connectGh = async (writeScope = false) => {
+    setBusy(true);
+    try {
+      const r = await muse.github.connect({ writeScope });
+      if (r.ok) {
+        toast('Đã kết nối GitHub.', 'ok');
+        void load();
+      } else toast(r.error || 'Không kết nối được GitHub.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const connectGhPat = async () => {
+    setBusy(true);
+    try {
+      const r = await muse.github.connectPat(pat);
+      if (r.ok) {
+        setPat('');
+        toast('Đã kết nối GitHub bằng PAT.', 'ok');
+        void load();
+      } else toast(r.error || 'PAT không hợp lệ.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const has = (prefix: string) => secrets.some((s) => s.name.startsWith(prefix) && s.status === 'ok');
-  const cards = [
-    { id: 'github', name: 'GitHub', ok: has('github.token'), hint: 'Cần github.clientId (và github.clientSecret cho Web flow) hoặc PAT.' },
-    { id: 'vercel', name: 'Vercel', ok: has('vercel.token'), hint: 'Cần vercel.clientId cho Sign in with Vercel (PKCE).' },
-    { id: 'telegram', name: 'Telegram', ok: has('telegram.botToken'), hint: 'Cần telegram.botToken trong Cài đặt ▸ Bí mật.' },
-  ];
   return (
     <div className="mem-list" data-testid="connections-tab">
-      {cards.map((c) => (
-        <div key={c.id} className="mem-card">
-          <div className="row between gap-sm">
-            <strong>{c.name}</strong>
-            <StatusChip tone={c.ok ? 'ok' : 'warn'}>{c.ok ? 'Đã có token' : 'Chưa kết nối'}</StatusChip>
-          </div>
-          <p className="small muted">{c.hint}</p>
+      <div className="mem-card">
+        <div className="row between gap-sm">
+          <strong>GitHub</strong>
+          <StatusChip tone={gh?.connected ? 'ok' : 'warn'}>{gh?.connected ? `@${gh.login} (${gh.readOnly ? 'chỉ đọc' : 'đọc & ghi'})` : 'Chưa kết nối'}</StatusChip>
         </div>
-      ))}
+        <p className="small muted">{gh?.error || 'Kết nối qua trình duyệt (Web flow / Device flow) hoặc PAT dự phòng. Mặc định chỉ đọc.'}</p>
+        <div className="row gap-sm wrap">
+          {!gh?.connected ? (
+            <>
+              <button type="button" className="btn small primary" disabled={busy} onClick={() => void connectGh(false)}>
+                Kết nối GitHub
+              </button>
+              <input type="password" className="input grow" aria-label="GitHub PAT dự phòng" placeholder="Hoặc dán PAT dự phòng…" value={pat} onChange={(e) => setPat(e.target.value)} />
+              <button type="button" className="btn small" disabled={busy || !pat.trim()} onClick={() => void connectGhPat()}>
+                Dùng PAT
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="btn small primary" onClick={() => { setState({ modal: null }); openPopup('github'); }}>
+                Mở quản lý GitHub
+              </button>
+              {gh.readOnly && (
+                <button
+                  type="button"
+                  className="btn small"
+                  disabled={busy}
+                  onClick={() =>
+                    confirmAction({
+                      title: 'Cấp quyền ghi cho GitHub',
+                      body: 'Nâng phạm vi OAuth lên `repo` để cho phép merge PR và đóng issue từ Muse Desktop?',
+                      confirmLabel: 'Cấp quyền ghi',
+                      risk: 'write',
+                      onConfirm: () => connectGh(true),
+                    })
+                  }
+                >
+                  Nâng quyền ghi…
+                </button>
+              )}
+              <button type="button" className="btn small danger" onClick={() => void muse.github.disconnect().then(() => load())}>
+                Ngắt kết nối
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="mem-card">
+        <div className="row between gap-sm">
+          <strong>Vercel</strong>
+          <StatusChip tone={has('vercel.token') ? 'ok' : 'warn'}>{has('vercel.token') ? 'Đã có token' : 'Chưa kết nối'}</StatusChip>
+        </div>
+        <p className="small muted">Cần vercel.clientId cho Sign in with Vercel (PKCE).</p>
+      </div>
+
+      <div className="mem-card">
+        <div className="row between gap-sm">
+          <strong>Telegram</strong>
+          <StatusChip tone={has('telegram.botToken') ? 'ok' : 'warn'}>{has('telegram.botToken') ? 'Đã có token' : 'Chưa kết nối'}</StatusChip>
+        </div>
+        <p className="small muted">Cần telegram.botToken trong Cài đặt ▸ Bí mật.</p>
+      </div>
     </div>
   );
 }

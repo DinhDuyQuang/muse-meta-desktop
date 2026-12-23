@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 37
-- **Trạng thái:** Phase 4 đang làm, Task 36 xong, tiếp theo Task 37
-- **Commit cuối:** Task 36 (xem bảng)
+- **Task hiện tại:** 39
+- **Trạng thái:** Phase 4 đang làm, Tasks 37–38 xong, tiếp theo Task 39
+- **Commit cuối:** Task 38 (xem bảng)
 
 ## Đang dở
 
@@ -65,8 +65,8 @@ _(không có)_
 | 34 | Tối ưu token, so sánh baseline | 3 | done | (commit "feat: token optimizations (per-session analysis dedup, diff-first hint) and token report") | `npm test`: 46 file, 715 test pass (2 test mới trong `token-opt.test.ts`: `SentAttachmentTracker` bỏ trùng phân tích không đổi trong cùng session và gửi lại khi đổi version/hash/session, `buildCompactTagHint`); `npm run build`: pass (typecheck, main, renderer); `npm run e2e` đầy đủ: 40 pass (4,3 phút, provider echo). Tạo `docs/token-report.md`, cập nhật `docs/architecture.md` và `docs/guide.md` |
 | 35 | Phát hành 0.8.0 | 3 | done | (commit "Muse Desktop 0.8.0: …", tag `v0.8.0`) | `package.json`/`package-lock.json` 0.8.0; mục 0.8.0 trong `CHANGELOG.md`; cập nhật `docs/architecture.md`, `docs/guide.md`, `docs/token-report.md`. `npm test`: 46 file, 715 test pass; `npm run build`: pass (typecheck, main, renderer); `npm run e2e`: 40 pass (4,3 phút, provider echo); `npm run dist`: `release/MuseDesktop-Setup-0.8.0.exe` (111 867 541 byte) + `release/MuseDesktop-Portable-0.8.0-x64.zip` (153 850 972 byte). GitHub release (người dùng đồng ý): https://github.com/DinhDuyQuang/muse-meta-desktop/releases/tag/v0.8.0, `--prerelease --latest=false`, 2 file đã tải lên đúng kích thước; 0.4.4 vẫn là Latest |
 | 36 | SecretStore (secrets.json) và khung tích hợp | 4 | done | (commit "feat: SecretStore (safeStorage + deviceId), OAuth loopback helper, Settings Bí mật & Kết nối") | `npm test`: 48 file, 720 test pass (5 test mới: `secret-store.test.ts` mã hoá/che giá trị/tự mã hoá plaintext/gắn `deviceId`/`mcpEnvSecrets`; `oauth-loopback.test.ts` PKCE S256, callback `127.0.0.1`, từ chối `state` sai); `npm run build`: pass (typecheck, main, renderer); E2E: `secrets.spec.ts` (thêm/kiểm tra/xoá secret trong Cài đặt ▸ Bí mật, không lộ plaintext trong UI hay `secrets.json`, tab Kết nối), `density.spec.ts`: 2 pass |
-| 37 | Kết nối GitHub | 4 | todo | | |
-| 38 | Quản lý GitHub | 4 | todo | | |
+| 37 | Kết nối GitHub | 4 | done | (commit "feat: GitHub OAuth/Device/PAT connection and management popup (INT-01)") | `npm test`: 49 file, 722 test pass (2 test mới trong `github-service.test.ts`: OAuth Web Flow loopback+PKCE+state, Device Flow tự chép mã, PAT, hết hạn 401, ngắt kết nối); `npm run build`: pass |
+| 38 | Quản lý GitHub | 4 | done | (cùng commit Task 37) | `GitHubPopup.tsx` (repo, branch, commit, PR, issue, checks, clone về máy, merge PR/đóng issue qua `confirmAction` + audit), kiểm tra API trên server giả trong `github-service.test.ts` |
 | 39 | Vercel | 4 | todo | | |
 | 40 | Catalog Plugins | 4 | todo | | |
 | 41 | Catalog MCP | 4 | todo | | |

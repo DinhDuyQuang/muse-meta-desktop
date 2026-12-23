@@ -36,6 +36,7 @@ import type { RagIndexRequest, RagSearchRequest } from '../shared/rag';
 import { CacheManager } from './cache-manager';
 import { SecretStore, type SecretCipher } from './secret-store';
 import type { SecretSetRequest } from '../shared/secrets';
+import { GitHubService } from './github-service';
 import { sourceCopyOf } from '../shared/image-edit';
 import type { ImageChain, ImageNode, ImageVersion } from '../shared/ipc';
 import { clipboardImage, clipboardState, clipboardText } from './clipboard';
@@ -89,6 +90,12 @@ const safeStorageCipher: SecretCipher = {
 const secretStore = new SecretStore({ cipher: safeStorageCipher });
 secretStore.startWatch();
 host.setExtraEnv(() => secretStore.mcpEnvSecrets());
+const githubService = new GitHubService({
+  secrets: secretStore,
+  openExternal: (url) => shell.openExternal(url),
+  copyText: (t) => clipboard.writeText(t),
+  audit,
+});
 
 /** One image of a chain: from Desktop's copy when that image was edited (its content then), else the workspace file. */
 function imageNode(sessionId: string, path: string, versions: ImageVersion[]): ImageNode {
@@ -846,6 +853,32 @@ function registerIpc(): void {
   ipcMain.handle('secrets:openFolder', async () => {
     const err = await shell.openPath(dirname(secretStore.filePath));
     return err ? { ok: false, error: err } : { ok: true };
+  });
+
+  ipcMain.handle('github:status', () => githubService.status());
+  ipcMain.handle('github:connect', (_e, opts: unknown) => githubService.connect((opts as { writeScope?: boolean }) || {}));
+  ipcMain.handle('github:connectPat', (_e, token: unknown) => githubService.connectWithPat(String(token ?? '')));
+  ipcMain.handle('github:disconnect', () => githubService.disconnect());
+  ipcMain.handle('github:repos', () => githubService.listRepos());
+  ipcMain.handle('github:branches', (_e, owner: unknown, repo: unknown) => githubService.listBranches(String(owner ?? ''), String(repo ?? '')));
+  ipcMain.handle('github:commits', (_e, owner: unknown, repo: unknown, branch: unknown) =>
+    githubService.listCommits(String(owner ?? ''), String(repo ?? ''), typeof branch === 'string' ? branch : undefined),
+  );
+  ipcMain.handle('github:pulls', (_e, owner: unknown, repo: unknown) => githubService.listPulls(String(owner ?? ''), String(repo ?? '')));
+  ipcMain.handle('github:issues', (_e, owner: unknown, repo: unknown) => githubService.listIssues(String(owner ?? ''), String(repo ?? '')));
+  ipcMain.handle('github:checks', (_e, owner: unknown, repo: unknown, ref: unknown) =>
+    githubService.listChecks(String(owner ?? ''), String(repo ?? ''), String(ref ?? '')),
+  );
+  ipcMain.handle('github:mergePull', (_e, owner: unknown, repo: unknown, number: unknown) =>
+    githubService.mergePull(String(owner ?? ''), String(repo ?? ''), Number(number)),
+  );
+  ipcMain.handle('github:closeIssue', (_e, owner: unknown, repo: unknown, number: unknown) =>
+    githubService.closeIssue(String(owner ?? ''), String(repo ?? ''), Number(number)),
+  );
+  ipcMain.handle('github:clone', async (_e, cloneUrl: unknown, repoName: unknown) => {
+    const pick = await dialog.showOpenDialog(win!, { title: 'Chọn thư mục lưu repo', properties: ['openDirectory'] });
+    if (pick.canceled || !pick.filePaths[0]) return { ok: false, canceled: true };
+    return githubService.cloneRepo(String(cloneUrl ?? ''), pick.filePaths[0], String(repoName ?? 'repo'));
   });
 
   // "Từ máy tính…" of the composer: the picks go into the Library first; the chat references them (LIB-02).

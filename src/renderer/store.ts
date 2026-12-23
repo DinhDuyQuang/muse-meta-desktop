@@ -114,7 +114,7 @@ export interface Toast {
 /** Right Sidebar panels. The allowance lives in the UsageRing popover next to the composer. */
 export type Panel = null | 'status' | 'tasks';
 /** Workflows, Tác vụ nền and Lịch sử open on top of Home or the chat (they are not screens; Popups.tsx). */
-export type Popup = null | 'workflows' | 'tasks' | 'history' | 'trash' | 'library' | 'libraryPick' | 'memory';
+export type Popup = null | 'workflows' | 'tasks' | 'history' | 'trash' | 'library' | 'libraryPick' | 'memory' | 'github';
 
 /** The Library (src/main/library-store.ts) as the Thư viện popup shows it, with the filter in use. */
 export interface LibraryState {
