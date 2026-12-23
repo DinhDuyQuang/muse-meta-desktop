@@ -26,7 +26,7 @@ describe('CacheManager', () => {
     writeFileSync(join(projA, 'package.json'), JSON.stringify({ name: 'proj-a', version: '1.0.0' }));
     writeFileSync(join(projA, 'README.md'), '# Project A');
     execFileSync('git', ['add', '.'], { cwd: projA, stdio: 'pipe' });
-    execFileSync('git', ['commit', '-m', 'init'], { cwd: projA, stdio: 'pipe' });
+    execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-m', 'init'], { cwd: projA, stdio: 'pipe' });
 
     writeFileSync(join(projB, 'package.json'), JSON.stringify({ name: 'proj-b', version: '2.0.0' }));
 

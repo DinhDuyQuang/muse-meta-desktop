@@ -100,8 +100,9 @@ describe('listDir (File Explorer listing)', () => {
     expect((await listDir(other, '', [proj])).ok).toBe(false);
   });
 
-  it('matches the pinned root case-insensitively with a trailing slash', async () => {
-    expect((await listDir(proj.toUpperCase() + '\\', '', [proj])).ok).toBe(true);
+  it('matches the pinned root with a trailing slash (and case-insensitively on Windows)', async () => {
+    const query = process.platform === 'win32' ? proj.toUpperCase() + '\\' : proj + '/';
+    expect((await listDir(query, '', [proj])).ok).toBe(true);
   });
 
   let git = true;
