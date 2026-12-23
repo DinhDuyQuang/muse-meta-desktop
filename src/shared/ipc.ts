@@ -25,6 +25,7 @@ import type {
 import type { VercelDeployment, VercelDomain, VercelEnvVar, VercelProject, VercelStatus, VercelTeam } from './vercel';
 import type { TelegramPairingCode, TelegramWorkerStatus } from './telegram';
 import type { RemoteHost, RemotePrefs, RemoteProbeResult } from './remote';
+import type { PipelineJob, PipelineStartRequest } from './pipeline';
 
 export type { GitChangeEntry, GitChangeGroup, GitChangeItem, GitFileKind, GitGroupKey, GitStatusResult, GitStatusState } from './git';
 export type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow };
@@ -1026,6 +1027,12 @@ export interface MuseApi {
     telegramPause(hostId: string, paused: boolean): Promise<any>;
     telegramPair(hostId: string): Promise<any>;
     telegramRevoke(hostId: string, chatId: string): Promise<any>;
+  };
+  pipeline: {
+    list(): Promise<PipelineJob[]>;
+    start(req: PipelineStartRequest): Promise<{ ok: boolean; job?: PipelineJob; error?: string }>;
+    cancel(id: string): Promise<{ ok: boolean; job?: PipelineJob; error?: string }>;
+    onUpdate(cb: (job: PipelineJob) => void): () => void;
   };
   docker: {
     /** Engine, container and mounts (read-only `docker version` / `docker inspect`). */

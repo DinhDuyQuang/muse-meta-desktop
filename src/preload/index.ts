@@ -183,6 +183,16 @@ const api: MuseApi = {
     telegramPair: (hostId) => ipcRenderer.invoke('remote:telegramPair', hostId),
     telegramRevoke: (hostId, chatId) => ipcRenderer.invoke('remote:telegramRevoke', hostId, chatId),
   },
+  pipeline: {
+    list: () => ipcRenderer.invoke('pipeline:list'),
+    start: (req) => ipcRenderer.invoke('pipeline:start', req),
+    cancel: (id) => ipcRenderer.invoke('pipeline:cancel', id),
+    onUpdate: (cb) => {
+      const handler = (_e: unknown, job: any) => cb(job);
+      ipcRenderer.on('pipeline:update', handler);
+      return () => ipcRenderer.off('pipeline:update', handler);
+    },
+  },
   voice: {
     transcribe: (wav) => ipcRenderer.invoke('voice:transcribe', wav),
   },

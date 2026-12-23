@@ -40,6 +40,7 @@ import { GitHubService } from './github-service';
 import { VercelService } from './vercel-service';
 import { TelegramManager } from './telegram-manager';
 import { RemoteManager } from './remote-manager';
+import { PipelineRunner } from './pipeline-runner';
 import { sourceCopyOf } from '../shared/image-edit';
 import type { ImageChain, ImageNode, ImageVersion } from '../shared/ipc';
 import { clipboardImage, clipboardState, clipboardText } from './clipboard';
@@ -107,6 +108,17 @@ const vercelService = new VercelService({
 const telegramManager = new TelegramManager(secretStore);
 const remoteManager = new RemoteManager(secretStore);
 host.setRemoteTransport(() => remoteManager.createWssTransport());
+const pipelineRunner = new PipelineRunner({
+  dataDir: join(dataPath('audit'), '..'),
+  cliCommand: async () => {
+    const cli = await cliNow();
+    return cli.found ? cli.binaryPath || cli.launcherPath || 'muse' : 'muse';
+  },
+  remote: remoteManager,
+});
+pipelineRunner.on('update', (job) => {
+  if (win && !win.isDestroyed()) win.webContents.send('pipeline:update', job);
+});
 
 /** One image of a chain: from Desktop's copy when that image was edited (its content then), else the workspace file. */
 function imageNode(sessionId: string, path: string, versions: ImageVersion[]): ImageNode {
@@ -1018,6 +1030,17 @@ function registerIpc(): void {
   ipcMain.handle('remote:telegramRevoke', (_e, hostId: unknown, chatId: unknown) =>
     remoteManager.telegramRevoke(String(hostId ?? ''), String(chatId ?? '')),
   );
+  ipcMain.handle('pipeline:list', () => pipelineRunner.list());
+  ipcMain.handle('pipeline:start', async (_e, req: any) => {
+    const r = await pipelineRunner.start(req);
+    audit({ action: 'pipeline: bắt đầu job', risk: 'execute', target: String(req?.workspace ?? '') }, r.ok, r.error);
+    return r;
+  });
+  ipcMain.handle('pipeline:cancel', async (_e, id: unknown) => {
+    const r = await pipelineRunner.cancel(String(id ?? ''));
+    audit({ action: 'pipeline: huỷ job', risk: 'write', target: String(id ?? '') }, r.ok, r.error);
+    return r;
+  });
 
   // "Từ máy tính…" of the composer: the picks go into the Library first; the chat references them (LIB-02).
   ipcMain.handle('dialog:pickAttachment', async () => {

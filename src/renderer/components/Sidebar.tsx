@@ -534,6 +534,7 @@ export function Sidebar() {
 
       <nav className="nav" aria-label="Lối tắt">
         <NavItem popup="workflows" label="Workflows" icon={<IconWorkflow size={18} />} count={runningWorkflows} />
+        <NavItem popup="pipeline" label="Pipeline" icon={<IconTaskList size={18} />} />
         <NavItem popup="tasks" label="Tác vụ nền" icon={<IconTaskList size={18} />} count={taskCount} />
         <NavItem popup="history" label="Lịch sử" icon={<IconHistory size={18} />} />
         <NavItem popup="library" label="Thư viện" icon={<IconLibrary size={18} />} />
