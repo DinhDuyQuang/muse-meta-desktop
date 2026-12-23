@@ -2,6 +2,16 @@
 
 Ghi chú của các bản trước 0.5.0: xem mục Releases trên GitHub.
 
+## 0.11.2 (24/12/2026)
+
+Bản vá lỗi giao thức MSP cho Telegram Worker (`StdioMuseBridge`).
+
+### Sửa lỗi
+
+- **Telegram Worker (`packages/muse-host/src/telegram.ts`):**
+  - Đổi `clientInfo.name` từ `muse-host-telegram` sang `muse_host_telegram` (khớp `^[a-z0-9_]+$` theo chuẩn SS1.4.1 của Muse CLI) và gửi thông báo `initialized` sau `initialize`.
+  - Bổ sung `commandId` cho `session/start`, `turn/start`, `approval/decide`; đọc đúng `session.sessionId`; lọc `item/delta` / `item/completed` theo `agentMessage`; và ánh xạ đúng `choiceId` / `requirementId` khi duyệt inline trên Telegram.
+
 ## 0.11.1 (23/12/2026)
 
 Bản vá lỗi giao diện và lưu cấu hình cho `0.11.0`.

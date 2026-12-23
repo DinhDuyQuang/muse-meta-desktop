@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { TelegramAllowedChat, TelegramPairingCode, TelegramWorkerStatus } from '../../../src/shared/telegram';
@@ -34,6 +35,7 @@ export class StdioMuseBridge implements MuseBridge {
   private activeTurnChat: {
     chatKey: string;
     text: string[];
+    agentItemIds: Set<string>;
     onApproval: (req: ApprovalPrompt) => Promise<boolean>;
     done: (reply: string) => void;
     fail: (err: Error) => void;
@@ -82,11 +84,19 @@ export class StdioMuseBridge implements MuseBridge {
       });
     }
     return this.rpc('initialize', {
-      clientInfo: { name: 'muse-host-telegram', version: '0.1.0' },
+      clientInfo: { name: 'muse_host_telegram', title: 'Muse Telegram Worker', version: '0.1.0' },
       capabilities: {},
     }).then(() => {
+      this.notify('initialized');
       this.initialized = true;
     });
+  }
+
+  private notify(method: string, params?: unknown): void {
+    const proc = this.proc;
+    if (!proc) return;
+    const msg = params === undefined ? { jsonrpc: '2.0', method } : { jsonrpc: '2.0', method, params };
+    proc.stdin.write(JSON.stringify(msg) + '\n');
   }
 
   private rpc(method: string, params: unknown): Promise<any> {
@@ -118,25 +128,48 @@ export class StdioMuseBridge implements MuseBridge {
     const method = String(msg.method || '');
     const params = msg.params || {};
     if (!this.activeTurnChat) return;
-    if (method === 'item/delta' && typeof params.delta === 'string') {
-      this.activeTurnChat.text.push(params.delta);
-    } else if (method === 'item/completed' && params.item?.type === 'agentMessage' && typeof params.item.text === 'string') {
+    if (method === 'item/started' && (params.item?.kind === 'agentMessage' || params.item?.type === 'agentMessage')) {
+      const itemId = params.item?.itemId || params.item?.id;
+      if (itemId) this.activeTurnChat.agentItemIds.add(String(itemId));
+    } else if (method === 'item/delta' && typeof params.delta === 'string') {
+      const fieldOk = !params.field || params.field === 'text';
+      const itemOk = !params.itemId || this.activeTurnChat.agentItemIds.has(String(params.itemId));
+      if (fieldOk && itemOk) this.activeTurnChat.text.push(params.delta);
+    } else if (
+      method === 'item/completed' &&
+      (params.item?.kind === 'agentMessage' || params.item?.type === 'agentMessage') &&
+      typeof params.item.text === 'string'
+    ) {
       if (!this.activeTurnChat.text.length) this.activeTurnChat.text.push(params.item.text);
-    } else if (method === 'approval/requested') {
+    } else if (method === 'approval/requested' || method === 'approval/request') {
       const reqId = String(params.approvalId || params.id || Date.now());
-      const title = String(params.summary || params.tool || 'Yêu cầu phê duyệt');
-      const detail = typeof params.detail === 'string' ? params.detail : undefined;
+      const title = String(params.subject?.title || params.summary || params.tool || 'Yêu cầu phê duyệt');
+      const detail = typeof params.subject?.detail === 'string' ? params.subject.detail : typeof params.detail === 'string' ? params.detail : undefined;
+      const choices = Array.isArray(params.choices) ? (params.choices as Array<{ choiceId?: string; id?: string; kind?: string; label?: string }>) : [];
+      const pickChoice = (approved: boolean) => {
+        const match = choices.find((c) => {
+          const k = String(c.kind || c.choiceId || c.id || '').toLowerCase();
+          return approved ? k.includes('allow') || k.includes('approve') : k.includes('deny') || k.includes('reject');
+        });
+        return String(match?.choiceId || match?.id || (approved ? 'allow' : 'deny'));
+      };
       void this.activeTurnChat.onApproval({ id: reqId, title, detail }).then((approved) => {
         void this.rpc('approval/decide', {
+          commandId: randomUUID(),
           sessionId: params.sessionId,
           approvalId: reqId,
-          decision: approved ? 'approve' : 'deny',
+          choiceId: pickChoice(approved),
+          ...(params.currentRequirementId ? { requirementId: params.currentRequirementId } : {}),
         }).catch(() => {});
       });
     } else if (method === 'turn/completed') {
       const turn = this.activeTurnChat;
       this.activeTurnChat = null;
-      turn.done(turn.text.join('') || '(Xong, không có nội dung trả về)');
+      if (params.terminal === 'failed' && params.error?.message) {
+        turn.fail(new Error(String(params.error.message)));
+      } else {
+        turn.done(turn.text.join('') || '(Xong, không có nội dung trả về)');
+      }
     }
   }
 
@@ -148,13 +181,17 @@ export class StdioMuseBridge implements MuseBridge {
     await this.ensureStarted();
     let sessionId = this.sessions.get(chatKey);
     if (!sessionId) {
-      const started = await this.rpc('session/start', { workspaceRoot: this.opts.cwd });
-      sessionId = String(started.sessionId);
+      const started = await this.rpc('session/start', {
+        commandId: randomUUID(),
+        workspaceRoot: this.opts.cwd,
+      });
+      sessionId = String(started?.session?.sessionId || started?.sessionId || '');
+      if (!sessionId) throw new Error('session/start không trả về sessionId');
       this.sessions.set(chatKey, sessionId);
     }
     const reply = await new Promise<string>((resolve, reject) => {
-      this.activeTurnChat = { chatKey, text: [], onApproval, done: resolve, fail: reject };
-      void this.rpc('turn/start', { sessionId, input: [{ type: 'text', text }] }).catch((err) => {
+      this.activeTurnChat = { chatKey, text: [], agentItemIds: new Set(), onApproval, done: resolve, fail: reject };
+      void this.rpc('turn/start', { commandId: randomUUID(), sessionId, input: [{ type: 'text', text }] }).catch((err) => {
         if (this.activeTurnChat) {
           this.activeTurnChat = null;
           reject(err);

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { TelegramWorker, type ApprovalPrompt, type MuseBridge } from '../../packages/muse-host/src/telegram';
+import { StdioMuseBridge, TelegramWorker, type ApprovalPrompt, type MuseBridge } from '../../packages/muse-host/src/telegram';
 
 function createFakeBotServer() {
   const sent: Array<{ method: string; body: any }> = [];
@@ -165,5 +165,59 @@ describe('TelegramWorker (TG-01)', () => {
     // Audit log never leaks bot token
     const auditText = readFileSync(auditFile, 'utf8');
     expect(auditText).not.toContain('FAKE_TOKEN');
+  });
+});
+
+describe('StdioMuseBridge MSP protocol compliance (SS1.4.1)', () => {
+  it('sends valid machine identifier clientInfo.name, initialized notification, commandId, and handles agentMessage events', async () => {
+    const fakeServeScript = `
+      const rl = require('readline').createInterface({ input: process.stdin });
+      let gotInitialized = false;
+      rl.on('line', (line) => {
+        if (!line.trim()) return;
+        const msg = JSON.parse(line);
+        if (msg.method === 'initialize') {
+          const name = msg.params?.clientInfo?.name || '';
+          if (!/^[a-z0-9_]+$/.test(name)) {
+            process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'invalid initialize params: clientInfo.name must be a machine identifier matching ^[a-z0-9_]+$ (SS1.4.1)' } }) + '\\n');
+            return;
+          }
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { serverInfo: { name: 'muse', version: '1.5.4' } } }) + '\\n');
+        } else if (msg.method === 'initialized') {
+          gotInitialized = true;
+        } else if (msg.method === 'session/start') {
+          if (!gotInitialized || !msg.params?.commandId) {
+            process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'missing initialized or commandId' } }) + '\\n');
+            return;
+          }
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { session: { sessionId: 's-msp-1' } } }) + '\\n');
+        } else if (msg.method === 'turn/start') {
+          if (!msg.params?.commandId || msg.params?.sessionId !== 's-msp-1') {
+            process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'invalid turn/start' } }) + '\\n');
+            return;
+          }
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { turnId: 't-1', disposition: 'started' } }) + '\\n');
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'item/started', params: { item: { itemId: 'r-1', kind: 'reasoning' } } }) + '\\n');
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'item/delta', params: { itemId: 'r-1', field: 'summary', delta: 'thinking...' } }) + '\\n');
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'item/started', params: { item: { itemId: 'a-1', kind: 'agentMessage' } } }) + '\\n');
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'item/delta', params: { itemId: 'a-1', field: 'text', delta: 'Xin chào ' } }) + '\\n');
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'item/delta', params: { itemId: 'a-1', field: 'text', delta: 'bạn!' } }) + '\\n');
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'item/completed', params: { item: { itemId: 'a-1', kind: 'agentMessage', text: 'Xin chào bạn!' } } }) + '\\n');
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'turn/completed', params: { turnId: 't-1', terminal: 'completed' } }) + '\\n');
+        }
+      });
+    `;
+
+    const bridge = new StdioMuseBridge({
+      cliCommand: process.execPath,
+      cliArgsPrefix: ['-e', fakeServeScript, '--'],
+    });
+    try {
+      const res = await bridge.sendPrompt('tg-1', 'Xin chào', async () => true);
+      expect(res.sessionId).toBe('s-msp-1');
+      expect(res.reply).toBe('Xin chào bạn!');
+    } finally {
+      await bridge.stop();
+    }
   });
 });
