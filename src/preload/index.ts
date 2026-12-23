@@ -193,6 +193,10 @@ const api: MuseApi = {
       return () => ipcRenderer.off('pipeline:update', handler);
     },
   },
+  appearance: {
+    importBackground: () => ipcRenderer.invoke('appearance:importBackground'),
+    removeBackground: (fileName) => ipcRenderer.invoke('appearance:removeBackground', fileName),
+  },
   voice: {
     transcribe: (wav) => ipcRenderer.invoke('voice:transcribe', wav),
   },

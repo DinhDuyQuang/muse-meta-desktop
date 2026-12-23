@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, nativeTheme, protocol, safeStorage, session, shell, Menu } from 'electron';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import type { DesktopPrefs, ExportRequest, LibraryAddResult, LibraryFilter, TerminalRequest, TrashRequest } from '../shared/ipc';
 import { LibraryStore } from './library-store';
@@ -1040,6 +1040,41 @@ function registerIpc(): void {
     const r = await pipelineRunner.cancel(String(id ?? ''));
     audit({ action: 'pipeline: huỷ job', risk: 'write', target: String(id ?? '') }, r.ok, r.error);
     return r;
+  });
+  ipcMain.handle('appearance:importBackground', async () => {
+    const r = await dialog.showOpenDialog(win!, {
+      title: 'Chọn ảnh nền (PNG/JPG/WebP, ≤ 8 MB)',
+      properties: ['openFile'],
+      filters: [{ name: 'Ảnh nền', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+    });
+    if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true };
+    const src = r.filePaths[0];
+    const st = statSync(src);
+    if (st.size > 8 * 1024 * 1024) return { ok: false, error: 'Ảnh vượt quá giới hạn 8 MB.' };
+    let img = nativeImage.createFromPath(src);
+    if (img.isEmpty()) return { ok: false, error: 'Không giải mã được file ảnh.' };
+    const sz = img.getSize();
+    if (sz.width > 3840 || sz.height > 3840) {
+      img = img.resize(sz.width >= sz.height ? { width: 3840 } : { height: 3840 });
+    }
+    const buf = extname(src).toLowerCase() === '.png' ? img.toPNG() : img.toJPEG(90);
+    const dir = dataPath('backgrounds');
+    mkdirSync(dir, { recursive: true });
+    const fileName = `bg-${Date.now()}${extname(src).toLowerCase() === '.png' ? '.png' : '.jpg'}`;
+    writeFileSync(join(dir, fileName), buf);
+    const mime = fileName.endsWith('.png') ? 'image/png' : 'image/jpeg';
+    return { ok: true, fileName, dataUrl: `data:${mime};base64,${buf.toString('base64')}` };
+  });
+  ipcMain.handle('appearance:removeBackground', (_e, fileName: unknown) => {
+    const clean = basename(String(fileName ?? ''));
+    if (!clean || clean !== String(fileName ?? '')) return { ok: false };
+    try {
+      const target = join(dataPath('backgrounds'), clean);
+      if (existsSync(target)) unlinkSync(target);
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
   });
 
   // "Từ máy tính…" of the composer: the picks go into the Library first; the chat references them (LIB-02).

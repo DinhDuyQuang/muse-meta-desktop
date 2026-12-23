@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import type { ActivityEntry, AppPaths, CliInfo, DesktopPrefs, DockerState, DockerStatus, OpResult, Runtime, SecretKind, SecretMeta, TempSnapshot } from '../../shared/ipc';
 import type { TelegramWorkerStatus } from '../../shared/telegram';
 import type { RemoteHost, RemoteProbeResult } from '../../shared/remote';
+import { BACKGROUND_PRESETS, computeSafeOverlay, DEFAULT_BACKGROUND, resolveBackgroundUrl, sanitizeBackgroundPrefs } from '../../shared/background';
 import { isMounted, toContainer } from '../../shared/path-map';
 import type { ReasoningEffort, Session, SessionLimits } from '../../shared/msp/msp';
 import { hostPosture, projectTrust, type SandboxState, type TrustState } from '../../shared/permissions';
@@ -479,7 +480,110 @@ function AppearanceTab() {
           <Switch label="Giảm chuyển động" checked={prefs.reduceMotion} onChange={(v) => set({ reduceMotion: v })} />
         </Field>
       </div>
+
+      <BackgroundSection />
     </div>
+  );
+}
+
+function BackgroundSection() {
+  const prefs = useStore((s) => s.prefs);
+  const bg = sanitizeBackgroundPrefs(prefs?.background);
+  const setBg = (patch: Partial<typeof bg>) => void updatePrefs({ background: { ...bg, ...patch } });
+  const safeOverlay = computeSafeOverlay(bg.overlay, bg.opacity, false);
+
+  return (
+    <>
+      <h3 className="settings-sub">Ảnh nền</h3>
+      <div className="settings-group">
+        <Field label="Bật ảnh nền" hint="Mặc định tắt. Tự động tăng lớp phủ để giữ độ tương phản chữ.">
+          <Switch label="Bật ảnh nền" checked={bg.enabled} onChange={(v) => setBg({ enabled: v })} />
+        </Field>
+        <div
+          className="ui-field stacked"
+          aria-label="Xem trước ảnh nền"
+          style={{
+            position: 'relative',
+            minHeight: 88,
+            borderRadius: 'var(--r-ctl)',
+            overflow: 'hidden',
+            border: '1px solid var(--border)',
+            padding: 12,
+          }}
+        >
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              backgroundImage: `url("${resolveBackgroundUrl(bg)}")`,
+              backgroundSize: bg.fit,
+              backgroundPosition: bg.position,
+              opacity: bg.enabled ? bg.opacity : 0.25,
+              filter: bg.blur > 0 ? `blur(${bg.blur}px)` : undefined,
+            }}
+          />
+          <div style={{ position: 'absolute', inset: 0, background: 'var(--bg)', opacity: safeOverlay }} />
+          <div style={{ position: 'relative', zIndex: 1 }}>
+            <strong>Xem trước độ tương phản</strong>
+            <div className="small muted">Văn bản luôn dễ đọc kể cả khi tăng độ rõ ảnh nền (overlay thực tế: {Math.round(safeOverlay * 100)}%).</div>
+          </div>
+        </div>
+        <div className="row gap-sm wrap">
+          {BACKGROUND_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`btn small ${!bg.customDataUrl && bg.presetId === p.id ? 'primary' : ''}`}
+              onClick={() => setBg({ enabled: true, presetId: p.id, customDataUrl: undefined, customFile: undefined })}
+            >
+              {p.name}
+            </button>
+          ))}
+        </div>
+        <div className="row gap-sm wrap">
+          <select className="input" aria-label="Kiểu hiển thị ảnh nền" value={bg.fit} onChange={(e) => setBg({ fit: e.target.value === 'contain' ? 'contain' : 'cover' })}>
+            <option value="cover">Phủ kín (cover)</option>
+            <option value="contain">Vừa khung (contain)</option>
+          </select>
+          <select className="input" aria-label="Vị trí ảnh nền" value={bg.position} onChange={(e) => setBg({ position: e.target.value as 'center' | 'top' | 'bottom' })}>
+            <option value="center">Giữa</option>
+            <option value="top">Trên</option>
+            <option value="bottom">Dưới</option>
+          </select>
+          <button
+            type="button"
+            className="btn small"
+            onClick={async () => {
+              const r = await muse.appearance.importBackground();
+              if (r.canceled) return;
+              if (!r.ok || !r.dataUrl) toast(r.error || 'Không nhập được ảnh.', 'error');
+              else setBg({ enabled: true, customFile: r.fileName, customDataUrl: r.dataUrl });
+            }}
+          >
+            Chọn ảnh từ máy (≤8 MB)…
+          </button>
+          <button
+            type="button"
+            className="btn small ghost"
+            onClick={() => {
+              if (bg.customFile) void muse.appearance.removeBackground(bg.customFile);
+              void updatePrefs({ background: { ...DEFAULT_BACKGROUND } });
+            }}
+          >
+            Khôi phục mặc định
+          </button>
+        </div>
+        <Field label="Độ rõ ảnh" hint={`${Math.round(bg.opacity * 100)}%`}>
+          <input type="range" min={0.05} max={1} step={0.05} value={bg.opacity} onChange={(e) => setBg({ opacity: Number(e.target.value) })} />
+        </Field>
+        <Field label="Lớp phủ nền" hint={`${Math.round(bg.overlay * 100)}% (tối thiểu an toàn ${Math.round(safeOverlay * 100)}%)`}>
+          <input type="range" min={0} max={0.95} step={0.05} value={bg.overlay} onChange={(e) => setBg({ overlay: Number(e.target.value) })} />
+        </Field>
+        <Field label="Làm mờ (blur)" hint={`${bg.blur} px`}>
+          <input type="range" min={0} max={24} step={1} value={bg.blur} onChange={(e) => setBg({ blur: Number(e.target.value) })} />
+        </Field>
+      </div>
+    </>
   );
 }
 

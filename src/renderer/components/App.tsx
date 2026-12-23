@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { getState, openExplorer, setExplorerOpen, useStore } from '../store';
 import { ExplorerPanel } from './FileExplorer';
 import { applyPalette, resolveTheme } from '../themes';
+import { computeSafeOverlay, resolveBackgroundUrl, sanitizeBackgroundPrefs } from '../../shared/background';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { TabBar } from './TabBar';
@@ -70,16 +71,36 @@ export function App() {
   const radius = useStore((s) => s.prefs?.radius ?? 'md');
   const chatWidth = useStore((s) => s.prefs?.chatWidth ?? 'normal');
   const reduceMotion = useStore((s) => s.prefs?.reduceMotion ?? false);
+  const bgPrefs = useStore((s) => s.prefs?.background);
   const tuiTheme = useStore((s) => s.cliFiles?.tuiTheme ?? null);
   const systemDark = useSyncExternalStore(subscribeDark, () => darkQuery.matches);
   useExplorerShortcut();
 
+  const resolvedPalette = resolveTheme({ theme, colorMode, accent, systemDark, tuiTheme }).palette;
   useEffect(() => {
-    applyPalette(resolveTheme({ theme, colorMode, accent, systemDark, tuiTheme }).palette, { fontScale, density, radius, chatWidth, reduceMotion });
-  }, [theme, colorMode, accent, systemDark, tuiTheme, fontScale, density, radius, chatWidth, reduceMotion]);
+    applyPalette(resolvedPalette, { fontScale, density, radius, chatWidth, reduceMotion });
+  }, [resolvedPalette, fontScale, density, radius, chatWidth, reduceMotion]);
+
+  const bg = bgPrefs?.enabled ? sanitizeBackgroundPrefs(bgPrefs) : null;
+  const safeOverlay = bg ? computeSafeOverlay(bg.overlay, bg.opacity, !resolvedPalette.light) : 0;
 
   return (
     <div className="app">
+      {bg && (
+        <div className="app-bg-layer" aria-hidden="true">
+          <div
+            className="app-bg-img"
+            style={{
+              backgroundImage: `url("${resolveBackgroundUrl(bg)}")`,
+              backgroundSize: bg.fit,
+              backgroundPosition: bg.position,
+              opacity: bg.opacity,
+              filter: bg.blur > 0 ? `blur(${bg.blur}px)` : undefined,
+            }}
+          />
+          <div className="app-bg-scrim" style={{ opacity: safeOverlay }} />
+        </div>
+      )}
       <Sidebar />
       <main className="main">
         {/* While reconnecting, the tabs stay on screen (read-only) under a status bar. */}

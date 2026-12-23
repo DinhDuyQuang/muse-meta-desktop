@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 52
-- **Trạng thái:** Phase 5 hoàn tất (không tạo GitHub pre-release theo yêu cầu), sẵn sàng Phase 6 (Task 52)
-- **Commit cuối:** Task 51 (xem bảng)
+- **Task hiện tại:** 53
+- **Trạng thái:** Phase 6 đang làm, Task 52 xong, tiếp theo Task 53
+- **Commit cuối:** Task 52 (xem bảng)
 
 ## Đang dở
 
@@ -80,7 +80,7 @@ _(không có)_
 | 49 | Telegram worker trên server | 5 | done | (commit "feat: manage remote Telegram worker via Gateway and Settings ConnectionsTab") | `npm test`: 57 file, 741 test pass (1 test mới trong `gateway.test.ts`: điều khiển `/api/telegram/status`, `/pause`, `/pair`, `/revoke` qua Gateway đã xác thực; `ConnectionsTab` hiện trạng thái trực tuyến/ngoại tuyến và điều khiển worker trên Remote Host); `npm run build`: pass |
 | 50 | Pipeline Runner | 5 | done | (commit "feat: PipelineRunner (muse exec + gate command, logs, cancel, retention) and PipelinePopup (REMOTE-02)") | `npm test`: 58 file, 743 test pass (2 test mới trong `pipeline-runner.test.ts`: state machine transitions & `summarizePipelineResult`, stream log, gate đạt → `passed`, gate lỗi → `failed`, huỷ giữa chừng → `canceled`); `npm run build`: pass |
 | 51 | Gói .deb muse-host, phát hành 0.10.0 | 5 | done | (commit "docs: muse-host .deb packaging, Phase 5 docs & 0.10.0 changelog (no GitHub pre-release)") | Tạo `packages/muse-host/packaging/{nfpm.yaml,muse-host.service,postinstall.sh}` và `docs/muse-host.md`; cập nhật `CHANGELOG.md` (mục `0.10.0`), `docs/architecture.md`, `docs/guide.md`. `npm test`: 58 file, 743 test pass; `npm run build`: pass; `npm run e2e` đầy đủ: 41 pass (4,3 phút, provider echo). Không tạo GitHub `--prerelease` hay git tag theo yêu cầu người dùng; kiểm thử gói `.deb` trên server Ubuntu thật ghi ở "Chờ người dùng" |
-| 52 | Ảnh nền | 6 | todo | | |
+| 52 | Ảnh nền | 6 | done | (commit "feat: background artworks (5 SVG presets), custom import <=8MB/3840px, and contrast scrim (UI-01)") | `npm test`: 59 file, 746 test pass (3 test mới trong `background.test.ts`: 5 SVG presets mặc định tắt, `computeSafeOverlay` tự tăng lớp phủ giữ tương phản khi tăng độ rõ ảnh, `sanitizeBackgroundPrefs`); `npm run build`: pass |
 | 53 | Font theo khu vực | 6 | todo | | |
 | 54 | Bộ cursor | 6 | todo | | |
 | 55 | Bản build Linux | 6 | todo | | |

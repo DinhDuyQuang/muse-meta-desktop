@@ -26,6 +26,7 @@ import type { VercelDeployment, VercelDomain, VercelEnvVar, VercelProject, Verce
 import type { TelegramPairingCode, TelegramWorkerStatus } from './telegram';
 import type { RemoteHost, RemotePrefs, RemoteProbeResult } from './remote';
 import type { PipelineJob, PipelineStartRequest } from './pipeline';
+import type { BackgroundPrefs } from './background';
 
 export type { GitChangeEntry, GitChangeGroup, GitChangeItem, GitFileKind, GitGroupKey, GitStatusResult, GitStatusState } from './git';
 export type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow };
@@ -133,6 +134,8 @@ export interface DesktopPrefs {
   telegramMcpEnabled?: boolean;
   /** Remote hosts for WSS Gateway (REMOTE-01). */
   remote?: RemotePrefs;
+  /** Custom background artwork & contrast settings (UI-01). */
+  background?: BackgroundPrefs;
   /** Last subscription-usage observation the host reported (display cache). */
   lastUsage: unknown | null;
   fontScale: number;
@@ -1033,6 +1036,10 @@ export interface MuseApi {
     start(req: PipelineStartRequest): Promise<{ ok: boolean; job?: PipelineJob; error?: string }>;
     cancel(id: string): Promise<{ ok: boolean; job?: PipelineJob; error?: string }>;
     onUpdate(cb: (job: PipelineJob) => void): () => void;
+  };
+  appearance: {
+    importBackground(): Promise<{ ok: boolean; fileName?: string; dataUrl?: string; error?: string; canceled?: boolean }>;
+    removeBackground(fileName: string): Promise<{ ok: boolean }>;
   };
   docker: {
     /** Engine, container and mounts (read-only `docker version` / `docker inspect`). */

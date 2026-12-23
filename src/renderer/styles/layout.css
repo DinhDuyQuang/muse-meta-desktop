@@ -1,6 +1,33 @@
 .app {
+  position: relative;
   display: flex;
   height: 100%;
+}
+
+.app-bg-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.app-bg-img {
+  position: absolute;
+  inset: -24px;
+  background-repeat: no-repeat;
+}
+
+.app-bg-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+}
+
+.app > .sidebar,
+.app > .main {
+  position: relative;
+  z-index: 1;
 }
 
 .main {
