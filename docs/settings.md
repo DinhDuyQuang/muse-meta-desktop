@@ -3,8 +3,11 @@
 Muse Desktop lưu cài đặt của riêng nó dạng JSON, giống `settings.json` của Muse CLI nhưng ở thư mục riêng:
 
 ```
-%USERPROFILE%\.config\muse-desktop\userSettings.json
+Windows: %USERPROFILE%\.config\muse-desktop\userSettings.json
+Linux:   ~/.config/muse-desktop/userSettings.json
 ```
+
+Dữ liệu ứng dụng (`db`, `library`, `memory`, `rag`, `cache`, `trash`, `backgrounds`, `cursors`, `pipelines`) nằm tại `%LOCALAPPDATA%\Muse Desktop\data` (Windows) hoặc `$XDG_DATA_HOME/muse-desktop` (Linux), và file tạm tại `%LOCALAPPDATA%\Muse Desktop\temp` hoặc `$XDG_CACHE_HOME/muse-desktop/temp`.
 
 Muse CLI không đọc file này, và file này không ghi đè cấu hình của CLI (`%USERPROFILE%\.config\muse\settings.json`). Bạn có thể sửa bằng tay; Desktop theo dõi file và nạp lại ngay khi bạn lưu. Nếu JSON không hợp lệ, Desktop giữ giá trị cũ. Giá trị sai kiểu hoặc ngoài phạm vi được thay bằng mặc định.
 
@@ -32,7 +35,7 @@ Lần đầu chạy bản 0.4 trở lên, Desktop chuyển dữ liệu từ `%AP
 | `hostFlags.trustWorkspace` | `true` | Truyền `--trust-workspace` cho `muse serve`: mọi dự án đều tin cậy (nạp skills và rules của dự án). Không ghi `trust.json` của CLI |
 | `hostFlags.disableSandbox` | `true` | Truyền `--disable-sandbox`: lệnh shell chạy không có sandbox |
 | `hostFlags.sandboxNetwork` | `""` | `restricted`, `enabled`, `proxy-only` hoặc rỗng (mặc định của CLI) |
-| `runtime` | `"local"` | `local`: CLI trên máy tính. `docker`: CLI trong container, Desktop chạy `docker exec -i <container> muse serve` ([docker.md](docker.md)) |
+| `runtime` | `"local"` | `local`: CLI trên máy tính. `docker`: CLI trong container ([docker.md](docker.md)). `remote`: kết nối qua WSS Gateway tới `muse-host` ([muse-host.md](muse-host.md)) |
 | `docker.container` | `"muse-cli"` | Tên container (chữ, số, `_ . -`, bắt đầu bằng chữ hoặc số, tối đa 64 ký tự) |
 | `docker.composeDir` | `""` | Thư mục có `docker-compose.yml` (đường dẫn tuyệt đối). Rỗng: bản sao của Desktop ở `%USERPROFILE%\.config\muse-desktop\docker` |
 | `launchMode` | `"launcher"` | `launcher`: chạy qua `muse.cmd`; `direct`: chạy thẳng binary |
@@ -51,6 +54,13 @@ Lần đầu chạy bản 0.4 trở lên, Desktop chuyển dữ liệu từ `%AP
 | `autoModel.rules.image` | `{ "model": "muse-wonder-1.0", "effort": "medium" }` | Có ảnh đính kèm |
 | `autoModel.rules.video` | `{ "model": "muse-wonder-1.0", "effort": "medium" }` | Có video đính kèm |
 | `autoModel.rules.voice` | `{ "model": "muse-spark-1.3", "effort": "medium" }` | Nội dung nói qua micro |
+| `personalization` | `{ "enabled": false, "instructions": "", "tokenBudget": 1200 }` | Hồ sơ cá nhân hoá do `ContextComposer` chèn ở lượt đầu |
+| `telegramAutoStart` | `false` | Tự khởi động Telegram worker cùng Windows (chỉ khi người dùng bật) |
+| `telegramMcpEnabled` | `false` | Hiện nút cài/gỡ Telegram MCP tuỳ chọn trong Cài đặt ▸ Kết nối |
+| `remote` | `{ "activeHostId": "", "hosts": [] }` | Danh sách máy chủ Remote (`id`, `name`, `host`, `port`, `fingerprint256`); token lưu riêng trong `SecretStore` |
+| `background` | `{ "enabled": false, ... }` | Ảnh nền (5 mẫu SVG hoặc ảnh tuỳ chọn), kiểu hiển thị, overlay tự giữ tương phản, blur, opacity |
+| `fonts` | `{ "preset": "default", "areas": { ... } }` | Font, cỡ chữ, độ đậm, line-height cho 6 khu vực (`chat`, `code`, `composer`, `sidebar`, `panel`, `heading`) |
+| `cursors` | `{ "enabled": false, "packId": "none" }` | Bộ con trỏ chuột (5 bộ SVG hoặc file tuỳ chọn), chỉ áp dụng trong cửa sổ app |
 
 Thay đổi `runtime` hoặc `docker.*` từ Cài đặt ▸ CLI/Runtime tự kết nối lại. Thay đổi `hostFlags`, `launchMode` hoặc `cliPathOverride` có hiệu lực khi kết nối lại Muse CLI (Cài đặt ▸ Chẩn đoán ▸ Khởi động lại kết nối).
 

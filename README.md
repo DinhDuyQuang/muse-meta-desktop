@@ -1,8 +1,8 @@
 # muse-meta-desktop
 
-Muse Desktop là ứng dụng giao diện (Windows) cho **Muse Code CLI**. CLI vẫn là thành phần thực thi chính; ứng dụng chỉ thêm lớp giao diện và dùng chung cấu hình, session với CLI. Bạn vẫn chạy `muse` trong CMD/PowerShell như trước.
+Muse Desktop là ứng dụng giao diện (Windows & Linux) cho **Muse Code CLI**. CLI vẫn là thành phần thực thi chính; ứng dụng chỉ thêm lớp giao diện và dùng chung cấu hình, session với CLI. Bạn vẫn chạy `muse` trong CMD/PowerShell/Terminal như trước.
 
-Phiên bản hiện tại: **0.6.0** (đã kiểm thử với Muse Code CLI 1.5.1, hỗ trợ từ 1.4.28). Thay đổi từng bản: [CHANGELOG.md](CHANGELOG.md). Kế hoạch v0.5 → v0.11 và tiến độ: [docs/plan-v0.5/](docs/plan-v0.5/plan.md).
+Phiên bản mục tiêu trên nhánh nâng cấp: **0.11.0** (đã kiểm thử với Muse Code CLI 1.5.1 / 1.5.4, hỗ trợ từ 1.4.28). Thay đổi từng bản: [CHANGELOG.md](CHANGELOG.md). Kế hoạch v0.5 → v0.11 và tiến độ: [docs/plan-v0.5/](docs/plan-v0.5/plan.md).
 
 ## Cài đặt
 
@@ -46,7 +46,12 @@ Cho máy không cho phép cài phần mềm: tải `MuseDesktop-Portable-<versio
 - Giọng nói: nút micro (chuyển thành chữ bằng `muse voice transcribe`) và nút đọc to câu trả lời.
 - Ảnh và video: dán/kéo ảnh, đính kèm video mp4/mov (mọi file đính kèm vào Thư viện trước), xem ảnh/video Muse tạo ngay trong chat và tải về; tạo video bằng skill `blender`.
 - Chế độ model "Tự động": chọn model và mức suy luận theo loại yêu cầu (tin nhắn, code, ảnh, video, giọng nói).
-- Tuỳ chọn giao diện: sáng/tối/theo hệ thống, 7 họ theme Muse (hồng, xanh dương, xanh lá), màu nhấn, mật độ, bo góc, độ rộng khung chat, cỡ chữ, giảm chuyển động.
+- Tuỳ chọn giao diện: sáng/tối/theo hệ thống, 7 họ theme Muse (hồng, xanh dương, xanh lá), màu nhấn, mật độ (Thoải mái/Gọn, vùng bấm ≥ 32 px), bo góc, độ rộng khung chat, cỡ chữ, giảm chuyển động, ảnh nền (5 mẫu SVG hoặc ảnh tuỳ chọn tự giữ tương phản), font chữ riêng cho 6 khu vực (có preset `Be Vietnam Pro` tối ưu tiếng Việt), và 5 bộ con trỏ chuột có vùng xem trước.
+- Trải nghiệm chat & dev: Markdown có highlight + streaming ổn định, Context Menu theo từng vùng, trình xem & sửa ảnh theo phiên bản (không ghi đè gốc), phát video/mở mô hình 3D/ảnh công cụ do CLI tạo, mascot SVG ở chat mới trống, Right Sidebar có tab **Cây thư mục / Thay đổi** và **Diff Viewer** chỉ đọc (Unified & Side-by-side).
+- Ngữ cảnh & tối ưu quota: đo lường token cục bộ theo lượt (`turn_telemetry`), **Cài đặt ▸ Cá nhân hoá** (`ContextComposer` chỉ chèn ở lượt đầu), **Memory** dài hạn (FTS5 phân tách Toàn cục / Dự án / Chat chung), **RAG** cục bộ trên lịch sử chat, và **Cache** tóm tắt dự án tất định (0 quota).
+- Bí mật & Tích hợp: **SecretStore** mã hoá gắn thiết bị (`safeStorage` + `deviceId`), kết nối **GitHub** (OAuth/Device/PAT + popup quản lý repo/PR/issue/checks), **Vercel** (Sign in with Vercel PKCE + popup deployments/logs/env), **Catalog Plugins / MCP / Hook Recipes** có xem trước quyền & lệnh, **Telegram Worker** trên Windows và **Telegram MCP** tuỳ chọn.
+- Remote & Pipeline (`packages/muse-host`): tách lớp Transport (`StdioTransport` / `WssTransport` pinned TLS), `muse-host` HTTPS/WSS Gateway (đóng gói `.deb`/`.rpm`), kết nối Remote từ **Cài đặt ▸ Runtime**, quản lý Telegram trên Remote Host, và **Pipeline Runner** (`muse exec --json` + gate command).
+- Hỗ trợ Linux (`OS-01`): đường dẫn XDG, cập nhật `.muse-launcher.sh`, target `deb` + `rpm` trong `electron-builder.yml`, ma trận kiểm thử [docs/linux-matrix.md](docs/linux-matrix.md) và CI song song Windows/Ubuntu (`xvfb-run`).
 - CLI trên Docker: `docker compose up -d` trong `docker/`, chọn "CLI trên Docker" trong Cài đặt ▸ CLI/Runtime; dự án đã ghim được mount và đường dẫn được chuyển tự động ([docs/docker.md](docs/docker.md)).
 - Nhật ký mọi lệnh gửi tới CLI, phân loại chỉ đọc / ghi session / ghi cấu hình / dùng model.
 
@@ -70,9 +75,10 @@ npm run gen:msp    # sinh lại src/shared/msp/msp.d.ts từ CLI đang cài
 
 Cấu trúc:
 
-- `src/main` — tiến trình Electron: tìm CLI, chạy `muse serve`, chặn lệnh theo `src/shared/method-policy.ts`, mở terminal, xoá session.
+- `src/main` — tiến trình Electron: tìm CLI, chạy `muse serve`, chặn lệnh theo `src/shared/method-policy.ts`, mở terminal, xoá session, SecretStore, tích hợp GitHub/Vercel/Remote/Pipeline.
 - `src/preload` — cầu nối IPC an toàn.
 - `src/renderer` — giao diện React.
+- `packages/muse-host` — WSS Gateway, chứng chỉ self-signed, Telegram worker/MCP, và cấu hình đóng gói `.deb`/`.rpm`.
 - `build/` — script NSIS của bộ cài và `check-muse.ps1` (kiểm tra CLI trên máy hoặc Docker Desktop, chỉ đọc).
 - `scripts/` — build, sinh icon, smoke MSP, script chụp màn hình bằng provider `echo` (không gọi model).
 - `tests/` — `unit/` (Vitest) và `e2e/` (Playwright; `launch.ts` mở app với hồ sơ, data home và provider `echo` ở thư mục tạm).

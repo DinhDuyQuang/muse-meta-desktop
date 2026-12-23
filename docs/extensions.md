@@ -22,9 +22,9 @@ Các màn hình này trong Cài đặt dùng lệnh một lần của Muse CLI (
 ## MCP
 
 - Danh sách đọc thẳng từ file cấu hình: khoá `mcpServers` trong `~/.config/muse/settings.json` (toàn cục) và trong `<gốc repository>/.mcp.json` (dự án).
-- **Sửa JSON / thêm mới**: soạn object cấu hình của một server rồi bấm **Apply**. Desktop gọi `muse mcp add-json <tên> '<json>' --user|--project`; CLI từ chối nếu cấu hình sai và không đổi file. Khi sửa một server có sẵn, Desktop gỡ bản cũ trước và đặt lại bản cũ nếu CLI từ chối bản mới, nên không mất server nào.
-- MCP nạp khi session bắt đầu, nên sau khi Apply, Desktop kết nối lại Muse CLI để áp dụng ngay (nếu không có lượt chat nào đang chạy).
-- Mẫu có sẵn: Browser MCP, server stdio, server HTTP. Nên giữ `"mode": "optional"` để một server lỗi không chặn Muse khởi động.
+- **Catalog MCP (EXT-02):** lọc theo tên, nhóm và transport (`stdio`, `streamable_http`). Mọi mục trong catalog mặc định `"mode": "optional"` và dùng tham chiếu `${VAR}` (giá trị secret lấy từ **Cài đặt ▸ Bí mật** `mcp.env.<VAR>` khi khởi chạy host).
+- **Sửa JSON / thêm mới:** bộ kiểm tra schema cảnh báo lỗi cấu hình, secret ghi thẳng và `${VAR}` chưa khai báo. Bấm **Apply** để gọi `muse mcp add-json` và kết nối lại Muse CLI.
+- **Thao tác từng server:** hỗ trợ **Bật/Tắt**, **Kiểm tra** (`mcpTest`), **Đăng nhập** (`muse mcp login` cho HTTP/OAuth), **Sửa JSON** và **Xoá**.
 
 ### Browser MCP (điều khiển Chrome)
 
@@ -39,9 +39,12 @@ Cần Node.js 20+ và extension Browser MCP trong Chrome (https://browsermcp.io/
 ## Plugins
 
 - `muse plugins list --json`, `--available`, `muse plugins marketplace list --json`.
-- Thêm marketplace từ link GitHub, `<owner>/<repo>`, git URL hoặc thư mục: `muse plugins marketplace add <tên> <nguồn>`. Sau đó cài từ danh sách "Có thể cài".
-- Cài trực tiếp `<plugin>@<marketplace>` hoặc thư mục plugin; bật, tắt, gỡ, cập nhật marketplace.
+- **Catalog Plugins (EXT-01):** hiển thị nhà phát hành, phiên bản, quyền (`Skills`, `Hooks`, `MCP`, `Lệnh`), phụ thuộc, và cảnh báo **Nguồn lạ** với marketplace chưa cấu hình hoặc thư mục cục bộ.
+- Mặc định tuỳ chọn **Tự bật sau khi cài** được tắt để bạn kiểm tra trước khi bật. Khi bấm **Cập nhật**, hộp thoại xác nhận hiển thị các thay đổi về quyền (`diffPluginPermissions`) trước khi thực thi.
+- Thêm marketplace từ link GitHub, `<owner>/<repo>`, git URL hoặc thư mục: `muse plugins marketplace add <tên> <nguồn>`.
 
 ## Hooks
 
-CLI không có lệnh liệt kê hook ngoài session. Desktop hiện khoá `hooks` của `settings.json` (toàn cục, chỉ đọc), và khi có session đang mở thì hiện toàn bộ hook có hiệu lực (gồm hook của dự án và plugin) qua `hook/list`.
+- **Danh mục Hook Recipes (EXT-03):** cung cấp các mẫu hook chuẩn (`format-on-edit`, `lint-check`, `notify-on-stop`, `git-push-guard`).
+- Khi bấm **Xem trước & Cài**, ứng dụng chỉ hiển thị nguyên văn lệnh shell và JSON cấu hình sẽ ghi (tuyệt đối không chạy lệnh khi xem trước), yêu cầu tick xác nhận đã đọc lệnh và xác nhận rủi ro trước khi ghi atomic vào `settings.json` (toàn cục) hoặc `<dự án>/.muse/hooks.json` (dự án).
+- Hook đã cài hỗ trợ **Bật/Tắt** và **Gỡ** mà không ảnh hưởng tới các hook tuỳ biến khác trong file. Khi có session đang mở, màn hình cũng liệt kê toàn bộ hook có hiệu lực qua `hook/list`.
