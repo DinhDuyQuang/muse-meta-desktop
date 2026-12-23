@@ -333,6 +333,16 @@ export interface HooksSnapshot {
   /** `hooks` member of the user settings.json (read-only view). */
   user: unknown;
   userFile: string;
+  /** `hooks` member of `<project>/.muse/hooks.json` when a project is selected. */
+  project: unknown;
+  projectFile: string | null;
+}
+
+export interface HookRecipeOpRequest {
+  recipeId: string;
+  scope: 'user' | 'project';
+  workspace?: string;
+  enabled?: boolean;
 }
 
 export interface SavedTab {
@@ -843,7 +853,10 @@ export interface MuseApi {
     mcpLogin(name: string, workspace?: string): Promise<OpResult>;
     pluginsList(): Promise<PluginsSnapshot>;
     pluginOp(op: PluginOp): Promise<OpResult>;
-    hooksList(): Promise<HooksSnapshot>;
+    hooksList(workspace?: string): Promise<HooksSnapshot>;
+    hookInstall(req: HookRecipeOpRequest): Promise<OpResult>;
+    hookToggle(req: HookRecipeOpRequest): Promise<OpResult>;
+    hookRemove(req: HookRecipeOpRequest): Promise<OpResult>;
   };
   dialog: {
     pickFolder(): Promise<string | null>;

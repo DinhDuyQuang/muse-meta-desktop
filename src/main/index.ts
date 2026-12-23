@@ -16,12 +16,12 @@ import { exportSession, gitBranch, openTerminal } from './cli-commands';
 import { checkCliUpdate, runCliUpdate } from './cli-update';
 import { HostManager } from './host-manager';
 import { DEFAULT_EFFORT, DEFAULT_MODEL, getPrefs, prefsEvents, setPrefs, userSettingsPath } from './prefs';
-import { hooksList, mcpList, mcpLogin, mcpRemove, mcpSave, mcpTest, mcpToggle, pluginOp, pluginsList, skillRemove, skillSet, skillsInstall, skillsList, skillsPreview } from './cli-admin';
+import { hookInstall, hookRemove, hooksList, hookToggle, mcpList, mcpLogin, mcpRemove, mcpSave, mcpTest, mcpToggle, pluginOp, pluginsList, skillRemove, skillSet, skillsInstall, skillsList, skillsPreview } from './cli-admin';
 import type { MethodClass } from '../shared/method-policy';
 import { BROWSER_MCP, withProvider, type SettingsEdit } from '../shared/cli-settings';
 import { resolveTheme } from '../shared/themes';
 import { redact } from '../shared/redact';
-import type { McpSaveRequest, PluginOp, SkillAction, SkillInstallRequest, SkillRow } from '../shared/ipc';
+import type { HookRecipeOpRequest, McpSaveRequest, PluginOp, SkillAction, SkillInstallRequest, SkillRow } from '../shared/ipc';
 import { listDir, projectIcon, searchFiles } from './files';
 import { gitDiff, gitStatus } from './git';
 import type { GitDiffRequest } from '../shared/diff';
@@ -560,7 +560,16 @@ function registerIpc(): void {
   );
   ipcMain.handle('admin:pluginsList', async () => journal('muse plugins list', 'read', null, async () => pluginsList(await cliNow())));
   ipcMain.handle('admin:pluginOp', async (_e, op: PluginOp) => journal(`muse plugins ${String(op?.op)}`, 'config-write', pluginFacts(op), async () => pluginOp(await cliNow(), op)));
-  ipcMain.handle('admin:hooksList', () => hooksList());
+  ipcMain.handle('admin:hooksList', (_e, ws: unknown) => hooksList(wsOf(ws)));
+  ipcMain.handle('admin:hookInstall', async (_e, req: HookRecipeOpRequest) =>
+    journal('hook.install', 'config-write', { target: `${req.scope}:${req.recipeId}`, details: req.workspace ? [req.workspace] : undefined }, async () => hookInstall(req)),
+  );
+  ipcMain.handle('admin:hookToggle', async (_e, req: HookRecipeOpRequest) =>
+    journal('hook.toggle', 'config-write', { target: `${req.scope}:${req.recipeId}`, details: [req.enabled !== false ? 'enable' : 'disable'] }, async () => hookToggle(req)),
+  );
+  ipcMain.handle('admin:hookRemove', async (_e, req: HookRecipeOpRequest) =>
+    journal('hook.remove', 'config-write', { target: `${req.scope}:${req.recipeId}`, details: req.workspace ? [req.workspace] : undefined }, async () => hookRemove(req)),
+  );
 
   ipcMain.handle('audit:read', (_e, limit: unknown) => ({
     path: auditLog.path,

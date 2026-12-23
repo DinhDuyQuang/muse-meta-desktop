@@ -5,6 +5,7 @@ import { muse } from '../api';
 import { baseName } from '../format';
 import { confirmAction, getState, toast, useStore, type ConfirmSpec } from '../store';
 import { marketplaceSource, mcpDiff, pluginSource, reviewMcp } from '../../shared/extension-risk';
+import { HOOK_RECIPES, listInstalledRecipes, mergeHookRecipe, type HookRecipe } from '../../shared/hook-recipes';
 import { diffPluginPermissions, MCP_CATALOG, parsePluginRecord, validateMcpConfig, type McpCatalogEntry, type McpCategory, type PluginCatalogItem } from '../../shared/extension-catalog';
 import { IconVideo } from './Icons';
 import { StatusChip } from './ui';
@@ -1039,29 +1040,248 @@ function flattenHooks(v: unknown, source: string): HookLine[] {
 }
 
 export function HooksTab() {
+  const [project, setProject, options] = useProjectPick();
   const views = useStore((s) => s.views);
   const [snap, setSnap] = useState<HooksSnapshot | null>(null);
   const [live, setLive] = useState<Array<{ event: string; key: string; handlerKind: string; enabled: boolean }> | null>(null);
+  const [previewRecipe, setPreviewRecipe] = useState<HookRecipe | null>(null);
+  const [scope, setScope] = useState<'user' | 'project'>('user');
+  const [ackCommand, setAckCommand] = useState(false);
+  const [busy, setBusy] = useState('');
   const liveId = Object.values(views).find((v) => v.mode === 'live')?.sessionId;
 
+  const load = async () => {
+    setSnap(await muse.admin.hooksList(project || undefined));
+  };
   useEffect(() => {
-    void muse.admin.hooksList().then(setSnap);
-  }, []);
+    void load();
+  }, [project]);
   useEffect(() => {
     if (!liveId) return setLive(null);
     void muse.msp.call<{ hooks: Array<{ event: string; key: string; handlerKind: string; enabled: boolean }> }>('hook/list', { sessionId: liveId }).then((r) => setLive(r.ok ? r.result.hooks : null));
   }, [liveId]);
 
   const user = snap ? flattenHooks(snap.user, 'Toàn cục') : [];
+  const proj = snap ? flattenHooks(snap.project, 'Dự án') : [];
+  const userRecipes = useMemo(() => listInstalledRecipes(snap?.user), [snap]);
+  const projRecipes = useMemo(() => listInstalledRecipes(snap?.project), [snap]);
+
+  const previewJson = useMemo(() => {
+    if (!previewRecipe) return '';
+    const base = scope === 'project' ? snap?.project : snap?.user;
+    return JSON.stringify(mergeHookRecipe(base, previewRecipe, true), null, 2);
+  }, [previewRecipe, scope, snap]);
+
+  const installRecipe = (recipe: HookRecipe) => {
+    if (scope === 'project' && !project) {
+      toast('Hãy chọn dự án trước khi cài hook cấp dự án.', 'error');
+      return;
+    }
+    const targetFile = scope === 'project' ? snap?.projectFile || '.muse/hooks.json' : snap?.userFile || 'settings.json';
+    confirmAction({
+      title: `Cài hook "${recipe.name}"`,
+      risk: 'execute',
+      body: `Hook sẽ chạy lệnh shell trên máy này ở sự kiện ${recipe.event}.`,
+      provenance: [
+        ['Sự kiện', recipe.matcher ? `${recipe.event} (${recipe.matcher})` : recipe.event],
+        ['Phạm vi', scope === 'project' ? `Dự án ${project}` : 'Toàn cục (settings.json)'],
+        ['File ghi', targetFile],
+      ],
+      permissions: recipe.permissions,
+      warnings: [
+        recipe.riskNote,
+        ...(scope === 'project' ? ['Hook cấp dự án chạy lệnh trong repository này — chỉ cài khi bạn tin tưởng dự án.'] : []),
+      ],
+      details: [`Lệnh sẽ chạy: ${recipe.command}`],
+      confirmLabel: 'Cài hook',
+      onConfirm: async () => {
+        setBusy(recipe.id);
+        try {
+          const r = await muse.admin.hookInstall({ recipeId: recipe.id, scope, workspace: project || undefined, enabled: true });
+          if (!r.ok) toast(r.error || 'Không cài được hook.', 'error');
+          else {
+            toast(r.details?.[0] || 'Đã cài hook.', 'ok');
+            setPreviewRecipe(null);
+            setAckCommand(false);
+            await load();
+          }
+        } finally {
+          setBusy('');
+        }
+      },
+    });
+  };
+
+  const toggleRecipe = async (recipeId: string, s: 'user' | 'project', enabled: boolean) => {
+    setBusy(`${s}:${recipeId}`);
+    try {
+      const r = await muse.admin.hookToggle({ recipeId, scope: s, workspace: project || undefined, enabled });
+      if (!r.ok) toast(r.error || 'Không đổi được trạng thái hook.', 'error');
+      else toast(r.details?.[0] || 'Đã cập nhật hook.', 'ok');
+      await load();
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const removeRecipe = (recipeId: string, s: 'user' | 'project') => {
+    confirm(
+      'Gỡ hook recipe',
+      `Xoá hook "${recipeId}" khỏi ${s === 'project' ? snap?.projectFile || '.muse/hooks.json' : snap?.userFile || 'settings.json'}?`,
+      'Gỡ',
+      async () => {
+        setBusy(`${s}:${recipeId}`);
+        try {
+          const r = await muse.admin.hookRemove({ recipeId, scope: s, workspace: project || undefined });
+          if (!r.ok) toast(r.error || 'Không gỡ được hook.', 'error');
+          else toast(r.details?.[0] || 'Đã gỡ hook.', 'ok');
+          await load();
+        } finally {
+          setBusy('');
+        }
+      },
+      true,
+    );
+  };
+
   return (
     <div className="ext-tab">
+      <div className="row gap wrap between">
+        <ProjectSelect value={project} onChange={setProject} options={options} />
+        <button className="btn ghost small" onClick={() => void load()}>
+          Tải lại
+        </button>
+      </div>
       <p className="small muted">
-        Hook chạy lệnh của bạn ở các mốc như trước/sau khi gọi công cụ. Hook toàn cục nằm trong khoá <code>hooks</code> của <code>{snap?.userFile}</code>; plugin cũng có thể thêm hook.
+        Hook chạy lệnh shell ở các mốc như trước/sau khi gọi công cụ. Hook toàn cục nằm trong khoá <code>hooks</code> của <code>{snap?.userFile}</code>; hook dự án nằm trong <code>{snap?.projectFile || '<project>/.muse/hooks.json'}</code>.
       </p>
-      <h4>Hook toàn cục ({user.length})</h4>
+
+      <h4>Danh mục Hook Recipes</h4>
       <div className="ext-list">
-        {snap && user.length === 0 && <p className="small muted">Chưa có hook nào trong settings.json.</p>}
-        {user.map((h, i) => (
+        {HOOK_RECIPES.map((recipe) => (
+          <div key={recipe.id} className="ext-row">
+            <div className="ext-main">
+              <div className="row gap wrap">
+                <strong>{recipe.name}</strong>
+                <span className="pill">{recipe.event}</span>
+                {recipe.matcher && <span className="pill">{recipe.matcher}</span>}
+              </div>
+              <div className="small muted">{recipe.description}</div>
+              <div className="small mono muted ellipsis" title={recipe.command}>
+                {recipe.command}
+              </div>
+            </div>
+            <div className="ext-actions">
+              <button
+                className="btn tiny primary"
+                onClick={() => {
+                  setPreviewRecipe(recipe);
+                  setScope('user');
+                  setAckCommand(false);
+                }}
+              >
+                Xem trước &amp; Cài
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {previewRecipe && (
+        <div className="card editor-card">
+          <div className="card-head row between">
+            <strong>Xem trước Hook: {previewRecipe.name}</strong>
+            <button className="btn tiny ghost" onClick={() => setPreviewRecipe(null)}>
+              Đóng
+            </button>
+          </div>
+          <p className="small muted">Chế độ xem trước chỉ hiển thị lệnh và cấu hình sẽ ghi — tuyệt đối không chạy lệnh này.</p>
+          <div className="row gap wrap">
+            <div className="segmented" role="radiogroup" aria-label="Phạm vi hook">
+              <button className={scope === 'user' ? 'on' : ''} onClick={() => setScope('user')}>
+                Toàn cục (mặc định)
+              </button>
+              <button className={scope === 'project' ? 'on' : ''} onClick={() => setScope('project')} disabled={!project} title={project || 'Chọn dự án ở trên'}>
+                Dự án (.muse/hooks.json)
+              </button>
+            </div>
+            <span className="small mono muted ellipsis">{scope === 'project' ? snap?.projectFile : snap?.userFile}</span>
+          </div>
+          <div className="small">
+            <strong>Lệnh shell sẽ chạy:</strong>
+            <pre className="output small">{previewRecipe.command}</pre>
+          </div>
+          <div className="small warn">{previewRecipe.riskNote}</div>
+          <details className="raw">
+            <summary className="small">Xem JSON cấu hình sẽ ghi</summary>
+            <pre className="output small">{previewJson}</pre>
+          </details>
+          <label className="check small">
+            <input type="checkbox" checked={ackCommand} onChange={(e) => setAckCommand(e.target.checked)} /> Tôi đã đọc kỹ lệnh shell sẽ chạy và chấp nhận quyền thực thi.
+          </label>
+          <div className="row gap">
+            <button className="btn" onClick={() => setPreviewRecipe(null)}>
+              Huỷ
+            </button>
+            <button className="btn primary" disabled={!ackCommand || !!busy} onClick={() => installRecipe(previewRecipe)}>
+              {busy === previewRecipe.id ? 'Đang cài…' : 'Cài hook'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {(userRecipes.length > 0 || projRecipes.length > 0) && (
+        <>
+          <h4>Hook Recipes đã cài</h4>
+          <div className="ext-list">
+            {userRecipes.map((h) => (
+              <div key={`user:${h.recipeId}`} className={`ext-row ${h.enabled ? '' : 'off'}`}>
+                <div className="ext-main">
+                  <div className="row gap">
+                    <strong>{h.recipeId}</strong>
+                    <span className="pill scope-user">Toàn cục</span>
+                    <span className="pill">{h.event}</span>
+                  </div>
+                  <div className="small mono muted ellipsis">{h.command}</div>
+                </div>
+                <div className="ext-actions">
+                  <button className="btn tiny" disabled={!!busy} onClick={() => void toggleRecipe(h.recipeId, 'user', !h.enabled)}>
+                    {h.enabled ? 'Tắt' : 'Bật'}
+                  </button>
+                  <button className="btn tiny danger ghost" disabled={!!busy} onClick={() => removeRecipe(h.recipeId, 'user')}>
+                    Gỡ
+                  </button>
+                </div>
+              </div>
+            ))}
+            {projRecipes.map((h) => (
+              <div key={`proj:${h.recipeId}`} className={`ext-row ${h.enabled ? '' : 'off'}`}>
+                <div className="ext-main">
+                  <div className="row gap">
+                    <strong>{h.recipeId}</strong>
+                    <span className="pill scope-project">Dự án</span>
+                    <span className="pill">{h.event}</span>
+                  </div>
+                  <div className="small mono muted ellipsis">{h.command}</div>
+                </div>
+                <div className="ext-actions">
+                  <button className="btn tiny" disabled={!!busy} onClick={() => void toggleRecipe(h.recipeId, 'project', !h.enabled)}>
+                    {h.enabled ? 'Tắt' : 'Bật'}
+                  </button>
+                  <button className="btn tiny danger ghost" disabled={!!busy} onClick={() => removeRecipe(h.recipeId, 'project')}>
+                    Gỡ
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      <h4>Tất cả Hook đã cấu hình ({user.length + proj.length})</h4>
+      <div className="ext-list">
+        {snap && user.length + proj.length === 0 && <p className="small muted">Chưa có hook nào trong settings.json hoặc .muse/hooks.json.</p>}
+        {[...user, ...proj].map((h, i) => (
           <div key={i} className={`ext-row ${h.enabled ? '' : 'off'}`}>
             <div className="ext-main">
               <div className="row gap">

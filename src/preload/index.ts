@@ -63,7 +63,10 @@ const api: MuseApi = {
     mcpLogin: (name, ws) => ipcRenderer.invoke('admin:mcpLogin', name, ws),
     pluginsList: () => ipcRenderer.invoke('admin:pluginsList'),
     pluginOp: (op) => ipcRenderer.invoke('admin:pluginOp', op),
-    hooksList: () => ipcRenderer.invoke('admin:hooksList'),
+    hooksList: (ws) => ipcRenderer.invoke('admin:hooksList', ws),
+    hookInstall: (req) => ipcRenderer.invoke('admin:hookInstall', req),
+    hookToggle: (req) => ipcRenderer.invoke('admin:hookToggle', req),
+    hookRemove: (req) => ipcRenderer.invoke('admin:hookRemove', req),
   },
   dialog: {
     pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),

@@ -1,11 +1,12 @@
 import { shell } from 'electron';
 import { execFile } from 'node:child_process';
-import { createWriteStream, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createWriteStream, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type {
   CliInfo,
+  HookRecipeOpRequest,
   HooksSnapshot,
   McpEntry,
   McpSaveRequest,
@@ -21,6 +22,7 @@ import type {
   SkillsSnapshot,
 } from '../shared/ipc';
 import { readCliFilesNow } from './cli-files';
+import { HOOK_RECIPES, mergeHookRecipe, removeHookRecipe, toggleHookRecipe } from '../shared/hook-recipes';
 import { failText, parseJsonOut, runMuse, type RunResult } from './cli-run';
 import { copyIntoContainer, fromContainer } from './docker';
 import type { TempFileManager, TempTask } from './temp-manager';
@@ -529,7 +531,65 @@ export async function pluginOp(cli: CliInfo, op: PluginOp): Promise<OpResult> {
   return ok();
 }
 
-export async function hooksList(): Promise<HooksSnapshot> {
+export async function hooksList(ws?: string): Promise<HooksSnapshot> {
   const files = await readCliFilesNow();
-  return { user: (files.settings as Record<string, unknown> | null)?.hooks ?? null, userFile: files.settingsPath };
+  const projectFile = ws && isDir(ws) ? join(resolve(ws), '.muse', 'hooks.json') : null;
+  const projectDoc = projectFile ? readJson(projectFile) : null;
+  const projectHooks = projectDoc ? (projectDoc.hooks ?? projectDoc) : null;
+  return {
+    user: (files.settings as Record<string, unknown> | null)?.hooks ?? null,
+    userFile: files.settingsPath,
+    project: projectHooks,
+    projectFile,
+  };
+}
+
+function writeJsonAtomic(filePath: string, data: unknown): void {
+  mkdirSync(dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
+  writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
+  renameSync(tmp, filePath);
+}
+
+async function mutateHooksFile(
+  req: HookRecipeOpRequest,
+  transform: (currentHooks: unknown) => Record<string, unknown>,
+  label: string,
+): Promise<OpResult> {
+  const scope = req.scope === 'project' ? 'project' : 'user';
+  if (scope === 'project') {
+    if (!req.workspace || !isDir(req.workspace)) {
+      return fail('Chưa chọn thư mục dự án hợp lệ.');
+    }
+    const file = join(resolve(req.workspace), '.muse', 'hooks.json');
+    const curDoc = readJson(file) ?? {};
+    const nextHooks = transform(curDoc.hooks ?? curDoc);
+    const nextDoc = 'hooks' in curDoc || Object.keys(curDoc).length === 0 ? { ...curDoc, hooks: nextHooks } : nextHooks;
+    writeJsonAtomic(file, nextDoc);
+    return ok([`${label} tại ${file}`]);
+  }
+  const files = await readCliFilesNow();
+  const file = files.settingsPath;
+  const curDoc = readJson(file) ?? {};
+  const nextHooks = transform(curDoc.hooks);
+  writeJsonAtomic(file, { ...curDoc, hooks: nextHooks });
+  return ok([`${label} tại ${file}`]);
+}
+
+export async function hookInstall(req: HookRecipeOpRequest): Promise<OpResult> {
+  const recipe = HOOK_RECIPES.find((r) => r.id === req.recipeId);
+  if (!recipe) return fail('Không tìm thấy hook recipe.');
+  return mutateHooksFile(req, (cur) => mergeHookRecipe(cur, recipe, req.enabled !== false), `Đã cài hook "${recipe.name}"`);
+}
+
+export async function hookToggle(req: HookRecipeOpRequest): Promise<OpResult> {
+  return mutateHooksFile(
+    req,
+    (cur) => toggleHookRecipe(cur, req.recipeId, req.enabled !== false),
+    req.enabled !== false ? `Đã bật hook ${req.recipeId}` : `Đã tắt hook ${req.recipeId}`,
+  );
+}
+
+export async function hookRemove(req: HookRecipeOpRequest): Promise<OpResult> {
+  return mutateHooksFile(req, (cur) => removeHookRecipe(cur, req.recipeId), `Đã gỡ hook ${req.recipeId}`);
 }
