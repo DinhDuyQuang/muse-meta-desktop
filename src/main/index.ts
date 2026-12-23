@@ -1076,6 +1076,36 @@ function registerIpc(): void {
       return { ok: false };
     }
   });
+  ipcMain.handle('appearance:importCursor', async (_e, role: unknown) => {
+    const r = await dialog.showOpenDialog(win!, {
+      title: `Chọn con trỏ cho ${String(role ?? 'default')} (PNG/SVG/CUR, ≤ 128 KB, ≤ 128×128)`,
+      properties: ['openFile'],
+      filters: [{ name: 'Con trỏ', extensions: ['png', 'svg', 'cur'] }],
+    });
+    if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true };
+    const src = r.filePaths[0];
+    const st = statSync(src);
+    if (st.size <= 0 || st.size > 128 * 1024) return { ok: false, error: 'File con trỏ phải ≤ 128 KB.' };
+    const ext = extname(src).toLowerCase();
+    if (ext === '.svg') {
+      const svg = readFileSync(src, 'utf8');
+      const dir = dataPath('cursors');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, `cursor-${Date.now()}.svg`), svg, 'utf8');
+      return { ok: true, dataUrl: `data:image/svg+xml;utf8,${encodeURIComponent(svg)}` };
+    }
+    const img = nativeImage.createFromPath(src);
+    const sz = img.getSize();
+    if (img.isEmpty() || sz.width > 128 || sz.height > 128) {
+      return { ok: false, error: 'Kích thước con trỏ phải ≤ 128×128 px.' };
+    }
+    const buf = readFileSync(src);
+    const dir = dataPath('cursors');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `cursor-${Date.now()}${ext}`), buf);
+    const mime = ext === '.cur' ? 'image/x-icon' : 'image/png';
+    return { ok: true, dataUrl: `data:${mime};base64,${buf.toString('base64')}` };
+  });
 
   // "Từ máy tính…" of the composer: the picks go into the Library first; the chat references them (LIB-02).
   ipcMain.handle('dialog:pickAttachment', async () => {

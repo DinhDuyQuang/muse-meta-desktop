@@ -28,6 +28,7 @@ import type { RemoteHost, RemotePrefs, RemoteProbeResult } from './remote';
 import type { PipelineJob, PipelineStartRequest } from './pipeline';
 import type { BackgroundPrefs } from './background';
 import type { FontPrefs } from './fonts';
+import type { CursorPrefs, CursorRole } from './cursors';
 
 export type { GitChangeEntry, GitChangeGroup, GitChangeItem, GitFileKind, GitGroupKey, GitStatusResult, GitStatusState } from './git';
 export type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow };
@@ -139,6 +140,8 @@ export interface DesktopPrefs {
   background?: BackgroundPrefs;
   /** Per-area typography settings (UI-02). */
   fonts?: FontPrefs;
+  /** Custom SVG/raster cursor pack inside the app window (UI-03). */
+  cursors?: CursorPrefs;
   /** Last subscription-usage observation the host reported (display cache). */
   lastUsage: unknown | null;
   fontScale: number;
@@ -1043,6 +1046,7 @@ export interface MuseApi {
   appearance: {
     importBackground(): Promise<{ ok: boolean; fileName?: string; dataUrl?: string; error?: string; canceled?: boolean }>;
     removeBackground(fileName: string): Promise<{ ok: boolean }>;
+    importCursor(role: CursorRole): Promise<{ ok: boolean; dataUrl?: string; error?: string; canceled?: boolean }>;
   };
   docker: {
     /** Engine, container and mounts (read-only `docker version` / `docker inspect`). */

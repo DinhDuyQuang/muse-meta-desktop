@@ -2,6 +2,18 @@
   position: relative;
   display: flex;
   height: 100%;
+  cursor: var(--cursor-default, default);
+}
+
+.app button,
+.app a,
+.app [role='button'] {
+  cursor: var(--cursor-pointer, pointer);
+}
+
+.app input[type='text'],
+.app textarea {
+  cursor: var(--cursor-text, text);
 }
 
 .app-bg-layer {

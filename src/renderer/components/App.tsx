@@ -4,6 +4,7 @@ import { ExplorerPanel } from './FileExplorer';
 import { applyPalette, resolveTheme } from '../themes';
 import { computeSafeOverlay, resolveBackgroundUrl, sanitizeBackgroundPrefs } from '../../shared/background';
 import { fontCssVars, sanitizeFontPrefs } from '../../shared/fonts';
+import { cursorCssVars, DEFAULT_CURSOR_PREFS } from '../../shared/cursors';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { TabBar } from './TabBar';
@@ -74,6 +75,7 @@ export function App() {
   const reduceMotion = useStore((s) => s.prefs?.reduceMotion ?? false);
   const bgPrefs = useStore((s) => s.prefs?.background);
   const fontPrefs = useStore((s) => s.prefs?.fonts);
+  const cursorPrefs = useStore((s) => s.prefs?.cursors ?? DEFAULT_CURSOR_PREFS);
   const tuiTheme = useStore((s) => s.cliFiles?.tuiTheme ?? null);
   const systemDark = useSyncExternalStore(subscribeDark, () => darkQuery.matches);
   useExplorerShortcut();
@@ -91,9 +93,10 @@ export function App() {
 
   const bg = bgPrefs?.enabled ? sanitizeBackgroundPrefs(bgPrefs) : null;
   const safeOverlay = bg ? computeSafeOverlay(bg.overlay, bg.opacity, !resolvedPalette.light) : 0;
+  const cursorVars = cursorCssVars(cursorPrefs);
 
   return (
-    <div className="app">
+    <div className="app" style={cursorVars as React.CSSProperties}>
       {bg && (
         <div className="app-bg-layer" aria-hidden="true">
           <div

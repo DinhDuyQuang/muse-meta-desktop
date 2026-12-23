@@ -4,6 +4,7 @@ import type { TelegramWorkerStatus } from '../../shared/telegram';
 import type { RemoteHost, RemoteProbeResult } from '../../shared/remote';
 import { BACKGROUND_PRESETS, computeSafeOverlay, DEFAULT_BACKGROUND, resolveBackgroundUrl, sanitizeBackgroundPrefs } from '../../shared/background';
 import { DEFAULT_FONT_PREFS, FONT_AREAS, FONT_FAMILY_CHOICES, FONT_PRESETS, sanitizeFontPrefs, type FontArea } from '../../shared/fonts';
+import { CURSOR_PACKS, cursorCssVars, DEFAULT_CURSOR_PREFS, type CursorPrefs } from '../../shared/cursors';
 import { isMounted, toContainer } from '../../shared/path-map';
 import type { ReasoningEffort, Session, SessionLimits } from '../../shared/msp/msp';
 import { hostPosture, projectTrust, type SandboxState, type TrustState } from '../../shared/permissions';
@@ -484,7 +485,102 @@ function AppearanceTab() {
 
       <BackgroundSection />
       <FontSection />
+      <CursorSection />
     </div>
+  );
+}
+
+function CursorSection() {
+  const saved = useStore((s) => s.prefs?.cursors ?? DEFAULT_CURSOR_PREFS);
+  const [draft, setDraft] = useState<CursorPrefs>(saved);
+  useEffect(() => {
+    setDraft(saved);
+  }, [saved]);
+
+  const previewVars = cursorCssVars({ ...draft, enabled: draft.packId !== 'none' });
+
+  return (
+    <>
+      <h3 className="settings-sub">Bộ con trỏ chuột (trong cửa sổ app)</h3>
+      <div className="settings-group">
+        <div className="row gap-sm wrap">
+          <button
+            type="button"
+            className={`btn small ${draft.packId === 'none' ? 'primary' : ''}`}
+            onClick={() => setDraft({ enabled: false, packId: 'none' })}
+          >
+            Mặc định hệ thống
+          </button>
+          {CURSOR_PACKS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`btn small ${draft.packId === p.id ? 'primary' : ''}`}
+              onClick={() => setDraft({ ...draft, enabled: true, packId: p.id })}
+            >
+              {p.name}
+            </button>
+          ))}
+        </div>
+        <div
+          className="mem-card"
+          style={{
+            ...(previewVars as Record<string, string>),
+            cursor: previewVars['--cursor-default'] || 'default',
+          }}
+        >
+          <strong className="small">Vùng xem trước (di chuột vào từng mục bên dưới)</strong>
+          <div className="row gap-sm wrap">
+            <span className="pill" style={{ cursor: previewVars['--cursor-pointer'] || 'pointer' }}>Nút bấm (pointer)</span>
+            <span className="pill" style={{ cursor: previewVars['--cursor-text'] || 'text' }}>Vùng chữ (text)</span>
+            <span className="pill" style={{ cursor: previewVars['--cursor-grab'] || 'grab' }}>Kéo thả (grab)</span>
+            <span className="pill" style={{ cursor: previewVars['--cursor-wait'] || 'wait' }}>Đang chờ (wait)</span>
+            <span className="pill" style={{ cursor: previewVars['--cursor-resize'] || 'ew-resize' }}>Đổi cỡ (resize)</span>
+          </div>
+        </div>
+        <div className="row gap-sm wrap">
+          <button
+            type="button"
+            className="btn small"
+            onClick={async () => {
+              const r = await muse.appearance.importCursor('default');
+              if (r.canceled) return;
+              if (!r.ok || !r.dataUrl) toast(r.error || 'Không nhập được con trỏ.', 'error');
+              else {
+                setDraft({
+                  ...draft,
+                  enabled: true,
+                  packId: draft.packId === 'none' ? CURSOR_PACKS[0].id : draft.packId,
+                  custom: { ...draft.custom, default: { dataUrl: r.dataUrl, hotX: 4, hotY: 4 } },
+                });
+              }
+            }}
+          >
+            Nhập file con trỏ tuỳ chọn (≤128 KB)…
+          </button>
+          <button
+            type="button"
+            className="btn small primary"
+            onClick={() => void updatePrefs({ cursors: draft }).then(() => toast('Đã áp dụng bộ con trỏ.', 'ok'))}
+          >
+            Áp dụng
+          </button>
+          <button type="button" className="btn small" onClick={() => setDraft(saved)}>
+            Huỷ
+          </button>
+          <button
+            type="button"
+            className="btn small ghost"
+            onClick={() => {
+              setDraft(DEFAULT_CURSOR_PREFS);
+              void updatePrefs({ cursors: DEFAULT_CURSOR_PREFS });
+            }}
+          >
+            Khôi phục mặc định
+          </button>
+        </div>
+      </div>
+    </>
   );
 }
 

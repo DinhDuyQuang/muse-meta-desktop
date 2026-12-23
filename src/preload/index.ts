@@ -196,6 +196,7 @@ const api: MuseApi = {
   appearance: {
     importBackground: () => ipcRenderer.invoke('appearance:importBackground'),
     removeBackground: (fileName) => ipcRenderer.invoke('appearance:removeBackground', fileName),
+    importCursor: (role) => ipcRenderer.invoke('appearance:importCursor', role),
   },
   voice: {
     transcribe: (wav) => ipcRenderer.invoke('voice:transcribe', wav),
