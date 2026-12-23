@@ -2,7 +2,7 @@
 
 Muse Desktop là ứng dụng giao diện (Windows & Linux) cho **Muse Code CLI**. CLI vẫn là thành phần thực thi chính; ứng dụng chỉ thêm lớp giao diện và dùng chung cấu hình, session với CLI. Bạn vẫn chạy `muse` trong CMD/PowerShell/Terminal như trước.
 
-Phiên bản mục tiêu trên nhánh nâng cấp: **0.11.0** (đã kiểm thử với Muse Code CLI 1.5.1 / 1.5.4, hỗ trợ từ 1.4.28). Thay đổi từng bản: [CHANGELOG.md](CHANGELOG.md). Kế hoạch v0.5 → v0.11 và tiến độ: [docs/plan-v0.5/](docs/plan-v0.5/plan.md).
+Phiên bản hiện tại: **0.11.0** (đã kiểm thử với Muse Code CLI 1.5.1 / 1.5.4, hỗ trợ từ 1.4.28). Thay đổi từng bản: [CHANGELOG.md](CHANGELOG.md). Kế hoạch v0.5 → v0.11 và tiến độ: [docs/plan-v0.5/](docs/plan-v0.5/plan.md).
 
 ## Cài đặt
 
