@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 40
-- **Trạng thái:** Phase 4 đang làm, Task 39 xong, tiếp theo Task 40
-- **Commit cuối:** Task 39 (xem bảng)
+- **Task hiện tại:** 41
+- **Trạng thái:** Phase 4 đang làm, Task 40 xong, tiếp theo Task 41
+- **Commit cuối:** Task 40 (xem bảng)
 
 ## Đang dở
 
@@ -68,7 +68,7 @@ _(không có)_
 | 37 | Kết nối GitHub | 4 | done | (commit "feat: GitHub OAuth/Device/PAT connection and management popup (INT-01)") | `npm test`: 49 file, 722 test pass (2 test mới trong `github-service.test.ts`: OAuth Web Flow loopback+PKCE+state, Device Flow tự chép mã, PAT, hết hạn 401, ngắt kết nối); `npm run build`: pass |
 | 38 | Quản lý GitHub | 4 | done | (cùng commit Task 37) | `GitHubPopup.tsx` (repo, branch, commit, PR, issue, checks, clone về máy, merge PR/đóng issue qua `confirmAction` + audit), kiểm tra API trên server giả trong `github-service.test.ts` |
 | 39 | Vercel | 4 | done | (commit "feat: Sign in with Vercel (PKCE) and Vercel management popup (INT-02)") | `npm test`: 50 file, 723 test pass (1 test mới trong `vercel-service.test.ts`: OAuth PKCE S256 không client secret, xoay vòng refresh token khi 401, kiểm tra REST API projects, `listEnvVars` luôn che `maskedValue`, redeploy + revoke token khi ngắt kết nối); `npm run build`: pass |
-| 40 | Catalog Plugins | 4 | todo | | |
+| 40 | Catalog Plugins | 4 | done | (commit "feat: plugin catalog metadata, unknown-source warnings, permission diff on update (EXT-01)") | `npm test`: 51 file, 726 test pass (3 test mới trong `extension-catalog.test.ts`: `parsePluginRecord` đọc publisher/version/permissions/dependencies, `isUnknownPluginSource` cảnh báo marketplace lạ hoặc thư mục cục bộ, `diffPluginPermissions` so thay đổi quyền trước khi cập nhật; `autoEnable` mặc định tắt khi cài); `npm run build`: pass |
 | 41 | Catalog MCP | 4 | todo | | |
 | 42 | Hook recipes | 4 | todo | | |
 | 43 | Telegram worker (Windows) | 4 | todo | | |

@@ -324,7 +324,7 @@ export interface PluginsSnapshot {
 }
 
 export type PluginOp =
-  | { op: 'install'; target: string }
+  | { op: 'install'; target: string; autoEnable?: boolean }
   | { op: 'enable' | 'disable' | 'remove' | 'update'; id: string }
   | { op: 'marketplaceAdd'; name: string; source: string }
   | { op: 'marketplaceUpdate' | 'marketplaceRemove'; name: string };

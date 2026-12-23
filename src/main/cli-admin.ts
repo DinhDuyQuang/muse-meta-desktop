@@ -476,7 +476,19 @@ export async function pluginOp(cli: CliInfo, op: PluginOp): Promise<OpResult> {
       return fail('Thao tác không hợp lệ.');
   }
   const r = await runMuse(cli, args, { timeoutMs: 300_000 });
-  return r.code === 0 ? ok() : fail(failText(r));
+  if (r.code !== 0) return fail(failText(r));
+  if (op.op === 'install' && op.autoEnable === false) {
+    const parsed = parseJsonOut<{ id?: string; plugin?: { id?: string } }>(r);
+    const installedId = parsed?.id || parsed?.plugin?.id || op.target.trim().split('@')[0];
+    if (installedId && PLUGIN_ID.test(installedId)) {
+      const dis = await runMuse(cli, ['plugins', 'disable', installedId, '--json'], { timeoutMs: 60_000 });
+      if (dis.code !== 0) {
+        return ok([`Đã cài ${installedId} nhưng chưa tự tắt được: ${failText(dis)}`]);
+      }
+      return ok([`Đã cài ${installedId} ở trạng thái tắt (chưa tự bật).`]);
+    }
+  }
+  return ok();
 }
 
 export async function hooksList(): Promise<HooksSnapshot> {

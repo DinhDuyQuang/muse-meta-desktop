@@ -5,6 +5,7 @@ import { muse } from '../api';
 import { baseName } from '../format';
 import { confirmAction, getState, toast, useStore, type ConfirmSpec } from '../store';
 import { marketplaceSource, mcpDiff, pluginSource, reviewMcp } from '../../shared/extension-risk';
+import { diffPluginPermissions, parsePluginRecord, type PluginCatalogItem } from '../../shared/extension-catalog';
 import { IconVideo } from './Icons';
 import { StatusChip } from './ui';
 
@@ -592,6 +593,8 @@ export function PluginsTab() {
   const [busy, setBusy] = useState('');
   const [market, setMarket] = useState({ name: '', source: '' });
   const [target, setTarget] = useState('');
+  const [q, setQ] = useState('');
+  const [autoEnable, setAutoEnable] = useState(false);
 
   const load = async () => setSnap(await muse.admin.pluginsList());
   useEffect(() => {
@@ -603,7 +606,7 @@ export function PluginsTab() {
     try {
       const r = await muse.admin.pluginOp(op);
       if (!r.ok) toast(r.error || 'Thao tác thất bại.', 'error');
-      else toast(okText, 'ok');
+      else toast(r.details?.[0] || okText, 'ok');
       await load();
       return r.ok;
     } finally {
@@ -618,10 +621,37 @@ export function PluginsTab() {
     return m.source && typeof m.source === 'object' ? str((m.source as any).path || (m.source as any).url || (m.source as any).repo) : str(m.source);
   };
 
-  const confirmInstall = (t: string, key: string, version = '', onDone?: () => void) => {
+  const installedItems = useMemo(() => {
+    const markets = snap?.marketplaces ?? [];
+    const needle = q.trim().toLowerCase();
+    return (snap?.plugins ?? [])
+      .map((p) => parsePluginRecord(p, markets))
+      .filter((item) => !needle || `${item.id} ${item.name} ${item.publisher} ${item.description}`.toLowerCase().includes(needle));
+  }, [snap, q]);
+
+  const availableItems = useMemo(() => {
+    const markets = snap?.marketplaces ?? [];
+    const needle = q.trim().toLowerCase();
+    return (snap?.available ?? [])
+      .map((p) => parsePluginRecord(p, markets))
+      .filter((item) => !needle || `${item.id} ${item.name} ${item.publisher} ${item.marketplace} ${item.description}`.toLowerCase().includes(needle));
+  }, [snap, q]);
+
+  const confirmInstall = (t: string, key: string, item?: PluginCatalogItem, onDone?: () => void) => {
     const src = pluginSource(t);
-    const market = src.kind === 'marketplace' ? t.slice(t.lastIndexOf('@') + 1) : '';
-    const marketSrc = market ? marketOf(market) : '';
+    const mk = item?.marketplace || (src.kind === 'marketplace' ? t.slice(t.lastIndexOf('@') + 1) : '');
+    const marketSrc = mk ? marketOf(mk) : '';
+    const warnings: string[] = [];
+    if (src.kind === 'local') warnings.push('Cài từ thư mục cục bộ: không qua marketplace, Desktop không xác minh được người phát hành.');
+    else if (src.kind === 'unknown') warnings.push('Không rõ marketplace của plugin này.');
+    else if (mk && !marketSrc) warnings.push(`Marketplace "${mk}" chưa có trong danh sách đã thêm.`);
+    if (item?.warnings.length) {
+      for (const w of item.warnings) if (!warnings.includes(w)) warnings.push(w);
+    }
+    if (!autoEnable) {
+      warnings.push('Plugin sẽ được cài ở trạng thái TẮT; bạn cần bấm Bật riêng sau khi kiểm tra.');
+    }
+
     confirmAction({
       title: 'Cài plugin',
       risk: 'execute',
@@ -629,20 +659,40 @@ export function PluginsTab() {
       provenance: [
         ['Plugin', t],
         ['Nguồn', src.label],
+        ...(item?.publisher ? ([['Nhà phát hành', item.publisher]] as Array<[string, string]>) : []),
         ...(marketSrc ? ([['Marketplace', marketSrc]] as Array<[string, string]>) : []),
-        ...(version ? ([['Phiên bản', version]] as Array<[string, string]>) : []),
+        ...(item?.version ? ([['Phiên bản', item.version]] as Array<[string, string]>) : []),
+        ...(item?.dependencies.length ? ([['Phụ thuộc', item.dependencies.join(', ')]] as Array<[string, string]>) : []),
       ],
-      permissions: PLUGIN_PERMISSIONS,
-      warnings:
-        src.kind === 'local'
-          ? ['Cài từ thư mục cục bộ: không qua marketplace, Desktop không xác minh được người phát hành.']
-          : src.kind === 'unknown'
-            ? ['Không rõ marketplace của plugin này.']
-            : market && !marketSrc
-              ? [`Marketplace "${market}" chưa có trong danh sách đã thêm.`]
-              : undefined,
+      permissions: item?.permissions.length ? item.permissions : PLUGIN_PERMISSIONS,
+      warnings: warnings.length ? warnings : undefined,
       confirmLabel: 'Cài plugin',
-      onConfirm: () => void run(key, { op: 'install', target: t }, 'Đã cài plugin.').then((ok) => ok && onDone?.()),
+      onConfirm: () => void run(key, { op: 'install', target: t, autoEnable }, 'Đã cài plugin.').then((ok) => ok && onDone?.()),
+    });
+  };
+
+  const confirmUpdate = (item: PluginCatalogItem) => {
+    const avail = availableItems.find((a) => a.name === item.name || a.id === item.id);
+    const permDiff = avail ? diffPluginPermissions(item.permissions, avail.permissions) : { added: [], removed: [] };
+    const details = [
+      ...(avail?.version ? [`Phiên bản: ${item.version || '?'} → ${avail.version}`] : []),
+      ...permDiff.added.map((p) => `+ Quyền mới: ${p}`),
+      ...permDiff.removed.map((p) => `- Bỏ quyền: ${p}`),
+    ];
+    confirmAction({
+      title: `Cập nhật plugin ${item.id}`,
+      risk: 'execute',
+      body: 'Kiểm tra thay đổi quyền và phiên bản trước khi cập nhật plugin.',
+      provenance: [
+        ['Plugin', item.id],
+        ['Nhà phát hành', item.publisher],
+        ...(item.source ? ([['Nguồn', item.source]] as Array<[string, string]>) : []),
+      ],
+      permissions: avail?.permissions.length ? avail.permissions : item.permissions,
+      warnings: permDiff.added.length ? ['Bản cập nhật có thêm quyền mới.'] : undefined,
+      details: details.length ? details : ['Không có thay đổi quyền được khai báo.'],
+      confirmLabel: 'Cập nhật',
+      onConfirm: () => void run(`u:${item.id}`, { op: 'update', id: item.id }, 'Đã cập nhật plugin.'),
     });
   };
 
@@ -684,29 +734,44 @@ export function PluginsTab() {
         </div>
         <div className="row gap">
           <input className="input grow" placeholder="Cài trực tiếp: <plugin>@<marketplace> hoặc C:\đường\dẫn\plugin" value={target} onChange={(e) => setTarget(e.target.value)} spellCheck={false} />
-          <button className="btn" disabled={!target.trim() || !!busy} onClick={() => confirmInstall(target.trim(), 'install', '', () => setTarget(''))}>
+          <button className="btn" disabled={!target.trim() || !!busy} onClick={() => confirmInstall(target.trim(), 'install', undefined, () => setTarget(''))}>
             {busy === 'install' ? 'Đang cài…' : 'Cài plugin'}
           </button>
         </div>
+        <div className="row gap wrap between">
+          <label className="check small">
+            <input type="checkbox" checked={autoEnable} onChange={(e) => setAutoEnable(e.target.checked)} /> Tự bật sau khi cài (mặc định tắt để kiểm tra trước)
+          </label>
+          <input className="input" placeholder="Tìm plugin…" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
       </div>
       {snap && !snap.ok && <p className="error-text small">{snap.error}</p>}
-      <h4>Đã cài ({snap?.plugins.length ?? '…'})</h4>
+      <h4>Đã cài ({installedItems.length})</h4>
       <div className="ext-list">
-        {snap?.plugins.length === 0 && <p className="small muted">Chưa cài plugin nào.</p>}
-        {snap?.plugins.map((p) => {
-          const id = str(p.id || p.name);
-          const enabled = p.enabled !== false;
+        {installedItems.length === 0 && <p className="small muted">Chưa cài plugin nào khớp.</p>}
+        {installedItems.map((p) => {
+          const id = p.id;
+          const enabled = p.enabled;
           return (
             <div key={id} className={`ext-row ${enabled ? '' : 'off'}`}>
               <div className="ext-main">
-                <div className="row gap">
+                <div className="row gap wrap">
                   <strong>{id}</strong>
-                  {str(p.version) && <span className="small muted">{str(p.version)}</span>}
-                  {str(p.source) && <span className="pill">{str(p.source)}</span>}
+                  {p.version && <span className="small muted">{p.version}</span>}
+                  {p.source && <span className="pill">{p.source}</span>}
+                  <span className="pill">{p.publisher}</span>
+                  {p.unknownSource && <StatusChip tone="warn">Nguồn lạ</StatusChip>}
                 </div>
-                {str(p.description) && <div className="small muted clamp2">{str(p.description)}</div>}
+                {p.description && <div className="small muted clamp2">{p.description}</div>}
+                <div className="small muted">
+                  Quyền: {p.permissions.join(' · ')}
+                  {p.dependencies.length > 0 && ` · Phụ thuộc: ${p.dependencies.join(', ')}`}
+                </div>
               </div>
               <div className="ext-actions">
+                <button className="btn tiny" disabled={!!busy} onClick={() => confirmUpdate(p)}>
+                  Cập nhật
+                </button>
                 <button
                   className="btn tiny"
                   disabled={!!busy}
@@ -719,10 +784,12 @@ export function PluginsTab() {
                           body: `Muse CLI bật lại plugin "${id}". Skills, hook và MCP server của plugin có hiệu lực từ session mới.`,
                           provenance: [
                             ['Plugin', id],
-                            ...(str(p.version) ? ([['Phiên bản', str(p.version)]] as Array<[string, string]>) : []),
-                            ...(str(p.source) ? ([['Nguồn', str(p.source)]] as Array<[string, string]>) : []),
+                            ['Nhà phát hành', p.publisher],
+                            ...(p.version ? ([['Phiên bản', p.version]] as Array<[string, string]>) : []),
+                            ...(p.source ? ([['Nguồn', p.source]] as Array<[string, string]>) : []),
                           ],
-                          permissions: PLUGIN_PERMISSIONS,
+                          permissions: p.permissions,
+                          warnings: p.warnings.length ? p.warnings : undefined,
                           confirmLabel: 'Bật plugin',
                           onConfirm: () => void run(id, { op: 'enable', id }, 'Đã bật plugin.'),
                         })
@@ -738,25 +805,30 @@ export function PluginsTab() {
           );
         })}
       </div>
-      {snap && snap.available.length > 0 && (
+      {snap && availableItems.length > 0 && (
         <>
-          <h4>Có thể cài từ marketplace</h4>
+          <h4>Có thể cài từ marketplace ({availableItems.length})</h4>
           <div className="ext-list">
-            {snap.available.map((p) => {
-              const name = str(p.name || p.id);
-              const mk = str(p.marketplace);
-              const t = mk ? `${name}@${mk}` : name;
+            {availableItems.map((p) => {
+              const t = p.marketplace ? `${p.name}@${p.marketplace}` : p.name;
               return (
                 <div key={t} className="ext-row">
                   <div className="ext-main">
-                    <div className="row gap">
-                      <strong>{name}</strong>
-                      {mk && <span className="pill">{mk}</span>}
+                    <div className="row gap wrap">
+                      <strong>{p.name}</strong>
+                      {p.version && <span className="small muted">{p.version}</span>}
+                      {p.marketplace && <span className="pill">{p.marketplace}</span>}
+                      <span className="pill">{p.publisher}</span>
+                      {p.unknownSource && <StatusChip tone="warn">Nguồn lạ</StatusChip>}
                     </div>
-                    {str(p.description) && <div className="small muted clamp2">{str(p.description)}</div>}
+                    {p.description && <div className="small muted clamp2">{p.description}</div>}
+                    <div className="small muted">
+                      Quyền: {p.permissions.join(' · ')}
+                      {p.dependencies.length > 0 && ` · Phụ thuộc: ${p.dependencies.join(', ')}`}
+                    </div>
                   </div>
                   <div className="ext-actions">
-                    <button className="btn tiny primary" disabled={!!busy} onClick={() => confirmInstall(t, t, str(p.version))}>
+                    <button className="btn tiny primary" disabled={!!busy} onClick={() => confirmInstall(t, t, p)}>
                       {busy === t ? 'Đang cài…' : 'Cài'}
                     </button>
                   </div>
