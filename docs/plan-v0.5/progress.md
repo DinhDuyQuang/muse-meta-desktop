@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 34
-- **Trạng thái:** Phase 3 đang làm, Task 33 xong, tiếp theo Task 34
-- **Commit cuối:** Task 33 (xem bảng)
+- **Task hiện tại:** 35
+- **Trạng thái:** Phase 3 sẵn sàng phát hành 0.8.0 (chờ xác nhận Task 35)
+- **Commit cuối:** Task 34 (xem bảng)
 
 ## Đang dở
 
@@ -62,7 +62,7 @@ _(không có)_
 | 31 | Memory | 3 | done | (commit "feat: scoped Memory store (SQLite FTS5), popup UI, and ContextComposer integration") | `npm test`: 43 file, 710 test pass (3 test mới trong `memory-store.test.ts`: CRUD, tìm FTS5 tiếng Việt không dấu, tách biệt tuyệt đối Dự án A / Dự án B / Chat chung, giới hạn ngân sách token, DB chưa mở không ném); `npm run build`: pass (typecheck, main, renderer); E2E: `memory.spec.ts` (tạo Memory theo dự án trong popup Memory, không rò rỉ sang chat chung, chèn vào `<muse-desktop-context>` ở chat dự án), `personalization.spec.ts`, `density.spec.ts`: 3 pass. Chỉ host echo |
 | 32 | RAG | 3 | done | (commit "feat: local FTS5 RAG over chat history with namespace isolation and source links") | `npm test`: 44 file, 712 test pass (2 test mới trong `rag-store.test.ts`: `ragNamespace`, `chunkText` bỏ `<muse-desktop-context>`, FTS5 tiếng Việt không dấu, tách biệt namespace Dự án A / Dự án B, `topK`, `budgetTokens`, loại trừ/xoá/dựng lại); `npm run build`: pass (typecheck, main, renderer); E2E: `rag.spec.ts` (tự động lập chỉ mục sau lượt echo, xem trong Memory ▸ RAG, truy xuất ở chat mới với chip RAG + "Nguồn RAG:" có link mở session nguồn), `memory.spec.ts`: 2 pass. Chỉ host echo |
 | 33 | Quản lý cache | 3 | done | (commit "feat: scoped project cache manager with deterministic summaries and stale detection") | `npm test`: 45 file, 713 test pass (1 test mới trong `cache-manager.test.ts`: tạo tóm tắt tất định ngoài dự án, `git status` dự án sạch, phát hiện `stale` khi `README.md` đổi, `clearScope` chỉ xoá đúng dự án và giữ dự án khác, từ chối `scopeId` sai); `npm run build`: pass (typecheck, main, renderer); E2E: `cache.spec.ts` (tạo tóm tắt trong Cài đặt ▸ Lưu trữ, `git status` sạch, dọn cache dự án về "Chưa có tóm tắt"), `storage.spec.ts`: 2 pass. Chỉ host echo |
-| 34 | Tối ưu token, so sánh baseline | 3 | todo | | |
+| 34 | Tối ưu token, so sánh baseline | 3 | done | (commit "feat: token optimizations (per-session analysis dedup, diff-first hint) and token report") | `npm test`: 46 file, 715 test pass (2 test mới trong `token-opt.test.ts`: `SentAttachmentTracker` bỏ trùng phân tích không đổi trong cùng session và gửi lại khi đổi version/hash/session, `buildCompactTagHint`); `npm run build`: pass (typecheck, main, renderer); `npm run e2e` đầy đủ: 40 pass (4,3 phút, provider echo). Tạo `docs/token-report.md`, cập nhật `docs/architecture.md` và `docs/guide.md` |
 | 35 | Phát hành 0.8.0 | 3 | todo | | |
 | 36 | SecretStore (secrets.json) và khung tích hợp | 4 | todo | | |
 | 37 | Kết nối GitHub | 4 | todo | | |

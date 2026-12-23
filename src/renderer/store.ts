@@ -57,6 +57,7 @@ import { ANALYSIS_PROMPT, withAnalyses } from '../shared/analysis';
 import { partFor } from '../shared/attachments';
 import { imageEditSupport } from '../shared/image-edit';
 import { ragNamespace, type RagMessageInput } from '../shared/rag';
+import { SentAttachmentTracker } from '../shared/token-opt';
 import { extractMediaPaths } from './media-paths';
 
 export { wsKey };
@@ -2283,6 +2284,8 @@ export interface SendOptions {
  * inline, video via `media/upload`), then `turn/start`, then the references
  * are recorded per (session, turn).
  */
+const sentAnalyses = new SentAttachmentTracker();
+
 export async function sendPrompt(text: string, attachments: AttachmentRef[], opts: SendOptions = {}): Promise<boolean> {
   const mentions = opts.mentions || [];
   const images = attachments.filter((a) => a.kind === 'image').length;
@@ -2320,11 +2323,17 @@ export async function sendPrompt(text: string, attachments: AttachmentRef[], opt
   // `@relative/path` is the CLI's mention syntax (TurnInputPart: mentions are text).
   const mentioned = mentions.length ? `${mentions.map((m) => '@' + m).join(' ')} ${text}`.trim() : text;
   // "Kèm phân tích": the current (not stale) analysis of each chip that has the toggle on (LIB-03).
+  // TOK-01: skip re-injecting unchanged analysis blocks already sent in this session.
   const blocks: Array<{ name: string; content: string }> = [];
+  const newlySent: Array<{ id: string; key: string }> = [];
   for (const a of attachments.filter((x) => x.withAnalysis)) {
     const cur = (await loadAnalysis(a.attachmentId))?.current;
-    if (cur?.content && !cur.stale) blocks.push({ name: a.name, content: cur.content });
-    else toast(`"${a.name}" không còn bản phân tích hiện hành, gửi file không kèm phân tích.`, 'info');
+    if (cur?.content && !cur.stale) {
+      const vKey = `${cur.sha256}:${cur.version}`;
+      if (sentAnalyses.hasSent(id, a.attachmentId, vKey)) continue;
+      blocks.push({ name: a.name, content: cur.content });
+      newlySent.push({ id: a.attachmentId, key: vKey });
+    } else toast(`"${a.name}" không còn bản phân tích hiện hành, gửi file không kèm phân tích.`, 'info');
   }
   const withAna = withAnalyses(mentioned, blocks);
   const fullText = opts.contextBlock ? (withAna ? `${opts.contextBlock}\n\n${withAna}` : opts.contextBlock) : withAna;
@@ -2348,6 +2357,7 @@ export async function sendPrompt(text: string, attachments: AttachmentRef[], opt
     fail(r, 'Không gửi được');
     return false;
   }
+  for (const s of newlySent) sentAnalyses.markSent(id, s.id, s.key);
   if (attachmentIds.length) {
     const refs = await muse.library.addRefs(attachmentIds, id, r.result.turnId);
     if (!refs.ok) toast(`Đã gửi, nhưng không ghi được tham chiếu Thư viện: ${refs.error || 'lỗi'}`, 'error');

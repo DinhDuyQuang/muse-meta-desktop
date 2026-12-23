@@ -125,6 +125,7 @@ File Explorer là một sidebar bên phải khung chat. Nó luôn hiện file c�
 - **Tag nhiều mục:** đánh dấu bằng ô chọn, Ctrl + bấm, Shift + bấm (chọn một dải) hoặc phím cách, rồi bấm **Tag (N)** ở cuối File Explorer.
 - Mở thư mục bằng cách bấm vào tên hoặc phím mũi tên phải; cây đọc từng cấp khi mở.
 - **Tab Thay đổi (Git):** chuyển sang tab **Thay đổi** để xem các file đã sửa, thêm mới, xoá, đổi tên, đã stage hoặc chưa theo dõi; danh sách tự làm mới sau mỗi lượt chat và đánh dấu các file được sửa trong session hiện tại. Bấm vào file để mở **Diff Viewer** (chỉ đọc) xem dạng **Gộp** hoặc **Song song**, chuyển mốc so sánh (`Working tree` / `Index` / `HEAD`) và nhảy qua lại giữa các file.
+- **Cá nhân hoá, Memory & RAG:** thiết lập hướng dẫn mặc định và ngân sách token ở Cài đặt ▸ **Cá nhân hoá**; quản lý ghi nhớ dài hạn theo phạm vi và chỉ mục tìm kiếm lịch sử chat (RAG) ở nút **Memory** trên sidebar; tạo tóm tắt dự án không tốn quota và dọn cache từng dự án ở Cài đặt ▸ **Lưu trữ**.
 - Session thuộc thư mục chưa ghim: File Explorer đề nghị **Ghim thư mục này** trước khi đọc file.
 
 Khi gửi, mỗi chip thành một mention `@đường/dẫn` ở đầu tin nhắn (thư mục có `/` ở cuối, ví dụ `@src/ @README.md`), đúng cú pháp của TUI. Bấm × trên chip để bỏ. File Explorer luôn ẩn `.git` và `node_modules`; trong một git repo, các mục mà `.gitignore` bỏ qua cũng bị ẩn. Desktop chỉ đọc thư mục bên trong dự án đã ghim (đường dẫn được kiểm tra trong tiến trình chính, kể cả symlink/junction).
