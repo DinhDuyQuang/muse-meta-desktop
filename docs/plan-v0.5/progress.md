@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 47
-- **Trạng thái:** Phase 5 đang làm, Task 46 xong, tiếp theo Task 47
-- **Commit cuối:** Task 46 (xem bảng)
+- **Task hiện tại:** 48
+- **Trạng thái:** Phase 5 đang làm, Task 47 xong, tiếp theo Task 48
+- **Commit cuối:** Task 47 (xem bảng)
 
 ## Đang dở
 
@@ -75,7 +75,7 @@ _(không có)_
 | 44 | Telegram MCP tuỳ chọn | 4 | done | (commit "feat: optional Telegram stdio MCP server (TG-03)") | `npm test`: 54 file, 735 test pass (3 test mới trong `telegram-mcp.test.ts`: `initialize`, `tools/list`, `send_message`/`get_chat` qua HTTP giả, báo lỗi khi thiếu `TELEGRAM_BOT_TOKEN` mà không lộ token; nút Cài/Gỡ MCP Telegram chỉ hiện khi bật `telegramMcpEnabled`, gỡ MCP không ảnh hưởng Telegram worker); `npm run build`: pass (bundle thêm `dist/muse-host/telegram-mcp.js`) |
 | 45 | Phát hành 0.9.0 | 4 | done | (commit "docs: Phase 4 wrap-up & 0.9.0 changelog (no GitHub pre-release)") | Cập nhật `CHANGELOG.md` (mục `0.9.0`), `docs/architecture.md`, `docs/guide.md`. `npm test`: 54 file, 735 test pass; `npm run build`: pass (typecheck, main, renderer, `muse-host`); `npm run e2e` đầy đủ: 41 pass (4,8 phút, provider echo). Không tạo GitHub `--prerelease` hay git tag theo yêu cầu người dùng |
 | 46 | Tách lớp Transport | 5 | done | (commit "feat: extract MspTransport (StdioTransport & WssTransport with pinned TLS + RFC6455)") | `npm test`: 55 file, 737 test pass (2 test mới trong `msp-transport.test.ts`: `MspClient` chạy trên `MspTransport` giả và round-trip RFC 6455 frame có/không mask với payload 5B/300B/70KB; toàn bộ `msp-client.test.ts` pass); `npm run build`: pass |
-| 47 | Gateway trong muse-host | 5 | todo | | |
+| 47 | Gateway trong muse-host | 5 | done | (commit "feat: muse-host HTTPS/WSS Gateway with self-signed cert, pairing, token refresh/revoke, and HostSecrets") | `npm test`: 56 file, 739 test pass (2 test mới trong `gateway.test.ts`: `initGateway` sinh cert RSA-2048 & SHA-256 fingerprint, `/health` không cần auth, `/pair` + `/auth/refresh` + `/auth/revoke`, chặn fingerprint sai trước khi auth WSS, `/api/fs/list` chỉ cho phép trong `allowedRoots`, `HostSecrets` AES-256-GCM 0600); `npm run build`: pass |
 | 48 | Kết nối Remote từ Desktop | 5 | todo | | |
 | 49 | Telegram worker trên server | 5 | todo | | |
 | 50 | Pipeline Runner | 5 | todo | | |

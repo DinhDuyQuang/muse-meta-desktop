@@ -1,6 +1,8 @@
 /**
- * Entrypoint for `muse-host` worker processes (run with `ELECTRON_RUN_AS_NODE=1`).
+ * Entrypoint for `muse-host` worker & Gateway processes.
  */
+import { resolve } from 'node:path';
+import { GatewayServer, HostSecrets, initGateway } from './gateway';
 import { StdioMuseBridge, TelegramWorker } from './telegram';
 
 function argValue(flag: string): string | undefined {
@@ -66,13 +68,99 @@ async function runTelegram(): Promise<void> {
   });
 }
 
-const sub = process.argv[2];
-if (sub === 'telegram') {
-  void runTelegram().catch((err) => {
-    process.stderr.write(String(err instanceof Error ? err.message : err) + '\n');
-    process.exit(1);
-  });
-} else {
-  process.stderr.write('Usage: muse-host <telegram>\n');
+function defaultDataDir(): string {
+  return argValue('--data') || process.env.MUSE_HOST_DATA_DIR || resolve(process.cwd(), '.muse-host');
+}
+
+async function main(): Promise<void> {
+  const sub = process.argv[2];
+  const dataDir = defaultDataDir();
+
+  if (sub === 'telegram') {
+    await runTelegram();
+    return;
+  }
+
+  if (sub === 'init') {
+    const roots = (argValue('--roots') || process.cwd())
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const port = Number(argValue('--port') || 7433);
+    const res = initGateway(dataDir, { allowedRoots: roots, port });
+    process.stdout.write(JSON.stringify(res, null, 2) + '\n');
+    return;
+  }
+
+  if (sub === 'pair') {
+    const gw = new GatewayServer(dataDir);
+    const pair = gw.createPairingCode();
+    process.stdout.write(`Pairing code (5m): ${pair.code}\n`);
+    return;
+  }
+
+  if (sub === 'secret') {
+    const op = process.argv[3];
+    const secrets = new HostSecrets(dataDir);
+    if (op === 'add') {
+      const name = process.argv[4];
+      const value = process.argv[5] ?? process.env.MUSE_SECRET_VALUE;
+      if (!name || !value) {
+        process.stderr.write('Usage: muse-host secret add <name> <value>\n');
+        process.exit(1);
+      }
+      secrets.set(name, value);
+      process.stdout.write(`Saved secret ${name}\n`);
+      return;
+    }
+    if (op === 'list') {
+      for (const k of secrets.list()) process.stdout.write(`${k}\n`);
+      return;
+    }
+    if (op === 'rm') {
+      const name = process.argv[4];
+      if (!name) process.exit(1);
+      process.stdout.write(secrets.remove(name) ? `Removed ${name}\n` : `Not found: ${name}\n`);
+      return;
+    }
+  }
+
+  if (sub === 'serve') {
+    const gw = new GatewayServer(dataDir);
+    const secrets = new HostSecrets(dataDir);
+    const tgToken = process.env.TELEGRAM_BOT_TOKEN || secrets.get('telegram.botToken') || '';
+    if (tgToken && !process.argv.includes('--no-telegram')) {
+      const bridge = new StdioMuseBridge({ cliCommand: 'muse', cwd: dataDir });
+      const worker = new TelegramWorker({
+        token: tgToken,
+        stateFile: resolve(dataDir, 'telegram-worker.json'),
+        auditFile: resolve(dataDir, 'telegram-audit.jsonl'),
+        bridge,
+      });
+      await worker.start();
+      gw.setTelegramController({
+        status: () => worker.getStatus(),
+        setPaused: (paused) => {
+          worker.setPaused(paused);
+          return worker.getStatus();
+        },
+        pair: () => worker.generatePairingCode(),
+        revoke: (chatId) => {
+          worker.revokeChat(chatId);
+          return worker.getStatus();
+        },
+      });
+    }
+    const info = await gw.start();
+    process.stdout.write(`muse-host listening on https://${info.host}:${info.port} (SHA-256: ${info.fingerprint256})\n`);
+    return;
+  }
+
+  process.stderr.write('Usage: muse-host <init|pair|secret|serve|telegram>\n');
   process.exit(1);
 }
+
+void main().catch((err) => {
+  process.stderr.write(String(err instanceof Error ? err.message : err) + '\n');
+  process.exit(1);
+});

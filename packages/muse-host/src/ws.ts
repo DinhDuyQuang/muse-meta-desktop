@@ -4,6 +4,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import { isIP } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { connect as tlsConnect, type TLSSocket } from 'node:tls';
 
@@ -242,7 +243,7 @@ export function connectTlsWebSocket(opts: {
         host: opts.host,
         port: opts.port,
         rejectUnauthorized: false,
-        servername: opts.host,
+        ...(isIP(opts.host) ? {} : { servername: opts.host }),
       },
       () => {
         const peer = socket.getPeerCertificate(true);
