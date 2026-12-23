@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReasoningEffort, SkillCatalogEntry } from '../../shared/msp/msp';
 import type { LibraryAddResult, LibraryItem } from '../../shared/ipc';
 import { partFor } from '../../shared/attachments';
+import { composeContext } from '../../shared/context-composer';
 import { muse, read } from '../api';
 import { cancelRecording, startRecording, stopRecording } from '../audio';
 import { EFFORTS, findCommand, SLASH_COMMANDS } from '../commands';
@@ -263,6 +264,8 @@ export function Composer() {
   };
   const [mentions, setMentions] = useState<string[]>(NO_MENTIONS);
   const [fromVoice, setFromVoice] = useState(false);
+  const [includeContext, setIncludeContext] = useState(true);
+  const [previewContext, setPreviewContext] = useState(false);
   const [rec, setRec] = useState<'idle' | 'recording' | 'transcribing'>('idle');
   const [recStart, setRecStart] = useState(0);
   const [, tick] = useState(0);
@@ -546,7 +549,20 @@ export function Composer() {
 
   useEffect(() => setSugIdx(0), [suggestions.length]);
 
-  const hasExtras = atts.length > 0 || mentions.length > 0;
+  useEffect(() => {
+    setIncludeContext(true);
+    setPreviewContext(false);
+  }, [activeId]);
+
+  const isFirstTurn = !activeId || (!!view && view.order.length === 0);
+  const personalization = useStore((s) => s.prefs?.personalization);
+  const composed = useMemo(() => {
+    if (!isFirstTurn || !personalization?.enabled || !personalization.instructions.trim()) return null;
+    return composeContext([{ kind: 'profile', label: 'Cá nhân hoá', text: personalization.instructions, priority: 100 }], personalization.tokenBudget);
+  }, [isFirstTurn, personalization]);
+
+  const hasContextChip = !!composed?.block;
+  const hasExtras = atts.length > 0 || mentions.length > 0 || hasContextChip;
 
   const submit = async () => {
     const t = text.trim();
@@ -565,7 +581,11 @@ export function Composer() {
           return;
         }
       }
-      const ok = await sendPrompt(t, atts, { mentions, fromVoice });
+      const ok = await sendPrompt(t, atts, {
+        mentions,
+        fromVoice,
+        contextBlock: hasContextChip && includeContext && composed ? composed.block : undefined,
+      });
       if (ok) {
         setText('');
         setAtts(NO_ATTS);
@@ -653,6 +673,27 @@ export function Composer() {
       <div className={`composer ${running ? 'running' : ''}`} onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()} onDrop={onDrop}>
         {hasExtras && (
           <div className="atts">
+            {hasContextChip && composed && (
+              <span className={`att ctx-chip ${includeContext ? '' : 'off'}`}>
+                <button
+                  type="button"
+                  className="btn tiny ghost"
+                  aria-pressed={includeContext}
+                  onClick={() => setIncludeContext((v) => !v)}
+                  title={includeContext ? 'Bấm để bỏ qua ngữ cảnh cá nhân hoá ở lượt này' : 'Bấm để bật lại ngữ cảnh cá nhân hoá'}
+                >
+                  Ngữ cảnh: Cá nhân hoá (~{composed.totalTokens} token){includeContext ? '' : ' · tắt'}
+                </button>
+                <button
+                  type="button"
+                  className="btn tiny ghost"
+                  aria-expanded={previewContext}
+                  onClick={() => setPreviewContext((v) => !v)}
+                >
+                  {previewContext ? 'Ẩn' : 'Xem'}
+                </button>
+              </span>
+            )}
             {mentions.map((m) => (
               <span key={'m:' + m} className="att mention" title={`Gửi dưới dạng @${m}`}>
                 {m.endsWith('/') ? <IconFolder size={14} /> : <IconFile size={14} />}
@@ -812,6 +853,11 @@ export function Composer() {
           </button>
         </div>
       </div>
+      {previewContext && composed?.block && (
+        <pre className="ctx-preview" aria-label="Xem trước ngữ cảnh">
+          {composed.block}
+        </pre>
+      )}
     </div>
   );
 }

@@ -7,10 +7,12 @@ import type { ProjectIcon, ProjectSort } from './project-icon';
 import type { GitStatusResult } from './git';
 import type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow } from './diff';
 import type { TelemetrySnapshot } from './telemetry';
+import type { PersonalizationPrefs } from './context-composer';
 
 export type { GitChangeEntry, GitChangeGroup, GitChangeItem, GitFileKind, GitGroupKey, GitStatusResult, GitStatusState } from './git';
 export type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow };
 export type { TelemetrySnapshot, TelemetrySummary, TurnTelemetryRow } from './telemetry';
+export type { ComposedContext, ContextBlockInput, ContextKind, PersonalizationPrefs } from './context-composer';
 
 /** How the desktop app found the Muse Code CLI on this machine. */
 export interface CliInfo {
@@ -131,6 +133,8 @@ export interface DesktopPrefs {
   projectIcons: Record<string, ProjectIcon>;
   /** The "Dự án" section is collapsed (state.json). */
   projectsCollapsed: boolean;
+  /** User personalization profile and context token budget (MEM-01, userSettings.json). */
+  personalization: PersonalizationPrefs;
 }
 
 // ---------------------------------------------------------------------------

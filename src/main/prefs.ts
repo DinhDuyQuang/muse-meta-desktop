@@ -7,6 +7,7 @@ import type { DesktopPrefs } from '../shared/ipc';
 import { ACCENT_IDS, THEMES } from '../shared/themes';
 import { defaultAutoModel, sanitizeAutoModel } from '../shared/auto-model';
 import { isProjectIcon, type ProjectIcon } from '../shared/project-icon';
+import { defaultPersonalization, sanitizePersonalization } from '../shared/context-composer';
 
 /**
  * Desktop-only preferences. Nothing here is read by the Muse CLI and nothing
@@ -69,6 +70,7 @@ const DEFAULTS: DesktopPrefs = {
   hideEmptyProjects: false,
   projectIcons: {},
   projectsCollapsed: false,
+  personalization: defaultPersonalization(),
 };
 
 /** Keys stored in state.json; everything else goes to userSettings.json. */
@@ -146,7 +148,7 @@ function writeAtomic(p: string, text: string): void {
 
 /** Coerces a loaded object into a valid DesktopPrefs (unknown/invalid values fall back to defaults). */
 function sanitize(raw: Record<string, unknown>): DesktopPrefs {
-  const out: DesktopPrefs = { ...DEFAULTS, hostFlags: { ...DEFAULTS.hostFlags }, docker: { ...DEFAULTS.docker }, autoModel: defaultAutoModel() };
+  const out: DesktopPrefs = { ...DEFAULTS, hostFlags: { ...DEFAULTS.hostFlags }, docker: { ...DEFAULTS.docker }, autoModel: defaultAutoModel(), personalization: defaultPersonalization() };
   for (const k of Object.keys(DEFAULTS) as Array<keyof DesktopPrefs>) {
     const v = raw[k];
     if (v === undefined) continue;
@@ -155,6 +157,7 @@ function sanitize(raw: Record<string, unknown>): DesktopPrefs {
     // Nested object: validated field by field (the generic branch would copy it unchecked).
     else if (k === 'autoModel') out.autoModel = sanitizeAutoModel(v);
     else if (k === 'projectIcons') out.projectIcons = sanitizeProjectIcons(v);
+    else if (k === 'personalization') out.personalization = sanitizePersonalization(v);
     else if (k === 'docker') {
       // Both values reach a command line (docker exec <container>, compose cwd): strict checks.
       const dk = v && typeof v === 'object' ? (v as Record<string, unknown>) : {};

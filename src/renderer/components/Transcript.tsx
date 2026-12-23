@@ -3,6 +3,7 @@ import type { Item } from '../../shared/msp/msp';
 import { baseName, relTime, samePath, sessionTitle, untilTime } from '../format';
 import { forkSession, openSession, seedComposer, unqueue, updatePrefs, useStore, type AutoTurn } from '../store';
 import { KIND_LABEL } from '../auto-model';
+import { splitContextBlock } from '../../shared/context-composer';
 import { INTERNAL_KINDS, ItemView } from './ItemView';
 import { Markdown } from './Markdown';
 import { ApprovalPanel, UserInputPanel } from './Pending';
@@ -24,12 +25,20 @@ function AutoChip({ pick }: { pick: AutoTurn }) {
 
 function UserMessage({ item, prevTurnId, sessionId, autoPick }: { item: Item; prevTurnId: string | null; sessionId: string; autoPick?: AutoTurn }) {
   const menu = useChatMenu();
+  const raw = item.displayText || item.text || '';
+  const { context, body } = splitContextBlock(raw);
   return (
     <div className={`msg user ${item.retracted ? 'retracted' : ''}`}>
       {menu.node}
-      <div className="bubble" onContextMenu={(e) => menu.open(e, 'Menu tin nhắn', messageMenuItems(e.currentTarget, item.displayText || item.text || ''))}>
+      <div className="bubble" onContextMenu={(e) => menu.open(e, 'Menu tin nhắn', messageMenuItems(e.currentTarget, raw))}>
         {item.steered && <span className="pill">chèn giữa lượt</span>}
-        <Markdown text={item.displayText || item.text || ''} />
+        {context && (
+          <details className="ctx-collapse">
+            <summary>Ngữ cảnh đính kèm (Cá nhân hoá)</summary>
+            <pre className="ctx-body">{context}</pre>
+          </details>
+        )}
+        <Markdown text={body} />
         {item.attachments && item.attachments.length > 0 && (
           <div className="small muted att-note">
             <IconPaperclip size={13} /> {item.attachments.length} ảnh

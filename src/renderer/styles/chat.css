@@ -406,6 +406,47 @@
   transform-origin: center;
 }
 
+/* ---------- ContextComposer chip & transcript collapse (MEM-01) ---------- */
+.ctx-chip.off {
+  opacity: 0.65;
+}
+
+.ctx-preview {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: 0.8em;
+  max-height: 150px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.ctx-collapse {
+  margin-bottom: 6px;
+  font-size: 0.86em;
+  color: var(--muted);
+}
+
+.ctx-collapse summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.ctx-body {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface2);
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: 0.9em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 @keyframes mascot-float {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-4px); }

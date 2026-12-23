@@ -2246,6 +2246,8 @@ export interface SendOptions {
   mentions?: string[];
   /** The text came from voice input (auto mode treats it as `voice`). */
   fromVoice?: boolean;
+  /** Composed `<muse-desktop-context>` block prepended on the first turn (MEM-01). */
+  contextBlock?: string;
 }
 
 /**
@@ -2297,7 +2299,8 @@ export async function sendPrompt(text: string, attachments: AttachmentRef[], opt
     if (cur?.content && !cur.stale) blocks.push({ name: a.name, content: cur.content });
     else toast(`"${a.name}" không còn bản phân tích hiện hành, gửi file không kèm phân tích.`, 'info');
   }
-  const fullText = withAnalyses(mentioned, blocks);
+  const withAna = withAnalyses(mentioned, blocks);
+  const fullText = opts.contextBlock ? (withAna ? `${opts.contextBlock}\n\n${withAna}` : opts.contextBlock) : withAna;
   if (fullText && !opts.skill) input.push({ type: 'text', text: fullText });
   const attachmentIds = attachments.map((a) => a.attachmentId);
   if (attachmentIds.length) {

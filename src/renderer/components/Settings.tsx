@@ -6,6 +6,7 @@ import { hostPosture, projectTrust, type SandboxState, type TrustState } from '.
 import { RISK_LABEL, type AuditEntry } from '../../shared/audit';
 import { CLASS_LABEL } from '../../shared/method-policy';
 import { SOURCE_LABEL, VERSION_STATUS_LABEL, type VersionStatus } from '../../shared/capabilities';
+import { useCapability } from '../capabilities';
 import { withProvider } from '../../shared/cli-settings';
 import { AUTO_KINDS, defaultAutoModel, type AutoKind, type AutoRule } from '../../shared/auto-model';
 import { act, muse, read } from '../api';
@@ -47,7 +48,7 @@ import {
   IconX,
 } from './Icons';
 
-type Tab = 'general' | 'appearance' | 'model' | 'approval' | 'storage' | 'skills' | 'mcp' | 'plugins' | 'hooks' | 'cli' | 'account' | 'runtime' | 'diagnostics';
+type Tab = 'general' | 'appearance' | 'personalization' | 'model' | 'approval' | 'storage' | 'skills' | 'mcp' | 'plugins' | 'hooks' | 'cli' | 'account' | 'runtime' | 'diagnostics';
 
 interface TabDef {
   id: Tab;
@@ -62,6 +63,7 @@ const GROUPS: Array<{ label: string; tabs: TabDef[] }> = [
     tabs: [
       { id: 'general', label: 'Chung', desc: 'File cài đặt của Desktop và hiển thị transcript.', icon: <IconSettings size={16} /> },
       { id: 'appearance', label: 'Giao diện', desc: 'Chế độ sáng/tối, theme, màu nhấn, mật độ, cỡ chữ, bo góc, độ rộng khung chat và chuyển động.', icon: <IconPalette size={16} /> },
+      { id: 'personalization', label: 'Cá nhân hoá', desc: 'Hồ sơ và hướng dẫn mặc định được chèn vào lượt đầu của cuộc trò chuyện mới trong ngân sách token.', icon: <IconUser size={16} /> },
       { id: 'model', label: 'Model', desc: 'Model và mức suy luận cho session mới.', icon: <IconCpu size={16} /> },
       { id: 'approval', label: 'Quyền & Sandbox', desc: 'Trạng thái tin cậy, sandbox và phê duyệt theo runtime và dự án; mở rộng quyền luôn cần xác nhận và được ghi nhật ký kiểm toán.', icon: <IconShield size={16} /> },
       {
@@ -103,6 +105,7 @@ const TAB_ALIASES: Record<string, Tab> = { desktop: 'runtime' };
 const SETTINGS_INDEX: Array<{ tab: Tab; title: string; keywords: string[] }> = [
   { tab: 'general', title: 'Chung', keywords: ['chung', 'general', 'file cài đặt', 'usersettings', 'json', 'thư mục', 'nội bộ', 'internal', 'hook', 'reminder', 'transcript'] },
   { tab: 'appearance', title: 'Giao diện', keywords: ['giao diện', 'appearance', 'theme', 'chủ đề', 'sáng', 'tối', 'light', 'dark', 'hệ thống', 'system', 'màu', 'màu nhấn', 'accent', 'xanh', 'blue', 'green', 'hồng', 'mật độ', 'density', 'gọn', 'compact', 'cỡ chữ', 'font', 'bo góc', 'radius', 'độ rộng', 'chat width', 'chuyển động', 'motion', 'animation', 'tui'] },
+  { tab: 'personalization', title: 'Cá nhân hoá', keywords: ['cá nhân hoá', 'personalization', 'profile', 'hồ sơ', 'prompt', 'context', 'ngữ cảnh', 'hướng dẫn'] },
   { tab: 'model', title: 'Model', keywords: ['model', 'mô hình', 'effort', 'suy luận', 'reasoning', 'mặc định', 'default', 'muse-spark', 'tự động', 'auto', 'orchestrator', 'muse-wonder'] },
   { tab: 'approval', title: 'Quyền & Sandbox', keywords: ['phê duyệt', 'approval', 'tự động cho phép', 'allow', 'apply', 'allowall', 'quyền', 'permission', 'tin cậy', 'trust', 'sandbox', 'network', 'mạng', 'bảo mật', 'security', 'dự án'] },
   {
@@ -505,6 +508,94 @@ function GeneralTab() {
 }
 
 /** Model/effort defaults for new sessions. */
+function PersonalizationTab() {
+  const prefs = useStore((s) => s.prefs);
+  const writeCap = useCapability('settings/writeValue');
+  const p = prefs?.personalization ?? { enabled: false, instructions: '', tokenBudget: 1200 };
+  const [text, setText] = useState(p.instructions);
+  useEffect(() => {
+    setText(p.instructions);
+  }, [p.instructions]);
+  if (!prefs) return null;
+
+  const est = Math.ceil(text.trim().length / 4);
+  const save = (next: Partial<typeof p>) => void updatePrefs({ personalization: { ...p, ...next } });
+  const applyCliGlobal = () => {
+    const val = text.trim();
+    if (!val) {
+      toast('Nhập hướng dẫn trước khi áp dụng vào Muse CLI.', 'info');
+      return;
+    }
+    confirmAction({
+      title: 'Áp dụng toàn cục vào Muse CLI',
+      body: 'Ghi nội dung này vào khoá `run.system_prompt_append` của Muse CLI để áp dụng cho mọi phiên (kể cả ngoài Desktop). Không ghi đè chính sách bảo mật của CLI.',
+      confirmLabel: 'Ghi cấu hình CLI',
+      risk: 'write',
+      onConfirm: async () => {
+        const res = await act('settings/writeValue', { key: 'run.system_prompt_append', value: val });
+        if (res.ok) toast('Đã ghi `run.system_prompt_append` vào Muse CLI.', 'ok');
+        else toast(res.error?.message || 'Không ghi được cấu hình CLI.', 'error');
+      },
+    });
+  };
+
+  return (
+    <div className="settings-group">
+      <Field label="Bật hồ sơ cá nhân hoá" hint="Chỉ chèn vào lượt đầu của cuộc trò chuyện mới (có chip xem/bỏ chọn trên khung soạn). Không ghi đè quyền hoặc chính sách của Muse CLI.">
+        <Switch label="Bật hồ sơ cá nhân hoá" checked={p.enabled} onChange={(v) => save({ enabled: v })} />
+      </Field>
+      <Field label="Hướng dẫn mặc định" hint={`Ước lượng: ~${est} token (tối đa 12 000 ký tự).`}>
+        <textarea
+          className="input"
+          rows={5}
+          aria-label="Hướng dẫn mặc định"
+          placeholder="Ví dụ: Luôn trả lời ngắn gọn bằng tiếng Việt; ưu tiên giải thích rõ lý do thay đổi."
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => {
+            if (text !== p.instructions) save({ instructions: text });
+          }}
+        />
+      </Field>
+      <Field label="Ngân sách token ngữ cảnh" hint="Giới hạn token tối đa cho khối ngữ cảnh do Desktop ghép ở lượt đầu.">
+        <select
+          className="input"
+          aria-label="Ngân sách token ngữ cảnh"
+          value={String(p.tokenBudget)}
+          onChange={(e) => save({ tokenBudget: Number(e.target.value) })}
+        >
+          <option value="600">600 token</option>
+          <option value="1200">1200 token (mặc định)</option>
+          <option value="2000">2000 token</option>
+          <option value="4000">4000 token</option>
+        </select>
+      </Field>
+      <div className="row gap-sm">
+        <button
+          type="button"
+          className="btn small"
+          onClick={() => {
+            setText('');
+            void updatePrefs({ personalization: { enabled: false, instructions: '', tokenBudget: 1200 } });
+            toast('Đã đặt lại hồ sơ cá nhân hoá.', 'ok');
+          }}
+        >
+          Đặt lại mặc định
+        </button>
+        <button
+          type="button"
+          className="btn small ghost"
+          disabled={!writeCap.available}
+          title={writeCap.available ? 'Ghi vào run.system_prompt_append của Muse CLI' : writeCap.reason}
+          onClick={applyCliGlobal}
+        >
+          Áp dụng toàn cục vào Muse CLI…
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ModelTab() {
   const prefs = useStore((s) => s.prefs);
   const models = useStore((s) => s.models);
@@ -1652,6 +1743,7 @@ export function Settings() {
           </header>
           {tab === 'general' && <GeneralTab />}
           {tab === 'appearance' && <AppearanceTab />}
+          {tab === 'personalization' && <PersonalizationTab />}
           {tab === 'model' && <ModelTab />}
           {tab === 'approval' && <ApprovalTab />}
           {tab === 'storage' && <StorageTab />}
