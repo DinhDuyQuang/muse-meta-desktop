@@ -2,6 +2,36 @@
 
 Ghi chú của các bản trước 0.5.0: xem mục Releases trên GitHub.
 
+## 0.7.0 (23/12/2026)
+
+Phase 2 của kế hoạch v0.5 → v0.11: trải nghiệm chat, xem/sửa ảnh, artifact do CLI tạo, Git Thay đổi và Diff Viewer. Đã kiểm thử với Muse Code CLI 1.5.1 / 1.5.4, vẫn hỗ trợ từ 1.4.28.
+
+### Mật độ giao diện và Markdown
+
+- Hai mức mật độ giao diện trong Cài đặt ▸ Giao diện: **Thoải mái** (mặc định, gọn hơn 0.6: thanh tab 46 px, sidebar 256 px, control 34 px) và **Gọn** (32 px), giữ vùng bấm tối thiểu 32 px và viền focus `:focus-visible` ở mức thu phóng 100/125/150%.
+- **Markdown trong chat:** tô sáng cú pháp với `rehype-highlight` / `lowlight` (hỗ trợ cả Dockerfile và PowerShell), nút **Sao chép mã** chép đúng text gốc, giữ bố cục bảng và khối mã ổn định khi đang stream (`stabilizeStreaming`), chặn HTML thô và chỉ mở liên kết `https://` qua trình duyệt hệ thống.
+- **Menu chuột phải theo vùng:** dùng clipboard bất đồng bộ của Electron 44. Khung soạn hỗ trợ Cắt / Sao chép / Dán / Dán ảnh (lưu vào Thư viện) / Chọn tất cả; tin nhắn, khối mã và ảnh ở chế độ chỉ đọc (Sao chép mã, Sao chép ảnh, Lưu ảnh…).
+
+### Xem/sửa ảnh, Artifact CLI và Linh vật
+
+- **Trình xem & sửa ảnh:** bấm ảnh trong chat để mở lightbox (zoom, kéo di chuyển, Vừa khung, 100%, phím tắt `0`/`1`/`+`/`-`/`Esc`). Khi CLI hỗ trợ Muse Image 2 (`turn/start`), nút **Sửa ảnh…** (có xác nhận "Dùng model") tạo phiên bản mới không ghi đè bản gốc và giữ chuỗi lịch sử để quay lại bản gốc bất kỳ lúc nào.
+- **Artifact do CLI tạo:** nhận diện đường dẫn có dấu cách (trong nháy/backtick, link Markdown, `file:///`, đường dẫn tuyệt đối), tra tên video trần trong `generated_videos/` (Muse Video 2) và phục vụ media cho cả thư mục chat chung (`<data>/general`). File 3D (`.glb`, `.fbx`, `.usdz`) hiện thẻ có nút **Mở** (bằng ứng dụng mặc định trên Windows) và **Tải về**; ảnh công cụ trả về (`modelVisibleContent`) hiển thị trực tiếp qua `item/readOutput`.
+- **Linh vật Muse:** linh vật SVG có hoạt ảnh CSS nhẹ ở trạng thái chat mới trống (không che khung soạn, giữ nguyên logo app), tự dừng khi bật **Giảm chuyển động** hoặc `prefers-reduced-motion: reduce`.
+
+### Right Sidebar Thay đổi và Diff Viewer
+
+- Right Sidebar (`Ctrl+Shift+E`) có hai tab **Cây thư mục** và **Thay đổi**. Tab **Thay đổi** nhóm trạng thái Git (`Đã stage`, `Xung đột`, `Đã sửa`, `Thêm mới`, `Đã xoá`, `Đổi tên`, `Chưa theo dõi`), tự làm mới sau mỗi lượt chat, gắn nhãn `Session này` cho file được sửa trong phiên hiện tại và báo rõ khi thư mục chưa ghim, không phải kho Git hoặc thiếu Git.
+- **Diff Viewer:** bấm vào file ở tab **Thay đổi** để mở trình so sánh chỉ đọc dạng **Gộp** hoặc **Song song**, có tô sáng cú pháp, số dòng, tổng `+/-`, chuyển nhanh giữa các file, đổi mốc **Working tree / Index / HEAD**, hỗ trợ file chưa theo dõi (`--no-index`) và nhận diện file nhị phân.
+
+### Cho nhà phát triển
+
+- `npm test`: 40 file, 696 test. `npm run e2e`: 35 test (provider `echo`, không tốn hạn mức).
+
+### Đã biết
+
+- Sửa ảnh bằng model thật (Muse Image 2), lượt Muse Video 2 thật và ảnh công cụ trả về thật chưa chạy trong kỳ này (người dùng chọn chưa chạy để tiết kiệm hạn mức; kiểm thử tự động dùng `echo` và host giả).
+- Đường chạy trên Docker mới kiểm tra qua typecheck và unit test, chưa chạy với container thật.
+
 ## 0.6.0 (22/12/2026)
 
 Phase 1 của kế hoạch v0.5 → v0.11: điều hướng mới và nền dữ liệu riêng của Desktop. Đã kiểm thử với Muse Code CLI 1.5.1, vẫn hỗ trợ từ 1.4.28.

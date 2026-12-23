@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 28
-- **Trạng thái:** Phase 2 sẵn sàng phát hành 0.7.0 (chờ xác nhận Task 28)
-- **Commit cuối:** Task 27 (xem bảng)
+- **Task hiện tại:** 29
+- **Trạng thái:** Phase 2 hoàn tất (đã phát hành 0.7.0), tiếp theo Phase 3 (Task 29)
+- **Commit cuối:** Task 28 (xem bảng)
 
 ## Đang dở
 
@@ -56,7 +56,7 @@ _(không có)_
 | 25 | Mascot | 2 | done | (commit "feat: animated SVG mascot for empty new chats with Reduce Motion support") | `npm test`: 38 file, 685 test pass; `npm run build`: pass (typecheck, main, renderer); E2E: `mascot.spec.ts` (linh vật SVG hiện ở chat mới trống, không che composer, logo app giữ nguyên, animation hoạt động mặc định, tắt khi bật "Giảm chuyển động" (`data-motion=reduce`) và khi `prefers-reduced-motion: reduce`, ẩn khi gửi tin nhắn), `density.spec.ts`, `navigation.spec.ts`: 4 pass. Chỉ host echo |
 | 26 | Right Sidebar: Cây thư mục / Thay đổi | 2 | done | (commit "feat: Right Sidebar tabs (Cây thư mục / Thay đổi) with GitService") | `npm test`: 39 file, 690 test pass (5 test mới trong `git.test.ts`: `parsePorcelainV2Z`/`parsePorcelainV2Output` với dấu cách, đổi tên, `MM`, `A.`, `.D`, `?`, xung đột `u UU`, tiếng Việt; `groupGitChanges`; `sessionEditedFiles`; `gitStatus` thật trên repo tạm, thư mục chưa ghim và thư mục không phải repo); `npm run build`: pass (typecheck, main, renderer); E2E: `git-changes.spec.ts` (2 pass: tab Cây thư mục / Thay đổi, phân nhóm Đã stage / Đã sửa / Đã xoá / Chưa theo dõi, tự làm mới khi xong lượt echo; thư mục không phải repo báo rõ), `sidebar.spec.ts`, `density.spec.ts`: 7 pass. Chỉ host echo |
 | 27 | Diff Viewer | 2 | done | (commit "feat: read-only Diff Viewer (unified & side-by-side) with syntax highlighting") | `npm test`: 40 file, 696 test pass (6 test mới: `diff.test.ts` `parseUnifiedDiff` (rỗng, nhị phân, hunk, số dòng, no-newline, +/-), `buildSideBySide`, `langForPath`; `git.test.ts` `gitDiff` thật trên repo tạm: working/index/HEAD, untracked `--no-index`, đổi tên, file nhị phân có byte NUL, từ chối vượt thư mục và thư mục chưa ghim); `npm run build`: pass (typecheck, main, renderer); `npm run e2e` đầy đủ: 35 pass (3,4 phút; 1 mới `diff-viewer.spec.ts`: bấm file trong Thay đổi → Diff Viewer chỉ đọc với tổng +/-, đổi mốc Working tree / Index / HEAD, đổi chế độ Gộp / Song song, nhảy sang file nhị phân `.png` hiện thông báo nhị phân, Esc đóng; sửa selector `navigation.spec.ts` để chỉ đếm tab chat trong tablist). Cập nhật `docs/architecture.md` và `docs/guide.md`. Chỉ host echo |
-| 28 | Phát hành 0.7.0 | 2 | todo | | |
+| 28 | Phát hành 0.7.0 | 2 | done | (commit "Muse Desktop 0.7.0: …", tag `v0.7.0`) | `package.json`/`package-lock.json` 0.7.0; mục 0.7.0 trong `CHANGELOG.md`; cập nhật `docs/architecture.md`, `docs/guide.md`. `npm test`: 40 file, 696 test pass; `npm run build`: pass (typecheck, main, renderer); `npm run e2e`: 35 pass (3,4 phút, provider echo); `npm run dist`: `release/MuseDesktop-Setup-0.7.0.exe` (111 857 348 byte) + `release/MuseDesktop-Portable-0.7.0-x64.zip` (153 838 101 byte). GitHub release (người dùng đồng ý): https://github.com/DinhDuyQuang/muse-meta-desktop/releases/tag/v0.7.0, `--prerelease --latest=false`, 2 file đã tải lên đúng kích thước; 0.4.4 vẫn là Latest |
 | 29 | Đo lường token, benchmark | 3 | todo | | |
 | 30 | ContextComposer, Cá nhân hoá | 3 | todo | | |
 | 31 | Memory | 3 | todo | | |
