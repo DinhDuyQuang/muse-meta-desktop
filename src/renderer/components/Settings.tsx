@@ -3,6 +3,7 @@ import type { ActivityEntry, AppPaths, CliInfo, DesktopPrefs, DockerState, Docke
 import type { TelegramWorkerStatus } from '../../shared/telegram';
 import type { RemoteHost, RemoteProbeResult } from '../../shared/remote';
 import { BACKGROUND_PRESETS, computeSafeOverlay, DEFAULT_BACKGROUND, resolveBackgroundUrl, sanitizeBackgroundPrefs } from '../../shared/background';
+import { DEFAULT_FONT_PREFS, FONT_AREAS, FONT_FAMILY_CHOICES, FONT_PRESETS, sanitizeFontPrefs, type FontArea } from '../../shared/fonts';
 import { isMounted, toContainer } from '../../shared/path-map';
 import type { ReasoningEffort, Session, SessionLimits } from '../../shared/msp/msp';
 import { hostPosture, projectTrust, type SandboxState, type TrustState } from '../../shared/permissions';
@@ -482,7 +483,97 @@ function AppearanceTab() {
       </div>
 
       <BackgroundSection />
+      <FontSection />
     </div>
+  );
+}
+
+function FontSection() {
+  const prefs = useStore((s) => s.prefs);
+  const fonts = sanitizeFontPrefs(prefs?.fonts);
+  const applyPreset = (presetId: string) => {
+    const found = FONT_PRESETS.find((p) => p.id === presetId);
+    if (!found) return;
+    void updatePrefs({ fonts: { preset: found.id, areas: JSON.parse(JSON.stringify(found.areas)) } });
+  };
+  const setArea = (area: FontArea, patch: Partial<(typeof fonts.areas)[FontArea]>) => {
+    void updatePrefs({
+      fonts: {
+        preset: 'custom',
+        areas: {
+          ...fonts.areas,
+          [area]: { ...fonts.areas[area], ...patch },
+        },
+      },
+    });
+  };
+  const resetArea = (area: FontArea) => {
+    setArea(area, DEFAULT_FONT_PREFS.areas[area]);
+  };
+
+  return (
+    <>
+      <h3 className="settings-sub">Font chữ theo khu vực</h3>
+      <div className="settings-group">
+        <div className="row gap-sm wrap between">
+          <div className="row gap-sm wrap">
+            {FONT_PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`btn small ${fonts.preset === p.id ? 'primary' : ''}`}
+                onClick={() => applyPreset(p.id)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="btn small ghost"
+            onClick={() => void updatePrefs({ fonts: JSON.parse(JSON.stringify(DEFAULT_FONT_PREFS)) })}
+          >
+            Khôi phục tất cả
+          </button>
+        </div>
+        <div className="mem-list">
+          {FONT_AREAS.map((a) => {
+            const cfg = fonts.areas[a.id];
+            return (
+              <div key={a.id} className="row gap-sm wrap between">
+                <strong className="small" style={{ minWidth: 120 }}>{a.label}</strong>
+                <select className="input" aria-label={`Font ${a.label}`} value={cfg.family} onChange={(e) => setArea(a.id, { family: e.target.value })}>
+                  {FONT_FAMILY_CHOICES.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  className="input"
+                  style={{ width: 70 }}
+                  aria-label={`Cỡ chữ ${a.label}`}
+                  min={10}
+                  max={28}
+                  value={cfg.sizePx}
+                  onChange={(e) => setArea(a.id, { sizePx: Number(e.target.value) })}
+                />
+                <select className="input" aria-label={`Độ đậm ${a.label}`} value={cfg.weight} onChange={(e) => setArea(a.id, { weight: Number(e.target.value) })}>
+                  <option value={400}>400</option>
+                  <option value={500}>500</option>
+                  <option value={600}>600</option>
+                  <option value={700}>700</option>
+                </select>
+                <button type="button" className="btn tiny ghost" onClick={() => resetArea(a.id)}>
+                  Đặt lại
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </>
   );
 }
 

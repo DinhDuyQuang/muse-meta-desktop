@@ -27,6 +27,7 @@ import type { TelegramPairingCode, TelegramWorkerStatus } from './telegram';
 import type { RemoteHost, RemotePrefs, RemoteProbeResult } from './remote';
 import type { PipelineJob, PipelineStartRequest } from './pipeline';
 import type { BackgroundPrefs } from './background';
+import type { FontPrefs } from './fonts';
 
 export type { GitChangeEntry, GitChangeGroup, GitChangeItem, GitFileKind, GitGroupKey, GitStatusResult, GitStatusState } from './git';
 export type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow };
@@ -136,6 +137,8 @@ export interface DesktopPrefs {
   remote?: RemotePrefs;
   /** Custom background artwork & contrast settings (UI-01). */
   background?: BackgroundPrefs;
+  /** Per-area typography settings (UI-02). */
+  fonts?: FontPrefs;
   /** Last subscription-usage observation the host reported (display cache). */
   lastUsage: unknown | null;
   fontScale: number;

@@ -36,6 +36,30 @@
   --sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
   --mono: 'Cascadia Code', 'JetBrains Mono', Consolas, ui-monospace, monospace;
+  --font-chat-family: var(--sans);
+  --font-chat-size: 14px;
+  --font-chat-weight: 400;
+  --font-chat-lh: 1.55;
+  --font-code-family: var(--mono);
+  --font-code-size: 13px;
+  --font-code-weight: 400;
+  --font-code-lh: 1.5;
+  --font-composer-family: var(--sans);
+  --font-composer-size: 14px;
+  --font-composer-weight: 400;
+  --font-composer-lh: 1.45;
+  --font-sidebar-family: var(--sans);
+  --font-sidebar-size: 13px;
+  --font-sidebar-weight: 400;
+  --font-sidebar-lh: 1.4;
+  --font-panel-family: var(--sans);
+  --font-panel-size: 13px;
+  --font-panel-weight: 400;
+  --font-panel-lh: 1.45;
+  --font-heading-family: var(--display);
+  --font-heading-size: 18px;
+  --font-heading-weight: 600;
+  --font-heading-lh: 1.3;
 
   /* shape (data-radius) */
   --r-xs: 6px;

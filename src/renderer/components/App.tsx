@@ -3,6 +3,7 @@ import { getState, openExplorer, setExplorerOpen, useStore } from '../store';
 import { ExplorerPanel } from './FileExplorer';
 import { applyPalette, resolveTheme } from '../themes';
 import { computeSafeOverlay, resolveBackgroundUrl, sanitizeBackgroundPrefs } from '../../shared/background';
+import { fontCssVars, sanitizeFontPrefs } from '../../shared/fonts';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { TabBar } from './TabBar';
@@ -72,6 +73,7 @@ export function App() {
   const chatWidth = useStore((s) => s.prefs?.chatWidth ?? 'normal');
   const reduceMotion = useStore((s) => s.prefs?.reduceMotion ?? false);
   const bgPrefs = useStore((s) => s.prefs?.background);
+  const fontPrefs = useStore((s) => s.prefs?.fonts);
   const tuiTheme = useStore((s) => s.cliFiles?.tuiTheme ?? null);
   const systemDark = useSyncExternalStore(subscribeDark, () => darkQuery.matches);
   useExplorerShortcut();
@@ -80,6 +82,12 @@ export function App() {
   useEffect(() => {
     applyPalette(resolvedPalette, { fontScale, density, radius, chatWidth, reduceMotion });
   }, [resolvedPalette, fontScale, density, radius, chatWidth, reduceMotion]);
+
+  useEffect(() => {
+    const vars = fontCssVars(sanitizeFontPrefs(fontPrefs));
+    const root = document.documentElement.style;
+    for (const [k, v] of Object.entries(vars)) root.setProperty(k, v);
+  }, [fontPrefs]);
 
   const bg = bgPrefs?.enabled ? sanitizeBackgroundPrefs(bgPrefs) : null;
   const safeOverlay = bg ? computeSafeOverlay(bg.overlay, bg.opacity, !resolvedPalette.light) : 0;
