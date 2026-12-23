@@ -4,6 +4,7 @@ import { muse } from '../api';
 import { baseName, samePath } from '../format';
 import { addWorkspace, setExplorerOpen, tagIntoChat, updatePrefs, useStore } from '../store';
 import { IconChevron, IconFile, IconFiles, IconFolder, IconRefresh, IconSearch, IconSend, IconX } from './Icons';
+import { ChangesPanel } from './ChangesPanel';
 
 /**
  * File Explorer as a sidebar on the right of the chat. It always shows the
@@ -92,6 +93,9 @@ export function ExplorerPanel() {
   const [searching, setSearching] = useState(false);
   const [focusKey, setFocusKey] = useState('');
   const [liveWidth, setLiveWidth] = useState(width);
+  const [tab, setTab] = useState<'tree' | 'changes'>('tree');
+  const [changesCount, setChangesCount] = useState(0);
+  const [changesRefresh, setChangesRefresh] = useState(0);
   const anchor = useRef('');
   const list = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
@@ -279,6 +283,10 @@ export function ExplorerPanel() {
   };
 
   const refresh = () => {
+    if (tab === 'changes') {
+      setChangesRefresh((n) => n + 1);
+      return;
+    }
     void load('');
     for (const rel of expanded) void load(rel);
     if (searchMode) void runSearch(query, true);
@@ -331,15 +339,43 @@ export function ExplorerPanel() {
         <button className="icon-btn tiny" title="Tải lại" aria-label="Tải lại" onClick={refresh} disabled={!pinned}>
           <IconRefresh size={14} />
         </button>
-        <button className="icon-btn tiny" title="Thu gọn tất cả thư mục" aria-label="Thu gọn tất cả" onClick={() => setExpanded(new Set())} disabled={!pinned || !expanded.size}>
-          <IconChevron size={14} className="fx-collapse" />
-        </button>
+        {tab === 'tree' && (
+          <button className="icon-btn tiny" title="Thu gọn tất cả thư mục" aria-label="Thu gọn tất cả" onClick={() => setExpanded(new Set())} disabled={!pinned || !expanded.size}>
+            <IconChevron size={14} className="fx-collapse" />
+          </button>
+        )}
         <button className="icon-btn tiny" title="Ẩn File Explorer (Ctrl+Shift+E)" aria-label="Ẩn File Explorer" onClick={() => setExplorerOpen(false)}>
           <IconX size={14} />
         </button>
       </div>
 
-      {!root ? (
+      {root && (
+        <div className="explorer-tabs" role="tablist" aria-label="Chế độ xem dự án">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'tree'}
+            className={`explorer-tab ${tab === 'tree' ? 'active' : ''}`}
+            onClick={() => setTab('tree')}
+          >
+            Cây thư mục
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'changes'}
+            className={`explorer-tab ${tab === 'changes' ? 'active' : ''}`}
+            onClick={() => setTab('changes')}
+          >
+            Thay đổi
+            {changesCount > 0 && <span className="explorer-tab-count">{changesCount}</span>}
+          </button>
+        </div>
+      )}
+
+      {tab === 'changes' && root ? (
+        <ChangesPanel root={root} refreshSignal={changesRefresh} onCountChange={setChangesCount} />
+      ) : !root ? (
         <p className="small muted explorer-empty">Chọn một dự án hoặc mở một session để xem file.</p>
       ) : !pinned ? (
         <div className="explorer-empty">

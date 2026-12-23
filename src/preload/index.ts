@@ -85,6 +85,9 @@ const api: MuseApi = {
     projectIcon: (root) => ipcRenderer.invoke('fs:projectIcon', root),
     pathForFile: (file) => webUtils.getPathForFile(file),
   },
+  git: {
+    status: (root) => ipcRenderer.invoke('git:status', root),
+  },
   voice: {
     transcribe: (wav) => ipcRenderer.invoke('voice:transcribe', wav),
   },
