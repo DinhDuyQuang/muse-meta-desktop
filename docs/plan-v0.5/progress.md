@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 39
-- **Trạng thái:** Phase 4 đang làm, Tasks 37–38 xong, tiếp theo Task 39
-- **Commit cuối:** Task 38 (xem bảng)
+- **Task hiện tại:** 40
+- **Trạng thái:** Phase 4 đang làm, Task 39 xong, tiếp theo Task 40
+- **Commit cuối:** Task 39 (xem bảng)
 
 ## Đang dở
 
@@ -67,7 +67,7 @@ _(không có)_
 | 36 | SecretStore (secrets.json) và khung tích hợp | 4 | done | (commit "feat: SecretStore (safeStorage + deviceId), OAuth loopback helper, Settings Bí mật & Kết nối") | `npm test`: 48 file, 720 test pass (5 test mới: `secret-store.test.ts` mã hoá/che giá trị/tự mã hoá plaintext/gắn `deviceId`/`mcpEnvSecrets`; `oauth-loopback.test.ts` PKCE S256, callback `127.0.0.1`, từ chối `state` sai); `npm run build`: pass (typecheck, main, renderer); E2E: `secrets.spec.ts` (thêm/kiểm tra/xoá secret trong Cài đặt ▸ Bí mật, không lộ plaintext trong UI hay `secrets.json`, tab Kết nối), `density.spec.ts`: 2 pass |
 | 37 | Kết nối GitHub | 4 | done | (commit "feat: GitHub OAuth/Device/PAT connection and management popup (INT-01)") | `npm test`: 49 file, 722 test pass (2 test mới trong `github-service.test.ts`: OAuth Web Flow loopback+PKCE+state, Device Flow tự chép mã, PAT, hết hạn 401, ngắt kết nối); `npm run build`: pass |
 | 38 | Quản lý GitHub | 4 | done | (cùng commit Task 37) | `GitHubPopup.tsx` (repo, branch, commit, PR, issue, checks, clone về máy, merge PR/đóng issue qua `confirmAction` + audit), kiểm tra API trên server giả trong `github-service.test.ts` |
-| 39 | Vercel | 4 | todo | | |
+| 39 | Vercel | 4 | done | (commit "feat: Sign in with Vercel (PKCE) and Vercel management popup (INT-02)") | `npm test`: 50 file, 723 test pass (1 test mới trong `vercel-service.test.ts`: OAuth PKCE S256 không client secret, xoay vòng refresh token khi 401, kiểm tra REST API projects, `listEnvVars` luôn che `maskedValue`, redeploy + revoke token khi ngắt kết nối); `npm run build`: pass |
 | 40 | Catalog Plugins | 4 | todo | | |
 | 41 | Catalog MCP | 4 | todo | | |
 | 42 | Hook recipes | 4 | todo | | |

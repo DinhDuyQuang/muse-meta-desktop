@@ -37,6 +37,7 @@ import { CacheManager } from './cache-manager';
 import { SecretStore, type SecretCipher } from './secret-store';
 import type { SecretSetRequest } from '../shared/secrets';
 import { GitHubService } from './github-service';
+import { VercelService } from './vercel-service';
 import { sourceCopyOf } from '../shared/image-edit';
 import type { ImageChain, ImageNode, ImageVersion } from '../shared/ipc';
 import { clipboardImage, clipboardState, clipboardText } from './clipboard';
@@ -94,6 +95,11 @@ const githubService = new GitHubService({
   secrets: secretStore,
   openExternal: (url) => shell.openExternal(url),
   copyText: (t) => clipboard.writeText(t),
+  audit,
+});
+const vercelService = new VercelService({
+  secrets: secretStore,
+  openExternal: (url) => shell.openExternal(url),
   audit,
 });
 
@@ -880,6 +886,39 @@ function registerIpc(): void {
     if (pick.canceled || !pick.filePaths[0]) return { ok: false, canceled: true };
     return githubService.cloneRepo(String(cloneUrl ?? ''), pick.filePaths[0], String(repoName ?? 'repo'));
   });
+
+  ipcMain.handle('vercel:status', () => vercelService.status());
+  ipcMain.handle('vercel:connect', () => vercelService.connect());
+  ipcMain.handle('vercel:disconnect', () => vercelService.disconnect());
+  ipcMain.handle('vercel:teams', () => vercelService.listTeams());
+  ipcMain.handle('vercel:projects', (_e, teamId: unknown) => vercelService.listProjects(typeof teamId === 'string' ? teamId : undefined));
+  ipcMain.handle('vercel:deployments', (_e, projectId: unknown, teamId: unknown) =>
+    vercelService.listDeployments(String(projectId ?? ''), typeof teamId === 'string' ? teamId : undefined),
+  );
+  ipcMain.handle('vercel:logs', (_e, deploymentId: unknown, teamId: unknown) =>
+    vercelService.getDeploymentLogs(String(deploymentId ?? ''), typeof teamId === 'string' ? teamId : undefined),
+  );
+  ipcMain.handle('vercel:domains', (_e, projectId: unknown, teamId: unknown) =>
+    vercelService.listDomains(String(projectId ?? ''), typeof teamId === 'string' ? teamId : undefined),
+  );
+  ipcMain.handle('vercel:envVars', (_e, projectId: unknown, teamId: unknown) =>
+    vercelService.listEnvVars(String(projectId ?? ''), typeof teamId === 'string' ? teamId : undefined),
+  );
+  ipcMain.handle('vercel:redeploy', (_e, deploymentId: unknown, name: unknown, teamId: unknown) =>
+    vercelService.redeploy(String(deploymentId ?? ''), String(name ?? ''), typeof teamId === 'string' ? teamId : undefined),
+  );
+  ipcMain.handle('vercel:rollback', (_e, projectId: unknown, deploymentId: unknown, teamId: unknown) =>
+    vercelService.rollback(String(projectId ?? ''), String(deploymentId ?? ''), typeof teamId === 'string' ? teamId : undefined),
+  );
+  ipcMain.handle('vercel:upsertEnvVar', (_e, projectId: unknown, key: unknown, value: unknown, target: unknown, teamId: unknown) =>
+    vercelService.upsertEnvVar(
+      String(projectId ?? ''),
+      String(key ?? ''),
+      String(value ?? ''),
+      Array.isArray(target) ? target.map(String) : ['production'],
+      typeof teamId === 'string' ? teamId : undefined,
+    ),
+  );
 
   // "Từ máy tính…" of the composer: the picks go into the Library first; the chat references them (LIB-02).
   ipcMain.handle('dialog:pickAttachment', async () => {

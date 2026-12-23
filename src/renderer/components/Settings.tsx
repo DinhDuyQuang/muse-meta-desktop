@@ -720,13 +720,15 @@ function SecretsTab() {
 function ConnectionsTab() {
   const [secrets, setSecrets] = useState<SecretMeta[]>([]);
   const [gh, setGh] = useState<{ connected: boolean; login?: string; readOnly: boolean; error?: string } | null>(null);
+  const [vc, setVc] = useState<{ connected: boolean; restApiOk: boolean; username?: string; email?: string; error?: string } | null>(null);
   const [pat, setPat] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
-    const [sec, ghSt] = await Promise.all([muse.secrets.list(), muse.github.status()]);
+    const [sec, ghSt, vcSt] = await Promise.all([muse.secrets.list(), muse.github.status(), muse.vercel.status()]);
     setSecrets(sec);
     setGh(ghSt);
+    setVc(vcSt);
   };
   useEffect(() => {
     void load();
@@ -813,9 +815,43 @@ function ConnectionsTab() {
       <div className="mem-card">
         <div className="row between gap-sm">
           <strong>Vercel</strong>
-          <StatusChip tone={has('vercel.token') ? 'ok' : 'warn'}>{has('vercel.token') ? 'Đã có token' : 'Chưa kết nối'}</StatusChip>
+          <StatusChip tone={vc?.connected && vc.restApiOk ? 'ok' : 'warn'}>
+            {vc?.connected ? `${vc.username || vc.email}` : 'Chưa kết nối'}
+          </StatusChip>
         </div>
-        <p className="small muted">Cần vercel.clientId cho Sign in with Vercel (PKCE).</p>
+        <p className="small muted">{vc?.error || 'Sign in with Vercel (OAuth 2.0 + PKCE, không cần client secret).'}</p>
+        <div className="row gap-sm wrap">
+          {!vc?.connected ? (
+            <button
+              type="button"
+              className="btn small primary"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  const r = await muse.vercel.connect();
+                  if (r.ok) {
+                    toast('Đã kết nối Vercel.', 'ok');
+                    void load();
+                  } else toast(r.error || 'Không kết nối được Vercel.', 'error');
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Sign in with Vercel
+            </button>
+          ) : (
+            <>
+              <button type="button" className="btn small primary" onClick={() => { setState({ modal: null }); openPopup('vercel'); }}>
+                Mở quản lý Vercel
+              </button>
+              <button type="button" className="btn small danger" onClick={() => void muse.vercel.disconnect().then(() => load())}>
+                Ngắt kết nối
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       <div className="mem-card">

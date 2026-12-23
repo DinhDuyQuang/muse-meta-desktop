@@ -22,6 +22,7 @@ import type {
   GitHubRepo,
   GitHubStatus,
 } from './github';
+import type { VercelDeployment, VercelDomain, VercelEnvVar, VercelProject, VercelStatus, VercelTeam } from './vercel';
 
 export type { GitChangeEntry, GitChangeGroup, GitChangeItem, GitFileKind, GitGroupKey, GitStatusResult, GitStatusState } from './git';
 export type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow };
@@ -32,6 +33,7 @@ export type { RagHit, RagIndexRequest, RagMessageInput, RagSearchRequest, RagSes
 export type { CacheScopeRow, ProjectSummary };
 export type { IntegrationStatus, SecretKind, SecretMeta, SecretSetRequest };
 export type { GitHubBranch, GitHubCheckRun, GitHubCommit, GitHubConnectResult, GitHubIssue, GitHubPull, GitHubRepo, GitHubStatus };
+export type { VercelDeployment, VercelDomain, VercelEnvVar, VercelProject, VercelStatus, VercelTeam };
 
 /** How the desktop app found the Muse Code CLI on this machine. */
 export interface CliInfo {
@@ -960,6 +962,20 @@ export interface MuseApi {
     mergePull(owner: string, repo: string, number: number): Promise<{ ok: boolean; error?: string }>;
     closeIssue(owner: string, repo: string, number: number): Promise<{ ok: boolean; error?: string }>;
     clone(cloneUrl: string, repoName: string): Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
+  };
+  vercel: {
+    status(): Promise<VercelStatus>;
+    connect(): Promise<{ ok: boolean; error?: string }>;
+    disconnect(): Promise<{ ok: boolean }>;
+    teams(): Promise<{ ok: boolean; teams: VercelTeam[]; error?: string }>;
+    projects(teamId?: string): Promise<{ ok: boolean; projects: VercelProject[]; error?: string }>;
+    deployments(projectId: string, teamId?: string): Promise<{ ok: boolean; deployments: VercelDeployment[]; error?: string }>;
+    logs(deploymentId: string, teamId?: string): Promise<{ ok: boolean; lines: string[]; error?: string }>;
+    domains(projectId: string, teamId?: string): Promise<{ ok: boolean; domains: VercelDomain[]; error?: string }>;
+    envVars(projectId: string, teamId?: string): Promise<{ ok: boolean; envs: VercelEnvVar[]; error?: string }>;
+    redeploy(deploymentId: string, name: string, teamId?: string): Promise<{ ok: boolean; error?: string }>;
+    rollback(projectId: string, deploymentId: string, teamId?: string): Promise<{ ok: boolean; error?: string }>;
+    upsertEnvVar(projectId: string, key: string, value: string, target: string[], teamId?: string): Promise<{ ok: boolean; error?: string }>;
   };
   docker: {
     /** Engine, container and mounts (read-only `docker version` / `docker inspect`). */
