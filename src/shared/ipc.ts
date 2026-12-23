@@ -7,12 +7,14 @@ import type { ProjectIcon, ProjectSort } from './project-icon';
 import type { GitStatusResult } from './git';
 import type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow } from './diff';
 import type { TelemetrySnapshot } from './telemetry';
-import type { PersonalizationPrefs } from './context-composer';
+import type { ComposedContext, ContextBlockInput, ContextKind, PersonalizationPrefs } from './context-composer';
+import type { MemoryCreateInput, MemoryFilter, MemoryItem, MemoryScope, MemorySelectRequest, MemoryUpdatePatch } from './memory';
 
 export type { GitChangeEntry, GitChangeGroup, GitChangeItem, GitFileKind, GitGroupKey, GitStatusResult, GitStatusState } from './git';
 export type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow };
 export type { TelemetrySnapshot, TelemetrySummary, TurnTelemetryRow } from './telemetry';
-export type { ComposedContext, ContextBlockInput, ContextKind, PersonalizationPrefs } from './context-composer';
+export type { ComposedContext, ContextBlockInput, ContextKind, PersonalizationPrefs };
+export type { MemoryCreateInput, MemoryFilter, MemoryItem, MemoryScope, MemorySelectRequest, MemoryUpdatePatch };
 
 /** How the desktop app found the Muse Code CLI on this machine. */
 export interface CliInfo {
@@ -893,6 +895,14 @@ export interface MuseApi {
     /** Local per-turn token & latency telemetry stored in AppData SQLite (TOK-01). */
     snapshot(limit?: number): Promise<TelemetrySnapshot>;
     clear(): Promise<{ ok: boolean }>;
+  };
+  memory: {
+    /** Long-term scoped memories stored in AppData SQLite (MEM-02). */
+    list(filter?: MemoryFilter): Promise<MemoryItem[]>;
+    create(input: MemoryCreateInput): Promise<{ ok: boolean; item?: MemoryItem; error?: string }>;
+    update(id: string, patch: MemoryUpdatePatch): Promise<{ ok: boolean; item?: MemoryItem; error?: string }>;
+    remove(id: string): Promise<{ ok: boolean; error?: string }>;
+    select(req: MemorySelectRequest): Promise<MemoryItem[]>;
   };
   docker: {
     /** Engine, container and mounts (read-only `docker version` / `docker inspect`). */

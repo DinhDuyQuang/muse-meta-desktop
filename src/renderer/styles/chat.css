@@ -447,6 +447,52 @@
   overflow-wrap: anywhere;
 }
 
+/* ---------- Memory & RAG popup (MEM-02, MEM-03) ---------- */
+.mem-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mem-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+
+.mem-toolbar {
+  flex-wrap: wrap;
+}
+
+.mem-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mem-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+
+.mem-card.dim {
+  opacity: 0.65;
+}
+
+.mem-content {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
 @keyframes mascot-float {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-4px); }

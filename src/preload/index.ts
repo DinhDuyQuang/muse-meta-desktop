@@ -93,6 +93,13 @@ const api: MuseApi = {
     snapshot: (limit) => ipcRenderer.invoke('telemetry:snapshot', limit),
     clear: () => ipcRenderer.invoke('telemetry:clear'),
   },
+  memory: {
+    list: (filter) => ipcRenderer.invoke('memory:list', filter),
+    create: (input) => ipcRenderer.invoke('memory:create', input),
+    update: (id, patch) => ipcRenderer.invoke('memory:update', id, patch),
+    remove: (id) => ipcRenderer.invoke('memory:remove', id),
+    select: (req) => ipcRenderer.invoke('memory:select', req),
+  },
   voice: {
     transcribe: (wav) => ipcRenderer.invoke('voice:transcribe', wav),
   },

@@ -29,6 +29,8 @@ import { transcribe } from './voice';
 import { buildLibraryPayload, checkMedia, copyMediaImage, mediaUrl, openArtifact, registerVideo, resolveMedia, saveMediaAs, saveToolImage, SCHEME, serveMedia, uploadVideo } from './media';
 import { ImageVersions } from './image-versions';
 import { TelemetryStore } from './telemetry-store';
+import { MemoryStore } from './memory-store';
+import type { MemoryCreateInput, MemoryFilter, MemorySelectRequest, MemoryUpdatePatch } from '../shared/memory';
 import { sourceCopyOf } from '../shared/image-edit';
 import type { ImageChain, ImageNode, ImageVersion } from '../shared/ipc';
 import { clipboardImage, clipboardState, clipboardText } from './clipboard';
@@ -63,6 +65,8 @@ const analysis = new AnalysisStore(() => store.db);
 const imageVersions = new ImageVersions(dataPath('image-versions'), () => store.db, (sessionId, candidate) => checkMedia(host, sessionId, candidate));
 /** Local per-turn token & latency telemetry (src/main/telemetry-store.ts, TOK-01). */
 const telemetry = new TelemetryStore(() => store.db);
+/** Scoped long-term Memory (src/main/memory-store.ts, MEM-02). */
+const memoryStore = new MemoryStore(() => store.db);
 
 /** One image of a chain: from Desktop's copy when that image was edited (its content then), else the workspace file. */
 function imageNode(sessionId: string, path: string, versions: ImageVersion[]): ImageNode {
@@ -781,6 +785,12 @@ function registerIpc(): void {
   ipcMain.handle('git:diff', (_e, root: unknown, req: unknown) => gitDiff(getPrefs().workspaces, root, req as GitDiffRequest));
   ipcMain.handle('telemetry:snapshot', (_e, limit: unknown) => telemetry.snapshot(typeof limit === 'number' ? limit : 50));
   ipcMain.handle('telemetry:clear', () => telemetry.clear());
+
+  ipcMain.handle('memory:list', (_e, filter: unknown) => memoryStore.list((filter as MemoryFilter) || {}));
+  ipcMain.handle('memory:create', (_e, input: unknown) => memoryStore.create(input as MemoryCreateInput));
+  ipcMain.handle('memory:update', (_e, id: unknown, patch: unknown) => memoryStore.update(String(id ?? ''), (patch as MemoryUpdatePatch) || {}));
+  ipcMain.handle('memory:remove', (_e, id: unknown) => memoryStore.remove(String(id ?? '')));
+  ipcMain.handle('memory:select', (_e, req: unknown) => memoryStore.selectForContext(req as MemorySelectRequest));
 
   // "Từ máy tính…" of the composer: the picks go into the Library first; the chat references them (LIB-02).
   ipcMain.handle('dialog:pickAttachment', async () => {

@@ -79,4 +79,18 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec('CREATE INDEX turn_telemetry_created ON turn_telemetry (created_at)');
     },
   },
+  {
+    // Long-term scoped Memory (MEM-02, src/main/memory-store.ts).
+    version: 7,
+    name: 'memories',
+    up: (db) => {
+      db.exec(
+        "CREATE TABLE memories (id TEXT PRIMARY KEY, scope TEXT NOT NULL, project_path TEXT, title TEXT NOT NULL, content TEXT NOT NULL, " +
+          "source TEXT NOT NULL DEFAULT 'user', pinned INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, " +
+          'excluded INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)',
+      );
+      db.exec('CREATE INDEX memories_scope ON memories (scope, project_path)');
+      db.exec("CREATE VIRTUAL TABLE memories_fts USING fts5(id UNINDEXED, title, content, tokenize='unicode61 remove_diacritics 2')");
+    },
+  },
 ];

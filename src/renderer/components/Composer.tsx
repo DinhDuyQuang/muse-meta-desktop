@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReasoningEffort, SkillCatalogEntry } from '../../shared/msp/msp';
 import type { LibraryAddResult, LibraryItem } from '../../shared/ipc';
 import { partFor } from '../../shared/attachments';
-import { composeContext } from '../../shared/context-composer';
+import { composeContext, type ContextBlockInput } from '../../shared/context-composer';
+import type { MemoryItem } from '../../shared/memory';
+import { samePath } from '../format';
 import { muse, read } from '../api';
 import { cancelRecording, startRecording, stopRecording } from '../audio';
 import { EFFORTS, findCommand, SLASH_COMMANDS } from '../commands';
@@ -266,6 +268,7 @@ export function Composer() {
   const [fromVoice, setFromVoice] = useState(false);
   const [includeContext, setIncludeContext] = useState(true);
   const [previewContext, setPreviewContext] = useState(false);
+  const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [rec, setRec] = useState<'idle' | 'recording' | 'transcribing'>('idle');
   const [recStart, setRecStart] = useState(0);
   const [, tick] = useState(0);
@@ -554,12 +557,45 @@ export function Composer() {
     setPreviewContext(false);
   }, [activeId]);
 
+  const generalDir = useStore((s) => s.generalDir);
+  const popup = useStore((s) => s.popup);
   const isFirstTurn = !activeId || (!!view && view.order.length === 0);
   const personalization = useStore((s) => s.prefs?.personalization);
+
+  useEffect(() => {
+    if (!isFirstTurn || popup === 'memory') return;
+    const isGeneral = !project || samePath(project, generalDir);
+    let gone = false;
+    void muse.memory
+      .select({ scope: isGeneral ? 'general' : 'project', projectPath: isGeneral ? null : project, budgetTokens: 600 })
+      .then((rows) => {
+        if (!gone) setMemories(rows);
+      });
+    return () => {
+      gone = true;
+    };
+  }, [isFirstTurn, project, generalDir, popup]);
+
   const composed = useMemo(() => {
-    if (!isFirstTurn || !personalization?.enabled || !personalization.instructions.trim()) return null;
-    return composeContext([{ kind: 'profile', label: 'Cá nhân hoá', text: personalization.instructions, priority: 100 }], personalization.tokenBudget);
-  }, [isFirstTurn, personalization]);
+    if (!isFirstTurn) return null;
+    const blocks: ContextBlockInput[] = [];
+    if (personalization?.enabled && personalization.instructions.trim()) {
+      blocks.push({ kind: 'profile', label: 'Cá nhân hoá', text: personalization.instructions, priority: 100 });
+    }
+    for (const m of memories) {
+      blocks.push({ kind: 'memory', label: `Memory: ${m.title}`, text: m.content, priority: m.pinned ? 80 : 60 });
+    }
+    if (!blocks.length) return null;
+    return composeContext(blocks, personalization?.tokenBudget ?? 1200);
+  }, [isFirstTurn, personalization, memories]);
+
+  const contextSummaryLabel = useMemo(() => {
+    if (!composed?.included.length) return 'Cá nhân hoá';
+    const kinds: string[] = [];
+    if (composed.included.some((x) => x.kind === 'profile')) kinds.push('Cá nhân hoá');
+    if (composed.included.some((x) => x.kind === 'memory')) kinds.push('Memory');
+    return kinds.join(', ');
+  }, [composed]);
 
   const hasContextChip = !!composed?.block;
   const hasExtras = atts.length > 0 || mentions.length > 0 || hasContextChip;
@@ -682,7 +718,7 @@ export function Composer() {
                   onClick={() => setIncludeContext((v) => !v)}
                   title={includeContext ? 'Bấm để bỏ qua ngữ cảnh cá nhân hoá ở lượt này' : 'Bấm để bật lại ngữ cảnh cá nhân hoá'}
                 >
-                  Ngữ cảnh: Cá nhân hoá (~{composed.totalTokens} token){includeContext ? '' : ' · tắt'}
+                  Ngữ cảnh: {contextSummaryLabel} (~{composed.totalTokens} token){includeContext ? '' : ' · tắt'}
                 </button>
                 <button
                   type="button"
