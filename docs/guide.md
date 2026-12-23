@@ -209,3 +209,9 @@ Bật ở nút model trong khung soạn (mục đầu tiên "Tự động (chọ
   - **Vercel:** Sign in with Vercel (PKCE), xem teams/projects/deployments/logs/domains/env vars (che giá trị) và redeploy/rollback có xác nhận.
   - **Telegram Worker:** chạy worker long-polling ngay trên Windows, tạo mã ghép nối 5 phút (`/pair <mã>`), thu hồi quyền chat bất kỳ lúc nào, và bật/tắt **Telegram MCP tuỳ chọn** khi cần agent gửi tin từ session.
 - **Cài đặt ▸ Mở rộng:** quản lý Skills, Catalog MCP (có kiểm tra kết nối & `${VAR}`), Catalog Plugins (cảnh báo nguồn lạ, xem thay đổi quyền khi cập nhật), và Hook Recipes (xem trước lệnh shell trước khi cài).
+
+## Remote Host & Pipeline (Phase 5)
+
+- **Cài đặt ▸ Runtime ▸ Remote:** nhập `IP:port` của máy chủ chạy `muse-host`, bấm **Kiểm tra** để xem độ trễ và **SHA-256 Fingerprint**, nhập mã pairing 6 số để kết nối qua WSS. Khi đã ghép nối, mục **Cài đặt ▸ Kết nối** hiển thị bảng điều khiển Telegram worker trên Remote Host.
+- **Popup Pipeline (thanh bên trái):** tạo job chạy `muse exec --json` kèm lệnh kiểm tra gate (ví dụ `npm test`), xem log trực tiếp hoặc huỷ job giữa chừng mà không mở tab chat.
+- Xem thêm hướng dẫn cài đặt server Ubuntu tại [muse-host.md](muse-host.md).

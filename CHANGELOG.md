@@ -2,6 +2,25 @@
 
 Ghi chú của các bản trước 0.5.0: xem mục Releases trên GitHub.
 
+## 0.10.0 (23/12/2026)
+
+Phase 5 của kế hoạch v0.5 → v0.11: tách lớp Transport (`StdioTransport` / `WssTransport`), WSS Gateway trong `muse-host`, kết nối Remote từ Desktop, Telegram worker trên server, Pipeline Runner và cấu hình đóng gói `.deb`. Đã kiểm thử với Muse Code CLI 1.5.1 / 1.5.4, vẫn hỗ trợ từ 1.4.28.
+
+### Transport & Gateway (`packages/muse-host`)
+
+- **Tách lớp `MspTransport` (`src/main/msp-transport.ts`, `packages/muse-host/src/ws.ts`):** `MspClient` hỗ trợ cả `StdioTransport` (cục bộ/Docker) và `WssTransport` (TLS pinned SHA-256 fingerprint + RFC 6455 WebSocket).
+- **`muse-host` Gateway (`packages/muse-host/src/gateway.ts`, `cert.ts`):** sinh chứng chỉ X.509 self-signed thuần Node, `/health` không auth trả version + fingerprint, ghép nối mã 6 số (`/pair`), access/refresh token xoay vòng & thu hồi (`/auth/refresh`, `/auth/revoke`), rate limit + nonce chống replay, endpoint chỉ đọc (`/api/fs/list`, `/api/git/status`, `/api/git/diff`, `/api/media`) giới hạn trong `allowedRoots`, và `HostSecrets` AES-256-GCM (`0600`).
+
+### Remote Desktop & Telegram trên Server
+
+- **Cài đặt ▸ Runtime ▸ Remote (`RemoteManager`):** kiểm tra `IP:port` (độ trễ + SHA-256 fingerprint), ghép nối lưu token vào `SecretStore`, thu hồi kết nối, kết nối `HostManager` qua WSS.
+- **Telegram trên Remote Host (`Cài đặt ▸ Kết nối`):** tự khởi động Telegram worker mặc định trên `muse-host serve`, quản lý trạng thái (trực tuyến/ngoại tuyến), Pause/Resume, Pair và Thu hồi chat qua Gateway.
+
+### Pipeline Runner & Đóng gói `.deb`
+
+- **Pipeline Runner (`src/main/pipeline-runner.ts`, `PipelinePopup.tsx`):** chạy `muse exec --json` kèm lệnh gate (`npm test`/lint), stream log đã redact, huỷ job giữa chừng, lưu lịch sử theo retention ngoài thư mục dự án, không mở tab chat.
+- **Đóng gói `.deb` (`packages/muse-host/packaging/`):** cấu hình `nfpm.yaml`, `muse-host.service` (user `muse-host`, `UMask=0077`), `postinstall.sh` và tài liệu `docs/muse-host.md`.
+
 ## 0.9.0 (23/12/2026)
 
 Phase 4 của kế hoạch v0.5 → v0.11: SecretStore gắn thiết bị, tích hợp GitHub & Vercel, Catalog Plugins/MCP/Hooks và Telegram Worker + Telegram MCP tuỳ chọn trên Windows. Đã kiểm thử với Muse Code CLI 1.5.1 / 1.5.4, vẫn hỗ trợ từ 1.4.28.

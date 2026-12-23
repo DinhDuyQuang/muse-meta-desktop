@@ -163,3 +163,9 @@ Renderer (React, sandbox)  --IPC-->  Main (Electron, Node)  --stdio JSON-RPC--> 
 - **GitHub & Vercel (`src/main/github-service.ts`, `src/main/vercel-service.ts`):** dùng `oauth-loopback.ts` (PKCE S256 + `state` trên `127.0.0.1`), lưu token vào `SecretStore`, mọi thao tác ghi (merge PR, close issue, redeploy, rollback, sửa env var) đi qua `confirmAction` và `audit-log.ts`.
 - **Extensions Catalog (`src/shared/extension-catalog.ts`, `src/shared/hook-recipes.ts`):** parse metadata/quyền plugin, validate schema + `${VAR}` cho MCP (`mode: optional`), và merge hook recipe an toàn vào `settings.json` hoặc `.muse/hooks.json` sau khi xem trước lệnh.
 - **Telegram Worker & MCP (`packages/muse-host/src/telegram.ts`, `telegram-mcp.ts`, `src/main/telegram-manager.ts`):** worker chạy độc lập bằng `ELECTRON_RUN_AS_NODE=1`, mở `muse serve` riêng không dùng `--yolo`, quản lý allow-list qua mã `/pair`, rate limit, dedup `update_id`, và inline approval buttons.
+
+## Remote Gateway & Pipeline Runner (Phase 5)
+
+- **`MspTransport` (`src/main/msp-transport.ts`, `packages/muse-host/src/ws.ts`):** tách `StdioTransport` và `WssTransport` khỏi `MspClient`. `WssTransport` kiểm tra `peer.fingerprint256` trước khi gửi HTTP Upgrade hoặc Bearer token.
+- **`muse-host` Gateway (`packages/muse-host/src/gateway.ts`, `cert.ts`):** HTTPS/WSS Gateway + `HostSecrets` AES-256-GCM (`0600`), ghép nối mã 6 số, xoay vòng/thu hồi token, endpoint fs/git/media chỉ đọc trong `allowedRoots`, và điều khiển Telegram worker từ xa.
+- **Pipeline Runner (`src/main/pipeline-runner.ts`):** chạy `muse exec --json` + gate command (cục bộ hoặc qua Remote Gateway), stream log đã che secret, lưu metadata dưới `<data>/pipelines/<id>/` theo retention.
