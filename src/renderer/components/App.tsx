@@ -94,9 +94,10 @@ export function App() {
   const bg = bgPrefs?.enabled ? sanitizeBackgroundPrefs(bgPrefs) : null;
   const safeOverlay = bg ? computeSafeOverlay(bg.overlay, bg.opacity, !resolvedPalette.light) : 0;
   const cursorVars = cursorCssVars(cursorPrefs);
+  const hasCustomCursor = cursorPrefs.enabled && cursorPrefs.packId !== 'none';
 
   return (
-    <div className="app" style={cursorVars as React.CSSProperties}>
+    <div className="app" data-has-bg={bg ? '1' : '0'} data-custom-cursor={hasCustomCursor ? '1' : '0'} style={cursorVars as React.CSSProperties}>
       {bg && (
         <div className="app-bg-layer" aria-hidden="true">
           <div

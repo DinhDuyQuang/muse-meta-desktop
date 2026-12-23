@@ -8,6 +8,10 @@
   flex-direction: column;
   min-height: 0;
   animation: rise var(--dur) var(--ease);
+  font-family: var(--font-panel-family, var(--sans));
+  font-size: calc(var(--font-panel-size, 13px) * var(--font-scale));
+  font-weight: var(--font-panel-weight, 400);
+  line-height: var(--font-panel-lh, 1.45);
 }
 
 .sidepanel-head {

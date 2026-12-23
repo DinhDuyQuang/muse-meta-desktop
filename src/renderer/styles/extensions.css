@@ -125,9 +125,10 @@
 
 .code-editor {
   width: 100%;
-  font-family: var(--mono);
-  font-size: 0.9em;
-  line-height: 1.45;
+  font-family: var(--font-code-family, var(--mono));
+  font-size: calc(var(--font-code-size, 13px) * var(--font-scale));
+  font-weight: var(--font-code-weight, 400);
+  line-height: var(--font-code-lh, 1.5);
   resize: vertical;
   min-height: 220px;
   tab-size: 2;

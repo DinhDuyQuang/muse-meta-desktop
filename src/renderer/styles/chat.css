@@ -23,7 +23,10 @@
 }
 
 .header-title h1 {
-  font-size: 1.12em;
+  font-family: var(--font-heading-family, var(--display));
+  font-size: calc(var(--font-heading-size, 18px) * var(--font-scale));
+  font-weight: var(--font-heading-weight, 600);
+  line-height: var(--font-heading-lh, 1.3);
   margin: 0;
 }
 
@@ -123,6 +126,15 @@
   flex: 1;
   overflow-y: auto;
   padding: var(--pad-page-y) 24px 10px;
+}
+
+.transcript .msg .bubble,
+.transcript .msg.agent,
+.transcript .md {
+  font-family: var(--font-chat-family, var(--sans));
+  font-size: calc(var(--font-chat-size, 14px) * var(--font-scale));
+  font-weight: var(--font-chat-weight, 400);
+  line-height: var(--font-chat-lh, 1.55);
 }
 
 .transcript-inner {
@@ -768,9 +780,10 @@
   margin: 0;
   padding: 10px 14px;
   overflow-x: auto;
-  font-family: var(--mono);
-  font-size: 0.86em;
-  line-height: 1.55;
+  font-family: var(--font-code-family, var(--mono));
+  font-size: calc(var(--font-code-size, 13px) * var(--font-scale));
+  font-weight: var(--font-code-weight, 400);
+  line-height: var(--font-code-lh, 1.5);
   tab-size: 4;
   overflow-wrap: normal;
 }
@@ -969,6 +982,10 @@
   min-height: var(--hit-min);
   max-height: 260px;
   padding: 4px 4px;
+  font-family: var(--font-composer-family, var(--sans));
+  font-size: calc(var(--font-composer-size, 14px) * var(--font-scale));
+  font-weight: var(--font-composer-weight, 400);
+  line-height: var(--font-composer-lh, 1.45);
 }
 
 .composer-bar {

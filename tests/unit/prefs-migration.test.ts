@@ -98,3 +98,85 @@ describe('sidebar project prefs (Task 13)', () => {
     expect(state.projectsCollapsed).toBe(true);
   });
 });
+
+describe('v0.9–v0.11 DesktopPrefs round-trip (appearance, remote, telegram, personalization)', () => {
+  it('persists and reloads background, fonts, cursors, remote, telegram, and personalization without stripping', async () => {
+    const { dir, mod } = await loadFiles({});
+    mod.setPrefs({
+      runtime: 'remote',
+      telegramAutoStart: true,
+      telegramMcpEnabled: true,
+      personalization: { enabled: true, instructions: 'Trả lời ngắn gọn.', tokenBudget: 2000 },
+      background: {
+        enabled: true,
+        presetId: 'grid-mesh',
+        fit: 'contain',
+        position: 'top',
+        overlay: 0.65,
+        blur: 4,
+        opacity: 0.5,
+      },
+      fonts: {
+        preset: 'vietnamese-clean',
+        areas: {
+          chat: { family: 'Be Vietnam Pro', sizePx: 15, weight: 500, lineHeight: 1.6 },
+          code: { family: 'JetBrains Mono', sizePx: 13, weight: 400, lineHeight: 1.5 },
+          composer: { family: 'Be Vietnam Pro', sizePx: 14, weight: 400, lineHeight: 1.5 },
+          sidebar: { family: 'Be Vietnam Pro', sizePx: 13, weight: 400, lineHeight: 1.4 },
+          panel: { family: 'Be Vietnam Pro', sizePx: 13, weight: 400, lineHeight: 1.45 },
+          heading: { family: 'Be Vietnam Pro', sizePx: 19, weight: 600, lineHeight: 1.3 },
+        },
+      },
+      cursors: {
+        enabled: true,
+        packId: 'neon-ring',
+      },
+      remote: {
+        activeHostId: 'h1',
+        hosts: [
+          {
+            id: 'h1',
+            name: 'Ubuntu',
+            host: '192.168.1.50',
+            port: 7433,
+            fingerprint256: 'AA:BB',
+            addedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      },
+    });
+
+    // Simulate fresh app restart reading userSettings.json from disk.
+    process.env.MUSE_DESKTOP_USER_DATA = dir;
+    vi.resetModules();
+    const reloaded = (await import('../../src/main/prefs')).getPrefs();
+    expect(reloaded.runtime).toBe('remote');
+    expect(reloaded.telegramAutoStart).toBe(true);
+    expect(reloaded.telegramMcpEnabled).toBe(true);
+    expect(reloaded.personalization).toEqual({ enabled: true, instructions: 'Trả lời ngắn gọn.', tokenBudget: 2000 });
+    expect(reloaded.background).toMatchObject({ enabled: true, presetId: 'grid-mesh', fit: 'contain', position: 'top', overlay: 0.65, blur: 4, opacity: 0.5 });
+    expect(reloaded.fonts?.preset).toBe('vietnamese-clean');
+    expect(reloaded.fonts?.areas.chat.family).toBe('Be Vietnam Pro');
+    expect(reloaded.cursors).toEqual({ enabled: true, packId: 'neon-ring' });
+    expect(reloaded.remote?.activeHostId).toBe('h1');
+    expect(reloaded.remote?.hosts).toHaveLength(1);
+  });
+
+  it('sanitizes invalid appearance/remote/runtime values back to safe defaults', async () => {
+    const { prefs } = await loadFiles({
+      runtime: 'bogus',
+      background: { enabled: true, presetId: 'missing', overlay: 99, opacity: -5 },
+      fonts: { preset: 'bad', areas: { chat: { family: 'Comic Sans', sizePx: 999, weight: 9999 } } },
+      cursors: { enabled: true, packId: 'unknown-pack' },
+      remote: { activeHostId: 123, hosts: [{ id: '', host: 'x', port: 99999 }] },
+    });
+    expect(prefs.runtime).toBe('local');
+    expect(prefs.background?.presetId).toBe('aurora');
+    expect(prefs.background?.overlay).toBe(0.95);
+    expect(prefs.background?.opacity).toBe(0.05);
+    expect(prefs.fonts?.areas.chat.family).toBe('system');
+    expect(prefs.fonts?.areas.chat.sizePx).toBe(28);
+    expect(prefs.cursors).toEqual({ enabled: false, packId: 'none' });
+    expect(prefs.remote).toEqual({ activeHostId: '', hosts: [] });
+  });
+});

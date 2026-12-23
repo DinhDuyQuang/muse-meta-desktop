@@ -8,6 +8,10 @@ import { ACCENT_IDS, THEMES } from '../shared/themes';
 import { defaultAutoModel, sanitizeAutoModel } from '../shared/auto-model';
 import { isProjectIcon, type ProjectIcon } from '../shared/project-icon';
 import { defaultPersonalization, sanitizePersonalization } from '../shared/context-composer';
+import { DEFAULT_BACKGROUND, sanitizeBackgroundPrefs } from '../shared/background';
+import { DEFAULT_FONT_PREFS, sanitizeFontPrefs } from '../shared/fonts';
+import { DEFAULT_CURSOR_PREFS, sanitizeCursorPrefs } from '../shared/cursors';
+import { DEFAULT_REMOTE_PREFS, sanitizeRemotePrefs } from '../shared/remote';
 
 /**
  * Desktop-only preferences. Nothing here is read by the Muse CLI and nothing
@@ -71,6 +75,12 @@ const DEFAULTS: DesktopPrefs = {
   projectIcons: {},
   projectsCollapsed: false,
   personalization: defaultPersonalization(),
+  telegramAutoStart: false,
+  telegramMcpEnabled: false,
+  remote: { activeHostId: DEFAULT_REMOTE_PREFS.activeHostId, hosts: [] },
+  background: { ...DEFAULT_BACKGROUND },
+  fonts: sanitizeFontPrefs(DEFAULT_FONT_PREFS),
+  cursors: { ...DEFAULT_CURSOR_PREFS },
 };
 
 /** Keys stored in state.json; everything else goes to userSettings.json. */
@@ -148,7 +158,17 @@ function writeAtomic(p: string, text: string): void {
 
 /** Coerces a loaded object into a valid DesktopPrefs (unknown/invalid values fall back to defaults). */
 function sanitize(raw: Record<string, unknown>): DesktopPrefs {
-  const out: DesktopPrefs = { ...DEFAULTS, hostFlags: { ...DEFAULTS.hostFlags }, docker: { ...DEFAULTS.docker }, autoModel: defaultAutoModel(), personalization: defaultPersonalization() };
+  const out: DesktopPrefs = {
+    ...DEFAULTS,
+    hostFlags: { ...DEFAULTS.hostFlags },
+    docker: { ...DEFAULTS.docker },
+    autoModel: defaultAutoModel(),
+    personalization: defaultPersonalization(),
+    remote: { activeHostId: DEFAULT_REMOTE_PREFS.activeHostId, hosts: [] },
+    background: { ...DEFAULT_BACKGROUND },
+    fonts: sanitizeFontPrefs(DEFAULT_FONT_PREFS),
+    cursors: { ...DEFAULT_CURSOR_PREFS },
+  };
   for (const k of Object.keys(DEFAULTS) as Array<keyof DesktopPrefs>) {
     const v = raw[k];
     if (v === undefined) continue;
@@ -158,6 +178,10 @@ function sanitize(raw: Record<string, unknown>): DesktopPrefs {
     else if (k === 'autoModel') out.autoModel = sanitizeAutoModel(v);
     else if (k === 'projectIcons') out.projectIcons = sanitizeProjectIcons(v);
     else if (k === 'personalization') out.personalization = sanitizePersonalization(v);
+    else if (k === 'background') out.background = sanitizeBackgroundPrefs(v);
+    else if (k === 'fonts') out.fonts = sanitizeFontPrefs(v);
+    else if (k === 'cursors') out.cursors = sanitizeCursorPrefs(v);
+    else if (k === 'remote') out.remote = sanitizeRemotePrefs(v);
     else if (k === 'docker') {
       // Both values reach a command line (docker exec <container>, compose cwd): strict checks.
       const dk = v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
@@ -174,7 +198,7 @@ function sanitize(raw: Record<string, unknown>): DesktopPrefs {
     } else if (typeof v === typeof d) (out as any)[k] = v;
   }
   if (out.launchMode !== 'launcher' && out.launchMode !== 'direct') out.launchMode = 'launcher';
-  if (out.runtime !== 'local' && out.runtime !== 'docker') out.runtime = 'local';
+  if (out.runtime !== 'local' && out.runtime !== 'docker' && out.runtime !== 'remote') out.runtime = 'local';
   // Files written before colorMode existed: keep the look the stored theme had.
   if (raw.colorMode === undefined) out.colorMode = THEMES[out.theme]?.light === false ? 'dark' : 'light';
   if (out.colorMode !== 'light' && out.colorMode !== 'dark' && out.colorMode !== 'system') out.colorMode = 'light';

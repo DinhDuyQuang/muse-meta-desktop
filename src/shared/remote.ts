@@ -18,6 +18,52 @@ export interface RemotePrefs {
   hosts: RemoteHost[];
 }
 
+export const DEFAULT_REMOTE_PREFS: RemotePrefs = {
+  activeHostId: '',
+  hosts: [],
+};
+
+export function sanitizeRemotePrefs(raw: unknown): RemotePrefs {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { activeHostId: '', hosts: [] };
+  const r = raw as Record<string, unknown>;
+  const activeHostId = typeof r.activeHostId === 'string' ? r.activeHostId : '';
+  const hosts: RemoteHost[] = [];
+  if (Array.isArray(r.hosts)) {
+    for (const item of r.hosts) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const h = item as Record<string, unknown>;
+      if (
+        typeof h.id !== 'string' ||
+        !h.id ||
+        typeof h.name !== 'string' ||
+        typeof h.host !== 'string' ||
+        !h.host ||
+        typeof h.fingerprint256 !== 'string' ||
+        typeof h.addedAt !== 'string' ||
+        typeof h.port !== 'number' ||
+        !Number.isFinite(h.port)
+      ) {
+        continue;
+      }
+      const port = Math.round(h.port);
+      if (port < 1 || port > 65535) continue;
+      const entry: RemoteHost = {
+        id: h.id,
+        name: h.name,
+        host: h.host,
+        port,
+        fingerprint256: h.fingerprint256,
+        addedAt: h.addedAt,
+      };
+      if (typeof h.lastLatencyMs === 'number' && Number.isFinite(h.lastLatencyMs)) {
+        entry.lastLatencyMs = Math.max(0, Math.round(h.lastLatencyMs));
+      }
+      hosts.push(entry);
+    }
+  }
+  return { activeHostId, hosts };
+}
+
 export interface RemoteProbeResult {
   ok: boolean;
   latencyMs: number;

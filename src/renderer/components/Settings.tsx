@@ -503,42 +503,44 @@ function CursorSection() {
     <>
       <h3 className="settings-sub">Bộ con trỏ chuột (trong cửa sổ app)</h3>
       <div className="settings-group">
-        <div className="row gap-sm wrap">
-          <button
-            type="button"
-            className={`btn small ${draft.packId === 'none' ? 'primary' : ''}`}
-            onClick={() => setDraft({ enabled: false, packId: 'none' })}
-          >
-            Mặc định hệ thống
-          </button>
-          {CURSOR_PACKS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className={`btn small ${draft.packId === p.id ? 'primary' : ''}`}
-              onClick={() => setDraft({ ...draft, enabled: true, packId: p.id })}
-            >
-              {p.name}
-            </button>
-          ))}
-        </div>
-        <div
-          className="mem-card"
-          style={{
-            ...(previewVars as Record<string, string>),
-            cursor: previewVars['--cursor-default'] || 'default',
-          }}
-        >
-          <strong className="small">Vùng xem trước (di chuột vào từng mục bên dưới)</strong>
+        <div className="settings-pad">
           <div className="row gap-sm wrap">
-            <span className="pill" style={{ cursor: previewVars['--cursor-pointer'] || 'pointer' }}>Nút bấm (pointer)</span>
-            <span className="pill" style={{ cursor: previewVars['--cursor-text'] || 'text' }}>Vùng chữ (text)</span>
-            <span className="pill" style={{ cursor: previewVars['--cursor-grab'] || 'grab' }}>Kéo thả (grab)</span>
-            <span className="pill" style={{ cursor: previewVars['--cursor-wait'] || 'wait' }}>Đang chờ (wait)</span>
-            <span className="pill" style={{ cursor: previewVars['--cursor-resize'] || 'ew-resize' }}>Đổi cỡ (resize)</span>
+            <button
+              type="button"
+              className={`btn small ${draft.packId === 'none' ? 'primary' : ''}`}
+              onClick={() => setDraft({ enabled: false, packId: 'none' })}
+            >
+              Mặc định hệ thống
+            </button>
+            {CURSOR_PACKS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`btn small ${draft.packId === p.id ? 'primary' : ''}`}
+                onClick={() => setDraft({ ...draft, enabled: true, packId: p.id })}
+              >
+                {p.name}
+              </button>
+            ))}
+          </div>
+          <div
+            className="cursor-preview"
+            style={{
+              ...(previewVars as Record<string, string>),
+              cursor: previewVars['--cursor-default'] || 'default',
+            }}
+          >
+            <strong className="small">Vùng xem trước (di chuột vào từng mục bên dưới)</strong>
+            <div className="row gap-sm wrap">
+              <span className="pill" style={{ cursor: previewVars['--cursor-pointer'] || 'pointer' }}>Nút bấm (pointer)</span>
+              <span className="pill" style={{ cursor: previewVars['--cursor-text'] || 'text' }}>Vùng chữ (text)</span>
+              <span className="pill" style={{ cursor: previewVars['--cursor-grab'] || 'grab' }}>Kéo thả (grab)</span>
+              <span className="pill" style={{ cursor: previewVars['--cursor-wait'] || 'wait' }}>Đang chờ (wait)</span>
+              <span className="pill" style={{ cursor: previewVars['--cursor-resize'] || 'ew-resize' }}>Đổi cỡ (resize)</span>
+            </div>
           </div>
         </div>
-        <div className="row gap-sm wrap">
+        <div className="settings-actions">
           <button
             type="button"
             className="btn small"
@@ -611,33 +613,35 @@ function FontSection() {
     <>
       <h3 className="settings-sub">Font chữ theo khu vực</h3>
       <div className="settings-group">
-        <div className="row gap-sm wrap between">
-          <div className="row gap-sm wrap">
-            {FONT_PRESETS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={`btn small ${fonts.preset === p.id ? 'primary' : ''}`}
-                onClick={() => applyPreset(p.id)}
-              >
-                {p.label}
-              </button>
-            ))}
+        <div className="settings-pad">
+          <div className="row gap-sm wrap between">
+            <div className="row gap-sm wrap">
+              {FONT_PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={`btn small ${fonts.preset === p.id ? 'primary' : ''}`}
+                  onClick={() => applyPreset(p.id)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="btn small ghost"
+              onClick={() => void updatePrefs({ fonts: JSON.parse(JSON.stringify(DEFAULT_FONT_PREFS)) })}
+            >
+              Khôi phục tất cả
+            </button>
           </div>
-          <button
-            type="button"
-            className="btn small ghost"
-            onClick={() => void updatePrefs({ fonts: JSON.parse(JSON.stringify(DEFAULT_FONT_PREFS)) })}
-          >
-            Khôi phục tất cả
-          </button>
         </div>
-        <div className="mem-list">
+        <div className="font-area-list">
           {FONT_AREAS.map((a) => {
             const cfg = fonts.areas[a.id];
             return (
-              <div key={a.id} className="row gap-sm wrap between">
-                <strong className="small" style={{ minWidth: 120 }}>{a.label}</strong>
+              <div key={a.id} className="font-area-row">
+                <strong className="small">{a.label}</strong>
                 <select className="input" aria-label={`Font ${a.label}`} value={cfg.family} onChange={(e) => setArea(a.id, { family: e.target.value })}>
                   {FONT_FAMILY_CHOICES.map((f) => (
                     <option key={f.id} value={f.id}>
@@ -648,7 +652,6 @@ function FontSection() {
                 <input
                   type="number"
                   className="input"
-                  style={{ width: 70 }}
                   aria-label={`Cỡ chữ ${a.label}`}
                   min={10}
                   max={28}
@@ -686,79 +689,70 @@ function BackgroundSection() {
         <Field label="Bật ảnh nền" hint="Mặc định tắt. Tự động tăng lớp phủ để giữ độ tương phản chữ.">
           <Switch label="Bật ảnh nền" checked={bg.enabled} onChange={(v) => setBg({ enabled: v })} />
         </Field>
-        <div
-          className="ui-field stacked"
-          aria-label="Xem trước ảnh nền"
-          style={{
-            position: 'relative',
-            minHeight: 88,
-            borderRadius: 'var(--r-ctl)',
-            overflow: 'hidden',
-            border: '1px solid var(--border)',
-            padding: 12,
-          }}
-        >
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              backgroundImage: `url("${resolveBackgroundUrl(bg)}")`,
-              backgroundSize: bg.fit,
-              backgroundPosition: bg.position,
-              opacity: bg.enabled ? bg.opacity : 0.25,
-              filter: bg.blur > 0 ? `blur(${bg.blur}px)` : undefined,
-            }}
-          />
-          <div style={{ position: 'absolute', inset: 0, background: 'var(--bg)', opacity: safeOverlay }} />
-          <div style={{ position: 'relative', zIndex: 1 }}>
-            <strong>Xem trước độ tương phản</strong>
-            <div className="small muted">Văn bản luôn dễ đọc kể cả khi tăng độ rõ ảnh nền (overlay thực tế: {Math.round(safeOverlay * 100)}%).</div>
+        <div className="settings-pad">
+          <div className="bg-preview" aria-label="Xem trước ảnh nền">
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                backgroundImage: `url("${resolveBackgroundUrl(bg)}")`,
+                backgroundSize: bg.fit,
+                backgroundPosition: bg.position,
+                opacity: bg.enabled ? bg.opacity : 0.25,
+                filter: bg.blur > 0 ? `blur(${bg.blur}px)` : undefined,
+              }}
+            />
+            <div style={{ position: 'absolute', inset: 0, background: 'var(--bg)', opacity: safeOverlay }} />
+            <div style={{ position: 'relative', zIndex: 1 }}>
+              <strong>Xem trước độ tương phản</strong>
+              <div className="small muted">Văn bản luôn dễ đọc kể cả khi tăng độ rõ ảnh nền (overlay thực tế: {Math.round(safeOverlay * 100)}%).</div>
+            </div>
           </div>
-        </div>
-        <div className="row gap-sm wrap">
-          {BACKGROUND_PRESETS.map((p) => (
+          <div className="row gap-sm wrap">
+            {BACKGROUND_PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`btn small ${!bg.customDataUrl && bg.presetId === p.id ? 'primary' : ''}`}
+                onClick={() => setBg({ enabled: true, presetId: p.id, customDataUrl: undefined, customFile: undefined })}
+              >
+                {p.name}
+              </button>
+            ))}
+          </div>
+          <div className="row gap-sm wrap">
+            <select className="input" aria-label="Kiểu hiển thị ảnh nền" value={bg.fit} onChange={(e) => setBg({ fit: e.target.value === 'contain' ? 'contain' : 'cover' })}>
+              <option value="cover">Phủ kín (cover)</option>
+              <option value="contain">Vừa khung (contain)</option>
+            </select>
+            <select className="input" aria-label="Vị trí ảnh nền" value={bg.position} onChange={(e) => setBg({ position: e.target.value as 'center' | 'top' | 'bottom' })}>
+              <option value="center">Giữa</option>
+              <option value="top">Trên</option>
+              <option value="bottom">Dưới</option>
+            </select>
             <button
-              key={p.id}
               type="button"
-              className={`btn small ${!bg.customDataUrl && bg.presetId === p.id ? 'primary' : ''}`}
-              onClick={() => setBg({ enabled: true, presetId: p.id, customDataUrl: undefined, customFile: undefined })}
+              className="btn small"
+              onClick={async () => {
+                const r = await muse.appearance.importBackground();
+                if (r.canceled) return;
+                if (!r.ok || !r.dataUrl) toast(r.error || 'Không nhập được ảnh.', 'error');
+                else setBg({ enabled: true, customFile: r.fileName, customDataUrl: r.dataUrl });
+              }}
             >
-              {p.name}
+              Chọn ảnh từ máy (≤8 MB)…
             </button>
-          ))}
-        </div>
-        <div className="row gap-sm wrap">
-          <select className="input" aria-label="Kiểu hiển thị ảnh nền" value={bg.fit} onChange={(e) => setBg({ fit: e.target.value === 'contain' ? 'contain' : 'cover' })}>
-            <option value="cover">Phủ kín (cover)</option>
-            <option value="contain">Vừa khung (contain)</option>
-          </select>
-          <select className="input" aria-label="Vị trí ảnh nền" value={bg.position} onChange={(e) => setBg({ position: e.target.value as 'center' | 'top' | 'bottom' })}>
-            <option value="center">Giữa</option>
-            <option value="top">Trên</option>
-            <option value="bottom">Dưới</option>
-          </select>
-          <button
-            type="button"
-            className="btn small"
-            onClick={async () => {
-              const r = await muse.appearance.importBackground();
-              if (r.canceled) return;
-              if (!r.ok || !r.dataUrl) toast(r.error || 'Không nhập được ảnh.', 'error');
-              else setBg({ enabled: true, customFile: r.fileName, customDataUrl: r.dataUrl });
-            }}
-          >
-            Chọn ảnh từ máy (≤8 MB)…
-          </button>
-          <button
-            type="button"
-            className="btn small ghost"
-            onClick={() => {
-              if (bg.customFile) void muse.appearance.removeBackground(bg.customFile);
-              void updatePrefs({ background: { ...DEFAULT_BACKGROUND } });
-            }}
-          >
-            Khôi phục mặc định
-          </button>
+            <button
+              type="button"
+              className="btn small ghost"
+              onClick={() => {
+                if (bg.customFile) void muse.appearance.removeBackground(bg.customFile);
+                void updatePrefs({ background: { ...DEFAULT_BACKGROUND } });
+              }}
+            >
+              Khôi phục mặc định
+            </button>
+          </div>
         </div>
         <Field label="Độ rõ ảnh" hint={`${Math.round(bg.opacity * 100)}%`}>
           <input type="range" min={0.05} max={1} step={0.05} value={bg.opacity} onChange={(e) => setBg({ opacity: Number(e.target.value) })} />
@@ -841,7 +835,7 @@ function PersonalizationTab() {
       <Field label="Bật hồ sơ cá nhân hoá" hint="Chỉ chèn vào lượt đầu của cuộc trò chuyện mới (có chip xem/bỏ chọn trên khung soạn). Không ghi đè quyền hoặc chính sách của Muse CLI.">
         <Switch label="Bật hồ sơ cá nhân hoá" checked={p.enabled} onChange={(v) => save({ enabled: v })} />
       </Field>
-      <Field label="Hướng dẫn mặc định" hint={`Ước lượng: ~${est} token (tối đa 12 000 ký tự).`}>
+      <Field label="Hướng dẫn mặc định" hint={`Ước lượng: ~${est} token (tối đa 12 000 ký tự).`} stacked>
         <textarea
           className="input"
           rows={5}
@@ -867,7 +861,7 @@ function PersonalizationTab() {
           <option value="4000">4000 token</option>
         </select>
       </Field>
-      <div className="row gap-sm">
+      <div className="settings-actions">
         <button
           type="button"
           className="btn small"
@@ -1736,12 +1730,21 @@ const DOCKER_CHIP: Record<DockerState, { tone: 'ok' | 'warn' | 'error'; label: s
 };
 
 function confirmRuntime(next: Runtime): void {
+  const title =
+    next === 'docker'
+      ? 'Chuyển sang CLI trên Docker'
+      : next === 'remote'
+        ? 'Chuyển sang CLI trên Remote (muse-host)'
+        : 'Chuyển về CLI trên máy tính';
+  const body =
+    next === 'remote'
+      ? 'Desktop sẽ khởi động lại kết nối tới Muse CLI qua WSS Gateway trên máy chủ Remote đã chọn; các session đang mở được đóng có trật tự, dữ liệu không mất.'
+      : 'Desktop sẽ khởi động lại kết nối tới Muse CLI; các session đang mở được đóng có trật tự, dữ liệu không mất. ' +
+        'CLI trên Docker có session, đăng nhập và cấu hình riêng (trong volume của container), tách khỏi CLI trên máy này.';
   confirmAction({
-    title: next === 'docker' ? 'Chuyển sang CLI trên Docker' : 'Chuyển về CLI trên máy tính',
+    title,
     risk: 'write',
-    body:
-      'Desktop sẽ khởi động lại kết nối tới Muse CLI; các session đang mở được đóng có trật tự, dữ liệu không mất. ' +
-      'CLI trên Docker có session, đăng nhập và cấu hình riêng (trong volume của container), tách khỏi CLI trên máy này.',
+    body,
     details:
       next === 'docker'
         ? ['Cần Docker Desktop đang chạy và container đã tạo (docker compose up -d).', 'Dự án phải được mount vào container thì Muse mới đọc được file của dự án.']
@@ -2002,71 +2005,73 @@ function RemoteSection() {
 
   return (
     <div className="settings-group">
-      <div className="mem-card">
-        <strong>Thêm máy chủ Remote (muse-host)</strong>
-        <div className="row gap-sm wrap">
-          <input className="input" placeholder="Tên gợi nhớ (vd. Ubuntu Server)" value={name} onChange={(e) => setName(e.target.value)} />
-          <input className="input grow" placeholder="IP hoặc hostname (vd. 192.168.1.50)" value={host} onChange={(e) => { setHost(e.target.value); setProbe(null); }} />
-          <input className="input" style={{ width: 90 }} placeholder="7433" value={port} onChange={(e) => { setPort(e.target.value); setProbe(null); }} />
-          <button type="button" className="btn small" disabled={busy || !host.trim()} onClick={() => void check()}>
-            Kiểm tra
-          </button>
-        </div>
-        {probe?.ok && (
-          <div className="mem-list">
-            <p className="small">
-              Độ trễ: <strong>{probe.latencyMs} ms</strong> · Phiên bản: <code>{probe.version || '0.1.0'}</code>
-            </p>
-            <p className="small">
-              SHA-256 Fingerprint: <code>{probe.fingerprint256}</code>
-            </p>
-            <div className="row gap-sm">
-              <input className="input" placeholder="Mã pairing 6 số" value={code} onChange={(e) => setCode(e.target.value)} />
-              <button type="button" className="btn small primary" disabled={busy || !code.trim()} onClick={() => void doPair()}>
-                Kết nối
-              </button>
+      <div className="settings-pad">
+        <div className="mem-card">
+          <strong>Thêm máy chủ Remote (muse-host)</strong>
+          <div className="row gap-sm wrap">
+            <input className="input" placeholder="Tên gợi nhớ (vd. Ubuntu Server)" value={name} onChange={(e) => setName(e.target.value)} />
+            <input className="input grow" placeholder="IP hoặc hostname (vd. 192.168.1.50)" value={host} onChange={(e) => { setHost(e.target.value); setProbe(null); }} />
+            <input className="input" style={{ width: 90 }} placeholder="7433" value={port} onChange={(e) => { setPort(e.target.value); setProbe(null); }} />
+            <button type="button" className="btn small" disabled={busy || !host.trim()} onClick={() => void check()}>
+              Kiểm tra
+            </button>
+          </div>
+          {probe?.ok && (
+            <div className="mem-list">
+              <p className="small">
+                Độ trễ: <strong>{probe.latencyMs} ms</strong> · Phiên bản: <code>{probe.version || '0.1.0'}</code>
+              </p>
+              <p className="small">
+                SHA-256 Fingerprint: <code>{probe.fingerprint256}</code>
+              </p>
+              <div className="row gap-sm">
+                <input className="input" placeholder="Mã pairing 6 số" value={code} onChange={(e) => setCode(e.target.value)} />
+                <button type="button" className="btn small primary" disabled={busy || !code.trim()} onClick={() => void doPair()}>
+                  Kết nối
+                </button>
+              </div>
             </div>
+          )}
+        </div>
+        {hosts.length > 0 && (
+          <div className="mem-list">
+            {hosts.map((h) => (
+              <div key={h.id} className="mem-card">
+                <div className="row between gap-sm">
+                  <div>
+                    <strong>{h.name}</strong> <code className="small">{h.host}:{h.port}</code>
+                    {h.id === activeId && <span className="pill cls-read">Đang chọn</span>}
+                  </div>
+                  <div className="row gap-sm">
+                    {h.id !== activeId && (
+                      <button type="button" className="btn tiny" onClick={() => void muse.remote.select(h.id).then(() => load())}>
+                        Chọn
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn tiny danger"
+                      onClick={() =>
+                        confirmAction({
+                          title: `Thu hồi máy chủ "${h.name}"`,
+                          body: 'Ngắt kết nối và thu hồi token truy cập máy chủ Remote này?',
+                          confirmLabel: 'Thu hồi',
+                          danger: true,
+                          risk: 'write',
+                          onConfirm: () => void muse.remote.remove(h.id).then(() => load()),
+                        })
+                      }
+                    >
+                      Thu hồi
+                    </button>
+                  </div>
+                </div>
+                <div className="small muted">Fingerprint: <code>{h.fingerprint256}</code></div>
+              </div>
+            ))}
           </div>
         )}
       </div>
-      {hosts.length > 0 && (
-        <div className="mem-list">
-          {hosts.map((h) => (
-            <div key={h.id} className="mem-card">
-              <div className="row between gap-sm">
-                <div>
-                  <strong>{h.name}</strong> <code className="small">{h.host}:{h.port}</code>
-                  {h.id === activeId && <span className="pill cls-read">Đang chọn</span>}
-                </div>
-                <div className="row gap-sm">
-                  {h.id !== activeId && (
-                    <button type="button" className="btn tiny" onClick={() => void muse.remote.select(h.id).then(() => load())}>
-                      Chọn
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn tiny danger"
-                    onClick={() =>
-                      confirmAction({
-                        title: `Thu hồi máy chủ "${h.name}"`,
-                        body: 'Ngắt kết nối và thu hồi token truy cập máy chủ Remote này?',
-                        confirmLabel: 'Thu hồi',
-                        danger: true,
-                        risk: 'write',
-                        onConfirm: () => void muse.remote.remove(h.id).then(() => load()),
-                      })
-                    }
-                  >
-                    Thu hồi
-                  </button>
-                </div>
-              </div>
-              <div className="small muted">Fingerprint: <code>{h.fingerprint256}</code></div>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

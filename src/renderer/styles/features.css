@@ -1,4 +1,9 @@
 /* Workflows screen (components/Workflows.tsx) */
+.workflows > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
 
 /* Why workflows cannot run or be controlled (components/WorkflowStatus.tsx) */
 .wf-notice {
@@ -208,6 +213,10 @@
   border-left: 1px solid var(--border);
   background: var(--panel);
   animation: rise var(--dur) var(--ease);
+  font-family: var(--font-panel-family, var(--sans));
+  font-size: calc(var(--font-panel-size, 13px) * var(--font-scale));
+  font-weight: var(--font-panel-weight, 400);
+  line-height: var(--font-panel-lh, 1.45);
 }
 
 .explorer-resize {
@@ -540,9 +549,10 @@
 .diff-table {
   width: 100%;
   border-collapse: collapse;
-  font-family: var(--mono);
-  font-size: 0.85em;
-  line-height: 1.45;
+  font-family: var(--font-code-family, var(--mono));
+  font-size: calc(var(--font-code-size, 13px) * var(--font-scale));
+  font-weight: var(--font-code-weight, 400);
+  line-height: var(--font-code-lh, 1.5);
 }
 
 .diff-table-side {

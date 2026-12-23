@@ -2,6 +2,18 @@
 
 Ghi chú của các bản trước 0.5.0: xem mục Releases trên GitHub.
 
+## 0.11.1 (23/12/2026)
+
+Bản vá lỗi giao diện và lưu cấu hình cho `0.11.0`.
+
+### Sửa lỗi
+
+- **Lưu bền tuỳ chọn mới (`src/main/prefs.ts`):** đăng ký và kiểm tra hợp lệ đầy đủ `background`, `fonts`, `cursors`, `remote`, `telegramAutoStart`, `telegramMcpEnabled`, và `runtime: 'remote'` (trước đây bị lược bỏ khi lưu/tải lại `userSettings.json`).
+- **Ảnh nền (`UI-01`):** khi bật ảnh nền (`data-has-bg="1"`), `.main` trong suốt và `.header` / `.sidebar` / `.sidepanel` / `.explorer` dùng nền bán trong suốt có blur để artwork hiển thị rõ mà vẫn giữ độ tương phản; sửa preset `grid-mesh` dùng `<pattern>` lặp đều.
+- **Font theo khu vực (`UI-02`):** nối 6 nhóm biến `--font-*-*` vào stylesheet của chat, code/diff, khung soạn, sidebar, panel/cài đặt và tiêu đề; giữ `min-height: var(--hit-min)` cho `.theme-chip`.
+- **Bộ con trỏ chuột (`UI-03`):** gắn `data-custom-cursor="1"` trên `.app` và áp dụng biến con trỏ cho ô nhập liệu, trạng thái `aria-busy` và thanh kéo cỡ File Explorer.
+- **Bố cục Settings & Popups:** bổ sung `.settings-pad` và `.settings-actions` để các nút/thẻ trong `.settings-group` không dính sát viền; đặt `stacked` cho ô nhập "Hướng dẫn mặc định" ở tab **Cá nhân hoá**; sửa tiêu đề xác nhận khi chuyển sang **Remote**; bỏ margin âm ở `.screen-note` để popup **Workflows** không bị chồng chữ lên thanh lọc.
+
 ## 0.11.0 (23/12/2026)
 
 Phase 6 của kế hoạch v0.5 → v0.11: cá nhân hoá giao diện (ảnh nền bảo vệ độ tương phản, font theo khu vực, bộ con trỏ chuột có vùng xem trước) và hỗ trợ build/CI Linux (`.deb`, `.rpm`). Đã kiểm thử với Muse Code CLI 1.5.1 / 1.5.4, vẫn hỗ trợ từ 1.4.28.

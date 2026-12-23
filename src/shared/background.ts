@@ -55,9 +55,14 @@ export const BACKGROUND_PRESETS: BackgroundPreset[] = [
     id: 'grid-mesh',
     name: 'Lưới kỹ thuật',
     dataUrl: svgUri(`
-      <svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80">
-        <path d="M 80 0 L 0 0 0 80" fill="none" stroke="#94a3b8" stroke-opacity="0.18" stroke-width="1"/>
-        <circle cx="0" cy="0" r="1.5" fill="#94a3b8" fill-opacity="0.35"/>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800">
+        <defs>
+          <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#94a3b8" stroke-opacity="0.22" stroke-width="1"/>
+            <circle cx="0" cy="0" r="1.5" fill="#94a3b8" fill-opacity="0.4"/>
+          </pattern>
+        </defs>
+        <rect width="1200" height="800" fill="url(#grid)"/>
       </svg>
     `),
   },

@@ -84,6 +84,30 @@ export function validateCustomCursor(sizeBytes: number, width: number, height: n
   return { ok: true };
 }
 
+const VALID_PACK_IDS = new Set(CURSOR_PACKS.map((p) => p.id));
+const VALID_ROLES = new Set<CursorRole>(CURSOR_ROLES.map((r) => r.id));
+
+export function sanitizeCursorPrefs(raw: unknown): CursorPrefs {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...DEFAULT_CURSOR_PREFS };
+  const r = raw as Record<string, unknown>;
+  const packId = typeof r.packId === 'string' && (r.packId === 'none' || VALID_PACK_IDS.has(r.packId)) ? r.packId : 'none';
+  const enabled = typeof r.enabled === 'boolean' ? r.enabled && packId !== 'none' : packId !== 'none';
+  let custom: Partial<Record<CursorRole, CursorAsset>> | undefined;
+  if (r.custom && typeof r.custom === 'object' && !Array.isArray(r.custom)) {
+    const out: Partial<Record<CursorRole, CursorAsset>> = {};
+    for (const [k, v] of Object.entries(r.custom as Record<string, unknown>)) {
+      if (!VALID_ROLES.has(k as CursorRole) || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+      const a = v as Record<string, unknown>;
+      if (typeof a.dataUrl !== 'string' || !a.dataUrl.startsWith('data:image/')) continue;
+      const hotX = typeof a.hotX === 'number' && Number.isFinite(a.hotX) ? Math.max(0, Math.min(127, Math.round(a.hotX))) : 4;
+      const hotY = typeof a.hotY === 'number' && Number.isFinite(a.hotY) ? Math.max(0, Math.min(127, Math.round(a.hotY))) : 4;
+      out[k as CursorRole] = { dataUrl: a.dataUrl, hotX, hotY };
+    }
+    if (Object.keys(out).length > 0) custom = out;
+  }
+  return custom ? { enabled, packId, custom } : { enabled, packId };
+}
+
 export function cursorCssVars(prefs: CursorPrefs): Record<string, string> {
   if (!prefs.enabled || prefs.packId === 'none') return {};
   const pack = CURSOR_PACKS.find((p) => p.id === prefs.packId) ?? CURSOR_PACKS[0];

@@ -17,12 +17,43 @@
   cursor: var(--cursor-text, text);
 }
 
+.app[data-custom-cursor='1'] input:not([type='checkbox']):not([type='radio']):not([type='range']),
+.app[data-custom-cursor='1'] textarea,
+.app[data-custom-cursor='1'] [contenteditable='true'] {
+  cursor: var(--cursor-text, text);
+}
+
+.app[data-custom-cursor='1'] [aria-busy='true'] {
+  cursor: var(--cursor-wait, wait);
+}
+
+.app[data-custom-cursor='1'] .explorer-resize {
+  cursor: var(--cursor-resize, col-resize);
+}
+
 .app-bg-layer {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: -1;
   overflow: hidden;
+  background: var(--bg);
+}
+
+.app[data-has-bg='1'] .main {
+  background: transparent;
+}
+
+.app[data-has-bg='1'] .header {
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+.app[data-has-bg='1'] .sidebar,
+.app[data-has-bg='1'] .sidepanel,
+.app[data-has-bg='1'] .explorer {
+  background: color-mix(in srgb, var(--panel) 84%, transparent);
+  backdrop-filter: blur(8px);
 }
 
 .app-bg-img {
@@ -122,7 +153,7 @@
 }
 
 .screen-note {
-  margin: -8px 0 0;
+  margin: 0;
 }
 
 .placeholder-icon {

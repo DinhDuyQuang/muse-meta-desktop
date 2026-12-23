@@ -8,6 +8,10 @@
   min-height: 0;
   padding: var(--gap) 8px 8px;
   gap: var(--gap);
+  font-family: var(--font-sidebar-family, var(--sans));
+  font-size: calc(var(--font-sidebar-size, 13px) * var(--font-scale));
+  font-weight: var(--font-sidebar-weight, 400);
+  line-height: var(--font-sidebar-lh, 1.4);
 }
 
 /* The brand is the way back to Home. */
