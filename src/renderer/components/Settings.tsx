@@ -117,7 +117,7 @@ const SETTINGS_INDEX: Array<{ tab: Tab; title: string; keywords: string[] }> = [
   { tab: 'cli', title: 'Cấu hình Muse CLI', keywords: ['cấu hình', 'config', 'settings.json', 'cli', 'web search', 'web fetch', 'workflow', 'artifact', 'provider'] },
   { tab: 'account', title: 'Tài khoản', keywords: ['tài khoản', 'account', 'đăng nhập', 'login', 'đăng xuất', 'logout', 'api key', 'khoá', 'meta'] },
   { tab: 'runtime', title: 'CLI/Runtime', keywords: ['runtime', 'cli', 'phiên bản', 'version', 'cập nhật', 'update', 'đường dẫn', 'path', 'launcher', 'binary', 'khởi chạy', 'docker', 'container', 'compose', 'mount', 'máy tính', 'wsl'] },
-  { tab: 'diagnostics', title: 'Chẩn đoán', keywords: ['chẩn đoán', 'diagnostics', 'nhật ký', 'log', 'activity', 'stderr', 'kết nối lại', 'restart', 'sandbox', 'quyền được cấp', 'audit', 'kiểm toán', 'workflow'] },
+  { tab: 'diagnostics', title: 'Chẩn đoán', keywords: ['chẩn đoán', 'diagnostics', 'nhật ký', 'log', 'activity', 'stderr', 'kết nối lại', 'restart', 'sandbox', 'quyền được cấp', 'audit', 'kiểm toán', 'workflow', 'token', 'telemetry', 'đo lường'] },
 ];
 
 function matchTabs(q: string): Tab[] {
@@ -1324,6 +1324,69 @@ function TempFilesDiagnostics() {
 
 const COMPAT_TONE: Record<VersionStatus, Tone> = { tested: 'ok', supported: 'ok', newer: 'accent', tooOld: 'warn', unknown: 'neutral' };
 
+/** Chẩn đoán ▸ Đo lường token: local per-turn telemetry from AppData SQLite (TOK-01). */
+function TelemetryDiagnostics() {
+  const [snap, setSnap] = useState<{ summary: { turns: number; calls: number; promptTokens: number; outputTokens: number; cachedTokens: number; avgDurationMs: number | null; failedTurns: number }; recent: Array<{ id: string; modelId: string | null; calls: number; promptTokens: number; outputTokens: number; durationMs: number | null; terminal: string | null; createdAt: string }> } | null>(null);
+  const load = () => void muse.telemetry.snapshot(30).then(setSnap);
+  useEffect(load, []);
+  const s = snap?.summary;
+  return (
+    <>
+      <div className="row between">
+        <h3 className="settings-sub">Đo lường token</h3>
+        <button className="btn tiny ghost" onClick={load}>
+          Làm mới
+        </button>
+      </div>
+      <div className="settings-group" aria-label="Đo lường token" data-testid="telemetry-diagnostics">
+        <Field label="Tổng quan">
+          <span className="small">
+            {s
+              ? `${s.turns} lượt · ${s.calls} lần gọi model · Prompt ${s.promptTokens} · Output ${s.outputTokens} · Cache ${s.cachedTokens}${s.avgDurationMs !== null ? ` · TB ${s.avgDurationMs} ms` : ''}`
+              : 'Đang đọc…'}
+          </span>
+        </Field>
+      </div>
+      <div className="activity">
+        <table className="table" aria-label="Lịch sử đo lường token">
+          <thead>
+            <tr>
+              <th>Thời gian</th>
+              <th>Model</th>
+              <th>Gọi</th>
+              <th>Prompt</th>
+              <th>Output</th>
+              <th>Trễ</th>
+              <th>Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody>
+            {!snap?.recent.length ? (
+              <tr>
+                <td colSpan={7} className="small muted">
+                  Chưa có lượt chat nào được ghi lại.
+                </td>
+              </tr>
+            ) : (
+              snap.recent.map((r) => (
+                <tr key={r.id}>
+                  <td className="small">{dateTime(r.createdAt)}</td>
+                  <td className="small">{r.modelId || '—'}</td>
+                  <td className="small">{r.calls}</td>
+                  <td className="small">{r.promptTokens}</td>
+                  <td className="small">{r.outputTokens}</td>
+                  <td className="small">{r.durationMs !== null ? `${r.durationMs} ms` : '—'}</td>
+                  <td className="small">{r.terminal || '—'}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 function DiagnosticsTab() {
   const host = useStore((s) => s.host);
   const caps = useStore((s) => s.caps);
@@ -1410,6 +1473,7 @@ function DiagnosticsTab() {
       )}
       <AppDataDiagnostics />
       <TempFilesDiagnostics />
+      <TelemetryDiagnostics />
       <div className="row gap wrap">
         <button className="btn" onClick={() => void muse.host.restart()}>
           Khởi động lại kết nối CLI

@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 29
-- **Trạng thái:** Phase 2 hoàn tất (đã phát hành 0.7.0), tiếp theo Phase 3 (Task 29)
-- **Commit cuối:** Task 28 (xem bảng)
+- **Task hiện tại:** 30
+- **Trạng thái:** Phase 3 đang làm, Task 29 xong, tiếp theo Task 30
+- **Commit cuối:** Task 29 (xem bảng)
 
 ## Đang dở
 
@@ -17,7 +17,7 @@ _(không có)_
 - Task 23: kiểm tra sửa ảnh với model thật (một lượt Muse Image 2, tốn quota): sửa một ảnh trong chat, xem có file ảnh mới và "Bản 1" trong mục Phiên bản, rồi "Về bản gốc". Người dùng **không đồng ý** chạy lúc này (23/12/2026); chưa chạy. Kiểm thử tự động chỉ dùng echo (file kết quả dựng sẵn). Không chặn Task 24.
 - Task 24: (tuỳ chọn, tốn quota) một lượt Muse Video 2 thật để xem câu trả lời/kết quả công cụ ghi đường dẫn `generated_videos/…` thế nào và video có hiện trong chat không; một lượt có công cụ trả ảnh (`modelVisibleContent`) để xem ảnh "từ công cụ". Chưa hỏi, chưa chạy; kiểm thử tự động dùng echo + host giả. Không chặn Task 25.
 - Task 17: (tuỳ chọn) chạy thử "Phân tích" một ảnh với model thật (tốn quota) để xem chất lượng câu trả lời của `ANALYSIS_PROMPT`. Chưa hỏi, chưa chạy; kiểm thử tự động chỉ dùng echo. Không chặn Task 18.
-- Task 29, 34: đồng ý chạy benchmark token (tốn quota) — hỏi khi tới.
+- Task 29, 34: đồng ý chạy benchmark token (tốn quota) — hỏi khi tới (`scripts/bench/run.mjs --real --out <dir>` đã sẵn sàng cho Task 29; kiểm thử tự động chỉ dùng `echo`).
 - Task 37: đăng ký GitHub OAuth App (callback `http://127.0.0.1/callback`, bật Device Flow), nhập Client ID/Secret vào Settings ▸ Bí mật.
 - Task 39: đăng ký app Sign in with Vercel, nhập Client ID.
 - Task 42: chọn lại cách cài hook cấp người dùng, vì CLI 1.5.1 không cho ghi hook qua `settings/write*` (xem `docs/cli-compat.md` mục 9) — hỏi khi tới Task 42.
@@ -57,7 +57,7 @@ _(không có)_
 | 26 | Right Sidebar: Cây thư mục / Thay đổi | 2 | done | (commit "feat: Right Sidebar tabs (Cây thư mục / Thay đổi) with GitService") | `npm test`: 39 file, 690 test pass (5 test mới trong `git.test.ts`: `parsePorcelainV2Z`/`parsePorcelainV2Output` với dấu cách, đổi tên, `MM`, `A.`, `.D`, `?`, xung đột `u UU`, tiếng Việt; `groupGitChanges`; `sessionEditedFiles`; `gitStatus` thật trên repo tạm, thư mục chưa ghim và thư mục không phải repo); `npm run build`: pass (typecheck, main, renderer); E2E: `git-changes.spec.ts` (2 pass: tab Cây thư mục / Thay đổi, phân nhóm Đã stage / Đã sửa / Đã xoá / Chưa theo dõi, tự làm mới khi xong lượt echo; thư mục không phải repo báo rõ), `sidebar.spec.ts`, `density.spec.ts`: 7 pass. Chỉ host echo |
 | 27 | Diff Viewer | 2 | done | (commit "feat: read-only Diff Viewer (unified & side-by-side) with syntax highlighting") | `npm test`: 40 file, 696 test pass (6 test mới: `diff.test.ts` `parseUnifiedDiff` (rỗng, nhị phân, hunk, số dòng, no-newline, +/-), `buildSideBySide`, `langForPath`; `git.test.ts` `gitDiff` thật trên repo tạm: working/index/HEAD, untracked `--no-index`, đổi tên, file nhị phân có byte NUL, từ chối vượt thư mục và thư mục chưa ghim); `npm run build`: pass (typecheck, main, renderer); `npm run e2e` đầy đủ: 35 pass (3,4 phút; 1 mới `diff-viewer.spec.ts`: bấm file trong Thay đổi → Diff Viewer chỉ đọc với tổng +/-, đổi mốc Working tree / Index / HEAD, đổi chế độ Gộp / Song song, nhảy sang file nhị phân `.png` hiện thông báo nhị phân, Esc đóng; sửa selector `navigation.spec.ts` để chỉ đếm tab chat trong tablist). Cập nhật `docs/architecture.md` và `docs/guide.md`. Chỉ host echo |
 | 28 | Phát hành 0.7.0 | 2 | done | (commit "Muse Desktop 0.7.0: …", tag `v0.7.0`) | `package.json`/`package-lock.json` 0.7.0; mục 0.7.0 trong `CHANGELOG.md`; cập nhật `docs/architecture.md`, `docs/guide.md`. `npm test`: 40 file, 696 test pass; `npm run build`: pass (typecheck, main, renderer); `npm run e2e`: 35 pass (3,4 phút, provider echo); `npm run dist`: `release/MuseDesktop-Setup-0.7.0.exe` (111 857 348 byte) + `release/MuseDesktop-Portable-0.7.0-x64.zip` (153 838 101 byte). GitHub release (người dùng đồng ý): https://github.com/DinhDuyQuang/muse-meta-desktop/releases/tag/v0.7.0, `--prerelease --latest=false`, 2 file đã tải lên đúng kích thước; 0.4.4 vẫn là Latest |
-| 29 | Đo lường token, benchmark | 3 | todo | | |
+| 29 | Đo lường token, benchmark | 3 | done | (commit "feat: local per-turn token telemetry, Diagnostics panel, and benchmark harness") | `npm test`: 41 file, 701 test pass (5 test mới trong `telemetry.test.ts`: `aggregateTelemetry`, `parseExecJsonl`, `formatBenchMarkdown`, `TelemetryStore` với SQLite v6 thật cộng dồn nhiều call `session/tokenUsage` theo lượt, `turn/completed`, DB chưa mở không ném); `node scripts/bench/fixture/test.mjs`: pass; `npm run build`: pass (typecheck, main, renderer); E2E: `telemetry.spec.ts` (lượt echo được ghi vào `turn_telemetry` và hiện trong Cài đặt ▸ Chẩn đoán ▸ Đo lường token), `data-store.spec.ts`: 3 pass. Chưa chạy `scripts/bench/run.mjs --real` (tốn quota, xem "Chờ người dùng") |
 | 30 | ContextComposer, Cá nhân hoá | 3 | todo | | |
 | 31 | Memory | 3 | todo | | |
 | 32 | RAG | 3 | todo | | |

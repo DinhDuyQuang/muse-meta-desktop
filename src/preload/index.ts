@@ -89,6 +89,10 @@ const api: MuseApi = {
     status: (root) => ipcRenderer.invoke('git:status', root),
     diff: (root, req) => ipcRenderer.invoke('git:diff', root, req),
   },
+  telemetry: {
+    snapshot: (limit) => ipcRenderer.invoke('telemetry:snapshot', limit),
+    clear: () => ipcRenderer.invoke('telemetry:clear'),
+  },
   voice: {
     transcribe: (wav) => ipcRenderer.invoke('voice:transcribe', wav),
   },

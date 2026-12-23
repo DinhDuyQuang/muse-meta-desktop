@@ -1,0 +1,30 @@
+[
+  {
+    "id": "chat-explain",
+    "category": "chat",
+    "title": "Giải thích hàm clamp",
+    "prompt": "Đọc src/math.mjs và giải thích ngắn gọn chức năng của hai hàm trong 3 gạch đầu dòng.",
+    "runTestGate": false
+  },
+  {
+    "id": "code-multiply",
+    "category": "code",
+    "title": "Thêm hàm multiply",
+    "prompt": "Thêm hàm export function multiply(a, b) vào src/math.mjs và thêm assertion kiểm tra vào test.mjs, rồi chạy node test.mjs.",
+    "runTestGate": true
+  },
+  {
+    "id": "debug-edge",
+    "category": "debug",
+    "title": "Kiểm tra biên clamp",
+    "prompt": "Kiểm tra xem clamp(value, min, max) trong src/math.mjs có xử lý đúng khi min === max không và chạy node test.mjs.",
+    "runTestGate": true
+  },
+  {
+    "id": "media-svg",
+    "category": "media",
+    "title": "Tạo icon SVG đơn giản",
+    "prompt": "Tạo file assets/badge.svg kích thước 64x64 vẽ hình tròn màu xanh lá và chữ M ở giữa.",
+    "runTestGate": false
+  }
+]

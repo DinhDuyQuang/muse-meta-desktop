@@ -6,9 +6,11 @@ import type { AuditEntry } from './audit';
 import type { ProjectIcon, ProjectSort } from './project-icon';
 import type { GitStatusResult } from './git';
 import type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow } from './diff';
+import type { TelemetrySnapshot } from './telemetry';
 
 export type { GitChangeEntry, GitChangeGroup, GitChangeItem, GitFileKind, GitGroupKey, GitStatusResult, GitStatusState } from './git';
 export type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow };
+export type { TelemetrySnapshot, TelemetrySummary, TurnTelemetryRow } from './telemetry';
 
 /** How the desktop app found the Muse Code CLI on this machine. */
 export interface CliInfo {
@@ -882,6 +884,11 @@ export interface MuseApi {
     status(root: string): Promise<GitStatusResult>;
     /** Read-only unified diff for a file inside a pinned project folder. */
     diff(root: string, req: GitDiffRequest): Promise<GitDiffResult>;
+  };
+  telemetry: {
+    /** Local per-turn token & latency telemetry stored in AppData SQLite (TOK-01). */
+    snapshot(limit?: number): Promise<TelemetrySnapshot>;
+    clear(): Promise<{ ok: boolean }>;
   };
   docker: {
     /** Engine, container and mounts (read-only `docker version` / `docker inspect`). */

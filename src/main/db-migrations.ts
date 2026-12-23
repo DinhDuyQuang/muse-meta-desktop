@@ -64,4 +64,19 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec('CREATE INDEX image_versions_session ON image_versions (session_id)');
     },
   },
+  {
+    // Local per-turn token & latency telemetry (TOK-01, src/main/telemetry-store.ts).
+    version: 6,
+    name: 'turn_telemetry',
+    up: (db) => {
+      db.exec(
+        'CREATE TABLE turn_telemetry (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, turn_id TEXT NOT NULL, model_id TEXT, ' +
+          'prompt_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cached_tokens INTEGER NOT NULL DEFAULT 0, ' +
+          'reasoning_tokens INTEGER NOT NULL DEFAULT 0, calls INTEGER NOT NULL DEFAULT 0, retries INTEGER NOT NULL DEFAULT 0, ' +
+          'duration_ms INTEGER, ttft_ms INTEGER, terminal TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, ' +
+          'UNIQUE (session_id, turn_id))',
+      );
+      db.exec('CREATE INDEX turn_telemetry_created ON turn_telemetry (created_at)');
+    },
+  },
 ];

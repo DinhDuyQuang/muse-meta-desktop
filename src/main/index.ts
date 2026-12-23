@@ -28,6 +28,7 @@ import type { GitDiffRequest } from '../shared/diff';
 import { transcribe } from './voice';
 import { buildLibraryPayload, checkMedia, copyMediaImage, mediaUrl, openArtifact, registerVideo, resolveMedia, saveMediaAs, saveToolImage, SCHEME, serveMedia, uploadVideo } from './media';
 import { ImageVersions } from './image-versions';
+import { TelemetryStore } from './telemetry-store';
 import { sourceCopyOf } from '../shared/image-edit';
 import type { ImageChain, ImageNode, ImageVersion } from '../shared/ipc';
 import { clipboardImage, clipboardState, clipboardText } from './clipboard';
@@ -60,6 +61,8 @@ const analysis = new AnalysisStore(() => store.db);
 
 /** Edits of session images (src/main/image-versions.ts, CHAT-03): records in the app database, copies of edited images in <data>/image-versions. */
 const imageVersions = new ImageVersions(dataPath('image-versions'), () => store.db, (sessionId, candidate) => checkMedia(host, sessionId, candidate));
+/** Local per-turn token & latency telemetry (src/main/telemetry-store.ts, TOK-01). */
+const telemetry = new TelemetryStore(() => store.db);
 
 /** One image of a chain: from Desktop's copy when that image was edited (its content then), else the workspace file. */
 function imageNode(sessionId: string, path: string, versions: ImageVersion[]): ImageNode {
@@ -156,6 +159,7 @@ host.on('capabilities', (c) => send('host:capabilities', c));
 host.on('notification', (m, p) => {
   // Keep a display cache of the last usage observation (desktop prefs only).
   if (m === 'usage/changed') setPrefs({ lastUsage: p });
+  telemetry.onNotification(m, p);
   send('msp:notification', m, p);
 });
 host.on('serverRequest', (m, p) => send('msp:serverRequest', m, p));
@@ -775,6 +779,8 @@ function registerIpc(): void {
   ipcMain.handle('fs:projectIcon', (_e, root: unknown) => projectIcon(typeof root === 'string' ? root : '', getPrefs().workspaces));
   ipcMain.handle('git:status', (_e, root: unknown) => gitStatus(getPrefs().workspaces, root));
   ipcMain.handle('git:diff', (_e, root: unknown, req: unknown) => gitDiff(getPrefs().workspaces, root, req as GitDiffRequest));
+  ipcMain.handle('telemetry:snapshot', (_e, limit: unknown) => telemetry.snapshot(typeof limit === 'number' ? limit : 50));
+  ipcMain.handle('telemetry:clear', () => telemetry.clear());
 
   // "Từ máy tính…" of the composer: the picks go into the Library first; the chat references them (LIB-02).
   ipcMain.handle('dialog:pickAttachment', async () => {
