@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 46
-- **Trạng thái:** Phase 4 hoàn tất (không tạo GitHub pre-release theo yêu cầu), sẵn sàng Phase 5 (Task 46)
-- **Commit cuối:** Task 45 (xem bảng)
+- **Task hiện tại:** 47
+- **Trạng thái:** Phase 5 đang làm, Task 46 xong, tiếp theo Task 47
+- **Commit cuối:** Task 46 (xem bảng)
 
 ## Đang dở
 
@@ -74,7 +74,7 @@ _(không có)_
 | 43 | Telegram worker (Windows) | 4 | done | (commit "feat: Telegram long-polling worker on Windows via ELECTRON_RUN_AS_NODE (TG-01)") | `npm test`: 53 file, 732 test pass (1 test mới trong `telegram-worker.test.ts` với HTTP Bot API giả: từ chối chat chưa ghép nối, `/pair` + `revokeChat` chặn ngay, bỏ qua `update_id` trùng, rate limit, `/pause`/`/resume`, nút inline `Phê duyệt`/`Từ chối`, audit log không lộ token); `npm run build`: pass (bundle thêm `dist/muse-host/index.js`) |
 | 44 | Telegram MCP tuỳ chọn | 4 | done | (commit "feat: optional Telegram stdio MCP server (TG-03)") | `npm test`: 54 file, 735 test pass (3 test mới trong `telegram-mcp.test.ts`: `initialize`, `tools/list`, `send_message`/`get_chat` qua HTTP giả, báo lỗi khi thiếu `TELEGRAM_BOT_TOKEN` mà không lộ token; nút Cài/Gỡ MCP Telegram chỉ hiện khi bật `telegramMcpEnabled`, gỡ MCP không ảnh hưởng Telegram worker); `npm run build`: pass (bundle thêm `dist/muse-host/telegram-mcp.js`) |
 | 45 | Phát hành 0.9.0 | 4 | done | (commit "docs: Phase 4 wrap-up & 0.9.0 changelog (no GitHub pre-release)") | Cập nhật `CHANGELOG.md` (mục `0.9.0`), `docs/architecture.md`, `docs/guide.md`. `npm test`: 54 file, 735 test pass; `npm run build`: pass (typecheck, main, renderer, `muse-host`); `npm run e2e` đầy đủ: 41 pass (4,8 phút, provider echo). Không tạo GitHub `--prerelease` hay git tag theo yêu cầu người dùng |
-| 46 | Tách lớp Transport | 5 | todo | | |
+| 46 | Tách lớp Transport | 5 | done | (commit "feat: extract MspTransport (StdioTransport & WssTransport with pinned TLS + RFC6455)") | `npm test`: 55 file, 737 test pass (2 test mới trong `msp-transport.test.ts`: `MspClient` chạy trên `MspTransport` giả và round-trip RFC 6455 frame có/không mask với payload 5B/300B/70KB; toàn bộ `msp-client.test.ts` pass); `npm run build`: pass |
 | 47 | Gateway trong muse-host | 5 | todo | | |
 | 48 | Kết nối Remote từ Desktop | 5 | todo | | |
 | 49 | Telegram worker trên server | 5 | todo | | |
