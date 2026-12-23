@@ -11,6 +11,7 @@ import type { ComposedContext, ContextBlockInput, ContextKind, PersonalizationPr
 import type { MemoryCreateInput, MemoryFilter, MemoryItem, MemoryScope, MemorySelectRequest, MemoryUpdatePatch } from './memory';
 import type { RagHit, RagIndexRequest, RagMessageInput, RagSearchRequest, RagSessionRow, RagStats } from './rag';
 import type { CacheScopeRow, ProjectSummary } from './cache';
+import type { IntegrationStatus, SecretKind, SecretMeta, SecretSetRequest } from './secrets';
 
 export type { GitChangeEntry, GitChangeGroup, GitChangeItem, GitFileKind, GitGroupKey, GitStatusResult, GitStatusState } from './git';
 export type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow };
@@ -19,6 +20,7 @@ export type { ComposedContext, ContextBlockInput, ContextKind, PersonalizationPr
 export type { MemoryCreateInput, MemoryFilter, MemoryItem, MemoryScope, MemorySelectRequest, MemoryUpdatePatch };
 export type { RagHit, RagIndexRequest, RagMessageInput, RagSearchRequest, RagSessionRow, RagStats };
 export type { CacheScopeRow, ProjectSummary };
+export type { IntegrationStatus, SecretKind, SecretMeta, SecretSetRequest };
 
 /** How the desktop app found the Muse Code CLI on this machine. */
 export interface CliInfo {
@@ -923,6 +925,15 @@ export interface MuseApi {
     list(): Promise<CacheScopeRow[]>;
     refreshSummary(root: string, label: string): Promise<{ ok: boolean; summary?: ProjectSummary; error?: string }>;
     clearScope(scopeId: string): Promise<{ ok: boolean; error?: string }>;
+  };
+  secrets: {
+    /** Device-bound encrypted secrets (secrets.json). Never returns plaintext. */
+    filePath(): Promise<string>;
+    list(): Promise<SecretMeta[]>;
+    set(req: SecretSetRequest): Promise<{ ok: boolean; error?: string }>;
+    remove(name: string): Promise<{ ok: boolean; error?: string }>;
+    test(name: string): Promise<{ ok: boolean; status: string; message: string }>;
+    openFolder(): Promise<{ ok: boolean; error?: string }>;
   };
   docker: {
     /** Engine, container and mounts (read-only `docker version` / `docker inspect`). */

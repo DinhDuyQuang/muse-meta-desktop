@@ -54,8 +54,8 @@ function testDisabledMethods(): string[] {
     .filter(Boolean);
 }
 
-function hostEnv(info: CliInfo, direct: boolean): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env };
+function hostEnv(info: CliInfo, direct: boolean, extra?: Record<string, string>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...(extra || {}) };
   // Never leak Electron's own runtime switches into the CLI.
   for (const k of Object.keys(env)) if (k.startsWith('ELECTRON_')) delete env[k];
   // Verification only: point the CLI at a throwaway data home (never set by the app itself).
@@ -85,24 +85,29 @@ function hostArgs(): string[] {
   return args;
 }
 
-export function buildSpawnSpec(info: CliInfo, args: string[], cwd: string): SpawnSpec | null {
+export function buildSpawnSpec(info: CliInfo, args: string[], cwd: string, extra?: Record<string, string>): SpawnSpec | null {
   if (info.source === 'docker') {
     // docker exec -i keeps stdin open for MSP's JSON-RPC over stdio; no shell, fixed argv.
     if (!info.container) return null;
-    return { command: dockerExe(), args: ['exec', '-i', '-w', CONTAINER_HOME, info.container, 'muse', ...args], cwd, env: hostEnv(info, false) };
+    return { command: dockerExe(), args: ['exec', '-i', '-w', CONTAINER_HOME, info.container, 'muse', ...args], cwd, env: hostEnv(info, false, extra) };
   }
   const wantLauncher = getPrefs().launchMode === 'launcher';
   const useLauncher = (wantLauncher && !!info.launcherPath) || (!info.binaryPath && !!info.launcherPath);
   if (useLauncher && info.launcherPath) {
     // cmd.exe /s /c ""C:\...\muse.cmd" serve ..." — args are fixed flags, no user text.
     const line = `/d /s /c ""${info.launcherPath}" ${args.join(' ')}"`;
-    return { command: process.env.ComSpec || 'cmd.exe', args: [line], cwd, env: hostEnv(info, false), verbatim: true };
+    return { command: process.env.ComSpec || 'cmd.exe', args: [line], cwd, env: hostEnv(info, false, extra), verbatim: true };
   }
-  if (info.binaryPath) return { command: info.binaryPath, args, cwd, env: hostEnv(info, true) };
+  if (info.binaryPath) return { command: info.binaryPath, args, cwd, env: hostEnv(info, true, extra) };
   return null;
 }
 
 export class HostManager extends EventEmitter {
+  private extraEnvFn: () => Record<string, string> = () => ({});
+
+  setExtraEnv(fn: () => Record<string, string>): void {
+    this.extraEnvFn = fn;
+  }
   private client: MspClient | null = null;
   private state: HostState = { status: 'idle' };
   private starting: Promise<HostState> | null = null;
@@ -197,7 +202,7 @@ export class HostManager extends EventEmitter {
     }
     if (!found) return this.state;
     let cli: CliInfo = found;
-    const spec = buildSpawnSpec(cli, hostArgs(), homedir());
+    const spec = buildSpawnSpec(cli, hostArgs(), homedir(), this.extraEnvFn());
     if (!spec) return this.publish({ status: 'cli-missing', cli });
     const client = new MspClient();
     this.client = client;

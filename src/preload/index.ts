@@ -114,6 +114,14 @@ const api: MuseApi = {
     refreshSummary: (root, label) => ipcRenderer.invoke('cache:refreshSummary', root, label),
     clearScope: (scopeId) => ipcRenderer.invoke('cache:clearScope', scopeId),
   },
+  secrets: {
+    filePath: () => ipcRenderer.invoke('secrets:filePath'),
+    list: () => ipcRenderer.invoke('secrets:list'),
+    set: (req) => ipcRenderer.invoke('secrets:set', req),
+    remove: (name) => ipcRenderer.invoke('secrets:remove', name),
+    test: (name) => ipcRenderer.invoke('secrets:test', name),
+    openFolder: () => ipcRenderer.invoke('secrets:openFolder'),
+  },
   voice: {
     transcribe: (wav) => ipcRenderer.invoke('voice:transcribe', wav),
   },

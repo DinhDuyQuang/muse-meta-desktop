@@ -1,6 +1,6 @@
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, nativeTheme, protocol, session, shell, Menu } from 'electron';
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, nativeTheme, protocol, safeStorage, session, shell, Menu } from 'electron';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { basename, extname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import type { DesktopPrefs, ExportRequest, LibraryAddResult, LibraryFilter, TerminalRequest, TrashRequest } from '../shared/ipc';
 import { LibraryStore } from './library-store';
 import { AnalysisStore } from './analysis-store';
@@ -34,6 +34,8 @@ import type { MemoryCreateInput, MemoryFilter, MemorySelectRequest, MemoryUpdate
 import { RagStore } from './rag-store';
 import type { RagIndexRequest, RagSearchRequest } from '../shared/rag';
 import { CacheManager } from './cache-manager';
+import { SecretStore, type SecretCipher } from './secret-store';
+import type { SecretSetRequest } from '../shared/secrets';
 import { sourceCopyOf } from '../shared/image-edit';
 import type { ImageChain, ImageNode, ImageVersion } from '../shared/ipc';
 import { clipboardImage, clipboardState, clipboardText } from './clipboard';
@@ -74,6 +76,19 @@ const memoryStore = new MemoryStore(() => store.db);
 const ragStore = new RagStore(() => store.db);
 /** Scoped project & general-chat cache (src/main/cache-manager.ts, CACHE-01). */
 const cacheManager = new CacheManager(dataPath('cache'));
+const testCipherFallback = process.env.MUSE_DESKTOP_TEST_ECHO === '1';
+const safeStorageCipher: SecretCipher = {
+  available: () => safeStorage.isEncryptionAvailable() || testCipherFallback,
+  encrypt: (plain) =>
+    safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(plain).toString('base64') : `test:${Buffer.from(plain, 'utf8').toString('base64')}`,
+  decrypt: (enc) => {
+    if (enc.startsWith('test:') && testCipherFallback) return Buffer.from(enc.slice(5), 'base64').toString('utf8');
+    return safeStorage.decryptString(Buffer.from(enc, 'base64'));
+  },
+};
+const secretStore = new SecretStore({ cipher: safeStorageCipher });
+secretStore.startWatch();
+host.setExtraEnv(() => secretStore.mcpEnvSecrets());
 
 /** One image of a chain: from Desktop's copy when that image was edited (its content then), else the workspace file. */
 function imageNode(sessionId: string, path: string, versions: ImageVersion[]): ImageNode {
@@ -812,6 +827,26 @@ function registerIpc(): void {
     cacheManager.buildDeterministicSummary(String(root ?? ''), String(label ?? ''), dataPath('general')),
   );
   ipcMain.handle('cache:clearScope', (_e, scopeId: unknown) => cacheManager.clearScope(scopeId));
+
+  ipcMain.handle('secrets:filePath', () => secretStore.filePath);
+  ipcMain.handle('secrets:list', () => secretStore.list());
+  ipcMain.handle('secrets:set', (_e, req: unknown) => {
+    const r = req as SecretSetRequest;
+    const out = secretStore.set(r);
+    audit({ action: 'secret: lưu', risk: 'write', target: r?.name || '' }, out.ok, out.error);
+    return out;
+  });
+  ipcMain.handle('secrets:remove', (_e, name: unknown) => {
+    const n = String(name ?? '');
+    const out = secretStore.remove(n);
+    audit({ action: 'secret: xoá', risk: 'write', target: n }, out.ok, out.error);
+    return out;
+  });
+  ipcMain.handle('secrets:test', (_e, name: unknown) => secretStore.test(String(name ?? '')));
+  ipcMain.handle('secrets:openFolder', async () => {
+    const err = await shell.openPath(dirname(secretStore.filePath));
+    return err ? { ok: false, error: err } : { ok: true };
+  });
 
   // "Từ máy tính…" of the composer: the picks go into the Library first; the chat references them (LIB-02).
   ipcMain.handle('dialog:pickAttachment', async () => {

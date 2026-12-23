@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import type { ActivityEntry, AppPaths, CliInfo, DesktopPrefs, DockerState, DockerStatus, OpResult, Runtime, TempSnapshot } from '../../shared/ipc';
+import type { ActivityEntry, AppPaths, CliInfo, DesktopPrefs, DockerState, DockerStatus, OpResult, Runtime, SecretKind, SecretMeta, TempSnapshot } from '../../shared/ipc';
 import { isMounted, toContainer } from '../../shared/path-map';
 import type { ReasoningEffort, Session, SessionLimits } from '../../shared/msp/msp';
 import { hostPosture, projectTrust, type SandboxState, type TrustState } from '../../shared/permissions';
@@ -48,7 +48,7 @@ import {
   IconX,
 } from './Icons';
 
-type Tab = 'general' | 'appearance' | 'personalization' | 'model' | 'approval' | 'storage' | 'skills' | 'mcp' | 'plugins' | 'hooks' | 'cli' | 'account' | 'runtime' | 'diagnostics';
+type Tab = 'general' | 'appearance' | 'personalization' | 'model' | 'approval' | 'storage' | 'secrets' | 'connections' | 'skills' | 'mcp' | 'plugins' | 'hooks' | 'cli' | 'account' | 'runtime' | 'diagnostics';
 
 interface TabDef {
   id: Tab;
@@ -72,6 +72,8 @@ const GROUPS: Array<{ label: string; tabs: TabDef[] }> = [
         desc: 'Dung lượng theo nhóm dữ liệu của Desktop (Thư viện, Memory, RAG, Cache, Thùng rác, File tạm, cơ sở dữ liệu), dữ liệu nào tái tạo được và dọn từng nhóm.',
         icon: <IconDatabase size={16} />,
       },
+      { id: 'secrets', label: 'Bí mật', desc: 'Lưu secret gắn với thiết bị trong secrets.json (mã hoá safeStorage); giá trị luôn bị che sau khi lưu.', icon: <IconShield size={16} /> },
+      { id: 'connections', label: 'Kết nối', desc: 'Trạng thái kết nối GitHub, Vercel và Telegram.', icon: <IconPlug size={16} /> },
     ],
   },
   {
@@ -113,6 +115,8 @@ const SETTINGS_INDEX: Array<{ tab: Tab; title: string; keywords: string[] }> = [
     title: 'Lưu trữ',
     keywords: ['lưu trữ', 'storage', 'dung lượng', 'disk', 'cache', 'bộ nhớ đệm', 'dọn', 'clear', 'cleanup', 'thư viện', 'library', 'memory', 'rag', 'thùng rác', 'trash', 'file tạm', 'temp', 'cơ sở dữ liệu', 'database', 'sao lưu', 'backup', 'xuất', 'export', 'toàn vẹn', 'integrity'],
   },
+  { tab: 'secrets', title: 'Bí mật', keywords: ['bí mật', 'secret', 'secrets.json', 'token', 'oauth', 'client secret', 'api key'] },
+  { tab: 'connections', title: 'Kết nối', keywords: ['kết nối', 'connections', 'github', 'vercel', 'telegram', 'oauth'] },
   { tab: 'skills', title: 'Skills', keywords: ['skill', 'skills', 'github', 'cài', 'install', 'blender'] },
   { tab: 'mcp', title: 'MCP', keywords: ['mcp', 'server', 'máy chủ', 'browser', 'json', 'chrome'] },
   { tab: 'plugins', title: 'Plugins', keywords: ['plugin', 'plugins', 'marketplace', 'tiện ích'] },
@@ -592,6 +596,149 @@ function PersonalizationTab() {
           Áp dụng toàn cục vào Muse CLI…
         </button>
       </div>
+    </div>
+  );
+}
+
+function SecretsTab() {
+  const [file, setFile] = useState('');
+  const [items, setItems] = useState<SecretMeta[]>([]);
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<SecretKind>('oauth-client');
+  const [value, setValue] = useState('');
+  const [note, setNote] = useState('');
+
+  const load = async () => {
+    const [p, list] = await Promise.all([muse.secrets.filePath(), muse.secrets.list()]);
+    setFile(p);
+    setItems(list);
+  };
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await muse.secrets.set({ name: name.trim(), value, kind, note: note.trim() || undefined });
+    if (!res.ok) {
+      toast(res.error || 'Không lưu được secret.', 'error');
+      return;
+    }
+    setName('');
+    setValue('');
+    setNote('');
+    toast('Đã mã hoá và lưu secret.', 'ok');
+    void load();
+  };
+
+  const test = async (n: string) => {
+    const r = await muse.secrets.test(n);
+    toast(r.message, r.ok ? 'ok' : 'error');
+  };
+
+  const remove = (n: string) => {
+    confirmAction({
+      title: 'Xoá secret',
+      body: `Xoá secret "${n}" khỏi secrets.json?`,
+      confirmLabel: 'Xoá',
+      danger: true,
+      risk: 'write',
+      onConfirm: async () => {
+        const r = await muse.secrets.remove(n);
+        if (r.ok) {
+          toast(`Đã xoá ${n}.`, 'ok');
+          void load();
+        } else toast(r.error || 'Không xoá được secret.', 'error');
+      },
+    });
+  };
+
+  return (
+    <div className="mem-view">
+      <div className="row between wrap gap-sm">
+        <code className="small path-code">{file || '…'}</code>
+        <button type="button" className="btn tiny ghost" onClick={() => void muse.secrets.openFolder()}>
+          <IconFolder size={13} /> Mở thư mục
+        </button>
+      </div>
+      <form className="mem-form" onSubmit={(e) => void save(e)}>
+        <div className="row gap-sm wrap">
+          <input className="input grow" aria-label="Tên secret" placeholder="Tên secret (vd. github.clientId, mcp.env.MY_KEY)" value={name} onChange={(e) => setName(e.target.value)} />
+          <select className="input" aria-label="Loại secret" value={kind} onChange={(e) => setKind(e.target.value as SecretKind)}>
+            <option value="oauth-client">OAuth Client</option>
+            <option value="oauth-token">OAuth Token</option>
+            <option value="bot-token">Bot Token</option>
+            <option value="remote-token">Remote Token</option>
+            <option value="mcp-env">MCP Env (${'{VAR}'})</option>
+            <option value="other">Khác</option>
+          </select>
+        </div>
+        <input type="password" className="input" aria-label="Giá trị secret" placeholder="Giá trị secret (luôn bị che sau khi lưu)" value={value} onChange={(e) => setValue(e.target.value)} />
+        <div className="row gap-sm">
+          <input className="input grow" aria-label="Ghi chú secret" placeholder="Ghi chú (tuỳ chọn)" value={note} onChange={(e) => setNote(e.target.value)} />
+          <button type="submit" className="btn small primary">
+            Lưu secret
+          </button>
+        </div>
+      </form>
+      {items.length === 0 ? (
+        <p className="small muted">Chưa có secret nào được lưu.</p>
+      ) : (
+        <div className="mem-list">
+          {items.map((s) => (
+            <div key={s.name} className="mem-card" data-secret-name={s.name}>
+              <div className="row between gap-sm">
+                <div className="row gap-sm">
+                  <code>{s.name}</code>
+                  <span className="pill">{s.masked}</span>
+                  {s.usedBy.map((u) => (
+                    <span key={u} className="pill cls-read">
+                      {u}
+                    </span>
+                  ))}
+                  {s.status !== 'ok' && <span className="pill cls-write">{s.status === 'wrong-device' ? 'Thiết bị khác' : 'Không khả dụng'}</span>}
+                </div>
+                <span className="small muted">{dateTime(s.createdAt)}</span>
+              </div>
+              {s.note && <p className="small muted">{s.note}</p>}
+              <div className="row gap-sm">
+                <button type="button" className="btn tiny ghost" onClick={() => void test(s.name)}>
+                  Kiểm tra
+                </button>
+                <button type="button" className="btn tiny danger" onClick={() => remove(s.name)}>
+                  Xoá
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ConnectionsTab() {
+  const [secrets, setSecrets] = useState<SecretMeta[]>([]);
+  useEffect(() => {
+    void muse.secrets.list().then(setSecrets);
+  }, []);
+  const has = (prefix: string) => secrets.some((s) => s.name.startsWith(prefix) && s.status === 'ok');
+  const cards = [
+    { id: 'github', name: 'GitHub', ok: has('github.token'), hint: 'Cần github.clientId (và github.clientSecret cho Web flow) hoặc PAT.' },
+    { id: 'vercel', name: 'Vercel', ok: has('vercel.token'), hint: 'Cần vercel.clientId cho Sign in with Vercel (PKCE).' },
+    { id: 'telegram', name: 'Telegram', ok: has('telegram.botToken'), hint: 'Cần telegram.botToken trong Cài đặt ▸ Bí mật.' },
+  ];
+  return (
+    <div className="mem-list" data-testid="connections-tab">
+      {cards.map((c) => (
+        <div key={c.id} className="mem-card">
+          <div className="row between gap-sm">
+            <strong>{c.name}</strong>
+            <StatusChip tone={c.ok ? 'ok' : 'warn'}>{c.ok ? 'Đã có token' : 'Chưa kết nối'}</StatusChip>
+          </div>
+          <p className="small muted">{c.hint}</p>
+        </div>
+      ))}
     </div>
   );
 }
@@ -1747,6 +1894,8 @@ export function Settings() {
           {tab === 'model' && <ModelTab />}
           {tab === 'approval' && <ApprovalTab />}
           {tab === 'storage' && <StorageTab />}
+          {tab === 'secrets' && <SecretsTab />}
+          {tab === 'connections' && <ConnectionsTab />}
           {tab === 'skills' && <SkillsTab />}
           {tab === 'mcp' && <McpTab />}
           {tab === 'plugins' && <PluginsTab />}
