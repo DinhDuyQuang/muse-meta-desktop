@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 33
-- **Trạng thái:** Phase 3 đang làm, Task 32 xong, tiếp theo Task 33
-- **Commit cuối:** Task 32 (xem bảng)
+- **Task hiện tại:** 34
+- **Trạng thái:** Phase 3 đang làm, Task 33 xong, tiếp theo Task 34
+- **Commit cuối:** Task 33 (xem bảng)
 
 ## Đang dở
 
@@ -61,7 +61,7 @@ _(không có)_
 | 30 | ContextComposer, Cá nhân hoá | 3 | done | (commit "feat: ContextComposer and Settings ▸ Cá nhân hoá with first-turn chip and collapsible transcript context") | `npm test`: 42 file, 707 test pass (6 test mới trong `context-composer.test.ts`: `sanitizePersonalization` clamp ngân sách, `composeContext` ưu tiên/bỏ trùng/cắt/bỏ theo ngân sách và thoát `</muse-desktop-context>`, `estimateTokens`, `injectContext`/`splitContextBlock`); `npm run build`: pass (typecheck, main, renderer); E2E: `personalization.spec.ts` (lưu Cài đặt ▸ Cá nhân hoá qua lần mở lại app, chip "Ngữ cảnh: Cá nhân hoá" + Xem trước ở lượt 1, `session/read` xác nhận `<muse-desktop-context>` chỉ chèn ở lượt 1 và không lặp ở lượt 2, transcript thu gọn `<details>`), `density.spec.ts`: 2 pass. Chỉ host echo |
 | 31 | Memory | 3 | done | (commit "feat: scoped Memory store (SQLite FTS5), popup UI, and ContextComposer integration") | `npm test`: 43 file, 710 test pass (3 test mới trong `memory-store.test.ts`: CRUD, tìm FTS5 tiếng Việt không dấu, tách biệt tuyệt đối Dự án A / Dự án B / Chat chung, giới hạn ngân sách token, DB chưa mở không ném); `npm run build`: pass (typecheck, main, renderer); E2E: `memory.spec.ts` (tạo Memory theo dự án trong popup Memory, không rò rỉ sang chat chung, chèn vào `<muse-desktop-context>` ở chat dự án), `personalization.spec.ts`, `density.spec.ts`: 3 pass. Chỉ host echo |
 | 32 | RAG | 3 | done | (commit "feat: local FTS5 RAG over chat history with namespace isolation and source links") | `npm test`: 44 file, 712 test pass (2 test mới trong `rag-store.test.ts`: `ragNamespace`, `chunkText` bỏ `<muse-desktop-context>`, FTS5 tiếng Việt không dấu, tách biệt namespace Dự án A / Dự án B, `topK`, `budgetTokens`, loại trừ/xoá/dựng lại); `npm run build`: pass (typecheck, main, renderer); E2E: `rag.spec.ts` (tự động lập chỉ mục sau lượt echo, xem trong Memory ▸ RAG, truy xuất ở chat mới với chip RAG + "Nguồn RAG:" có link mở session nguồn), `memory.spec.ts`: 2 pass. Chỉ host echo |
-| 33 | Quản lý cache | 3 | todo | | |
+| 33 | Quản lý cache | 3 | done | (commit "feat: scoped project cache manager with deterministic summaries and stale detection") | `npm test`: 45 file, 713 test pass (1 test mới trong `cache-manager.test.ts`: tạo tóm tắt tất định ngoài dự án, `git status` dự án sạch, phát hiện `stale` khi `README.md` đổi, `clearScope` chỉ xoá đúng dự án và giữ dự án khác, từ chối `scopeId` sai); `npm run build`: pass (typecheck, main, renderer); E2E: `cache.spec.ts` (tạo tóm tắt trong Cài đặt ▸ Lưu trữ, `git status` sạch, dọn cache dự án về "Chưa có tóm tắt"), `storage.spec.ts`: 2 pass. Chỉ host echo |
 | 34 | Tối ưu token, so sánh baseline | 3 | todo | | |
 | 35 | Phát hành 0.8.0 | 3 | todo | | |
 | 36 | SecretStore (secrets.json) và khung tích hợp | 4 | todo | | |

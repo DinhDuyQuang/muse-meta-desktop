@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { DbStatus, StorageGroup, StorageRow, StorageSummary } from '../../shared/ipc';
+import type { CacheScopeRow, DbStatus, StorageGroup, StorageRow, StorageSummary } from '../../shared/ipc';
 import { muse } from '../api';
 import { bytes, dateTime } from '../format';
 import { confirmAction, loadTrash, openPopup, setState, toast } from '../store';
@@ -196,15 +196,73 @@ function DbCard({ row, db, onStatus }: { row?: StorageRow; db: DbStatus; onStatu
  * data, with its size, whether it is the user's data or can be rebuilt, and
  * cleanup that always lists exactly what goes before confirming.
  */
+/** Per-project & general-chat cache scopes (CACHE-01). */
+function CacheScopesSection({ scopes, onChanged }: { scopes: CacheScopeRow[]; onChanged: () => void }) {
+  if (!scopes.length) return null;
+  const refresh = async (s: CacheScopeRow) => {
+    const r = await muse.cache.refreshSummary(s.root, s.label);
+    if (r.ok) {
+      toast(`Đã cập nhật tóm tắt cho ${s.label}.`, 'ok');
+      onChanged();
+    } else toast(r.error || 'Không tạo được tóm tắt.', 'error');
+  };
+  const clear = (s: CacheScopeRow) => {
+    confirmAction({
+      title: `Dọn cache: ${s.label}`,
+      body: `Xoá ${bytes(s.bytes)} cache tóm tắt của "${s.label}". Không ảnh hưởng tới dự án khác, Thư viện, Memory hay lịch sử chat.`,
+      confirmLabel: 'Dọn cache này',
+      danger: true,
+      risk: 'write',
+      onConfirm: async () => {
+        const r = await muse.cache.clearScope(s.scopeId);
+        if (r.ok) {
+          toast(`Đã dọn cache của ${s.label}.`, 'ok');
+          onChanged();
+        } else toast(r.error || 'Không dọn được cache.', 'error');
+      },
+    });
+  };
+  return (
+    <div className="storage-cache-scopes" data-testid="cache-scopes">
+      <h4 className="settings-sub">Cache theo dự án &amp; Chat chung (tóm tắt tất định, không tốn quota)</h4>
+      <div className="mem-list">
+        {scopes.map((s) => (
+          <div key={s.scopeId} className="mem-card" data-scope-id={s.scopeId}>
+            <div className="row between gap-sm">
+              <div className="row gap-sm">
+                <strong>{s.label}</strong>
+                <span className="pill">{bytes(s.bytes)}</span>
+                {s.stale && <span className="pill">Cũ</span>}
+              </div>
+              <span className="small muted">{s.summary ? `Tạo lúc ${dateTime(s.summary.generatedAt)}` : 'Chưa có tóm tắt'}</span>
+            </div>
+            <div className="row gap-sm">
+              <button type="button" className="btn tiny" onClick={() => void refresh(s)}>
+                {s.summary ? 'Cập nhật tóm tắt' : 'Tạo tóm tắt'}
+              </button>
+              <button type="button" className="btn tiny ghost" disabled={!s.files} onClick={() => clear(s)}>
+                Dọn cache này
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function StorageTab() {
   const [snap, setSnap] = useState<StorageSummary | null>(null);
+  const [scopes, setScopes] = useState<CacheScopeRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const load = async () => {
     setLoading(true);
     setFailed(null);
     try {
-      setSnap(await muse.storage.summary());
+      const [s, sc] = await Promise.all([muse.storage.summary(), muse.cache.list()]);
+      setSnap(s);
+      setScopes(sc);
     } catch (e) {
       setFailed(e instanceof Error ? e.message : String(e));
     } finally {
@@ -245,6 +303,7 @@ export function StorageTab() {
           <DbCard row={dbRow} db={snap.db} onStatus={(db) => setSnap((s) => (s ? { ...s, db } : s))} />
         </div>
       )}
+      {snap && <CacheScopesSection scopes={scopes} onChanged={() => void load()} />}
     </>
   );
 }

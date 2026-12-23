@@ -109,6 +109,11 @@ const api: MuseApi = {
     clearAll: () => ipcRenderer.invoke('rag:clearAll'),
     stats: () => ipcRenderer.invoke('rag:stats'),
   },
+  cache: {
+    list: () => ipcRenderer.invoke('cache:list'),
+    refreshSummary: (root, label) => ipcRenderer.invoke('cache:refreshSummary', root, label),
+    clearScope: (scopeId) => ipcRenderer.invoke('cache:clearScope', scopeId),
+  },
   voice: {
     transcribe: (wav) => ipcRenderer.invoke('voice:transcribe', wav),
   },

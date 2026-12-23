@@ -33,6 +33,7 @@ import { MemoryStore } from './memory-store';
 import type { MemoryCreateInput, MemoryFilter, MemorySelectRequest, MemoryUpdatePatch } from '../shared/memory';
 import { RagStore } from './rag-store';
 import type { RagIndexRequest, RagSearchRequest } from '../shared/rag';
+import { CacheManager } from './cache-manager';
 import { sourceCopyOf } from '../shared/image-edit';
 import type { ImageChain, ImageNode, ImageVersion } from '../shared/ipc';
 import { clipboardImage, clipboardState, clipboardText } from './clipboard';
@@ -71,6 +72,8 @@ const telemetry = new TelemetryStore(() => store.db);
 const memoryStore = new MemoryStore(() => store.db);
 /** Local FTS5 RAG over chat history (src/main/rag-store.ts, MEM-03). */
 const ragStore = new RagStore(() => store.db);
+/** Scoped project & general-chat cache (src/main/cache-manager.ts, CACHE-01). */
+const cacheManager = new CacheManager(dataPath('cache'));
 
 /** One image of a chain: from Desktop's copy when that image was edited (its content then), else the workspace file. */
 function imageNode(sessionId: string, path: string, versions: ImageVersion[]): ImageNode {
@@ -803,6 +806,12 @@ function registerIpc(): void {
   ipcMain.handle('rag:deleteSession', (_e, sessionId: unknown) => ragStore.deleteSession(String(sessionId ?? '')));
   ipcMain.handle('rag:clearAll', () => ragStore.clearAll());
   ipcMain.handle('rag:stats', () => ragStore.stats());
+
+  ipcMain.handle('cache:list', () => cacheManager.listScopes(getPrefs().workspaces, dataPath('general')));
+  ipcMain.handle('cache:refreshSummary', (_e, root: unknown, label: unknown) =>
+    cacheManager.buildDeterministicSummary(String(root ?? ''), String(label ?? ''), dataPath('general')),
+  );
+  ipcMain.handle('cache:clearScope', (_e, scopeId: unknown) => cacheManager.clearScope(scopeId));
 
   // "Từ máy tính…" of the composer: the picks go into the Library first; the chat references them (LIB-02).
   ipcMain.handle('dialog:pickAttachment', async () => {
