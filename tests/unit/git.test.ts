@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { groupGitChanges, parsePorcelainV2Output, parsePorcelainV2Z, sessionEditedFiles } from '../../src/shared/git';
-import { gitStatus } from '../../src/main/git';
+import { gitDiff, gitStatus } from '../../src/main/git';
 import type { Item } from '../../src/shared/msp/msp';
 
 const temps: string[] = [];
@@ -167,5 +167,60 @@ describe('gitStatus integration', () => {
     expect(byPath.get('keep.txt')?.unstagedKind).toBe('modified');
     expect(byPath.get('to delete.txt')?.unstagedKind).toBe('deleted');
     expect(byPath.get('fresh file.txt')?.untracked).toBe(true);
+  });
+});
+
+describe('gitDiff integration', () => {
+  it('computes working, index, HEAD, untracked, rename, and binary diffs and rejects traversal', async () => {
+    const repo = makeTempRepo();
+    writeFileSync(join(repo, 'code.ts'), 'const a = 1;\nconst b = 2;\n');
+    writeFileSync(join(repo, 'old.txt'), 'hello\n');
+    execFileSync('git', ['add', '.'], { cwd: repo, stdio: 'pipe' });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: repo, stdio: 'pipe' });
+
+    // Modify and stage partial, then modify working tree further
+    writeFileSync(join(repo, 'code.ts'), 'const a = 10;\nconst b = 2;\n');
+    execFileSync('git', ['add', 'code.ts'], { cwd: repo, stdio: 'pipe' });
+    writeFileSync(join(repo, 'code.ts'), 'const a = 10;\nconst b = 20;\n');
+
+    const working = await gitDiff([repo], repo, { path: 'code.ts', base: 'working' });
+    expect(working.ok).toBe(true);
+    expect(working.raw).toContain('-const b = 2;');
+    expect(working.raw).toContain('+const b = 20;');
+
+    const index = await gitDiff([repo], repo, { path: 'code.ts', base: 'index' });
+    expect(index.ok).toBe(true);
+    expect(index.raw).toContain('-const a = 1;');
+    expect(index.raw).toContain('+const a = 10;');
+
+    const head = await gitDiff([repo], repo, { path: 'code.ts', base: 'head' });
+    expect(head.ok).toBe(true);
+    expect(head.raw).toContain('+const a = 10;');
+    expect(head.raw).toContain('+const b = 20;');
+
+    // Rename
+    renameSync(join(repo, 'old.txt'), join(repo, 'new.txt'));
+    execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'pipe' });
+    const ren = await gitDiff([repo], repo, { path: 'new.txt', origPath: 'old.txt', base: 'index' });
+    expect(ren.ok).toBe(true);
+
+    // Untracked text
+    writeFileSync(join(repo, 'untracked.txt'), 'line 1\nline 2\n');
+    const untracked = await gitDiff([repo], repo, { path: 'untracked.txt', base: 'working', untracked: true });
+    expect(untracked.ok).toBe(true);
+    expect(untracked.binary).toBe(false);
+    expect(untracked.raw).toContain('+line 1');
+
+    // Untracked binary (contains NUL)
+    writeFileSync(join(repo, 'bin.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02]));
+    const bin = await gitDiff([repo], repo, { path: 'bin.png', base: 'working', untracked: true });
+    expect(bin.ok).toBe(true);
+    expect(bin.binary).toBe(true);
+
+    // Traversal & unpinned rejected
+    const bad = await gitDiff([repo], repo, { path: '../secret.txt', base: 'working' });
+    expect(bad.ok).toBe(false);
+    const unpinned = await gitDiff([], repo, { path: 'code.ts', base: 'working' });
+    expect(unpinned.ok).toBe(false);
   });
 });

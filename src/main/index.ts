@@ -23,7 +23,8 @@ import { resolveTheme } from '../shared/themes';
 import { redact } from '../shared/redact';
 import type { McpSaveRequest, PluginOp, SkillAction, SkillInstallRequest, SkillRow } from '../shared/ipc';
 import { listDir, projectIcon, searchFiles } from './files';
-import { gitStatus } from './git';
+import { gitDiff, gitStatus } from './git';
+import type { GitDiffRequest } from '../shared/diff';
 import { transcribe } from './voice';
 import { buildLibraryPayload, checkMedia, copyMediaImage, mediaUrl, openArtifact, registerVideo, resolveMedia, saveMediaAs, saveToolImage, SCHEME, serveMedia, uploadVideo } from './media';
 import { ImageVersions } from './image-versions';
@@ -773,6 +774,7 @@ function registerIpc(): void {
   // Pinned projects only (not the general folder): names of the top level, no contents.
   ipcMain.handle('fs:projectIcon', (_e, root: unknown) => projectIcon(typeof root === 'string' ? root : '', getPrefs().workspaces));
   ipcMain.handle('git:status', (_e, root: unknown) => gitStatus(getPrefs().workspaces, root));
+  ipcMain.handle('git:diff', (_e, root: unknown, req: unknown) => gitDiff(getPrefs().workspaces, root, req as GitDiffRequest));
 
   // "Từ máy tính…" of the composer: the picks go into the Library first; the chat references them (LIB-02).
   ipcMain.handle('dialog:pickAttachment', async () => {

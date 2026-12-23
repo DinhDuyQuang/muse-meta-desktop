@@ -36,12 +36,13 @@ test('NAV-01/02: Home on start (saved tabs ignored and kept), a new chat hides H
   const home = page.locator('.screen.home');
   const composer = page.getByRole('textbox', { name: 'Soạn tin nhắn' });
   const homeBtn = page.locator('.tabbar').getByRole('button', { name: 'Trang chủ' });
+  const tabs = page.getByRole('tablist', { name: 'Cuộc trò chuyện đang mở' }).getByRole('tab');
   await expect(home).toBeVisible();
   await expect(homeBtn).toHaveAttribute('aria-pressed', 'true');
   // No chat input on Home, no Dashboard tab, no restored tab.
   await expect(composer).toHaveCount(0);
   await expect(page.getByRole('tab', { name: 'Dashboard' })).toHaveCount(0);
-  await expect(page.getByRole('tab')).toHaveCount(0);
+  await expect(tabs).toHaveCount(0);
   await expect.poll(() => savedTabs(userData)).toEqual(saved);
 
   // A new chat hides Home.
@@ -49,22 +50,22 @@ test('NAV-01/02: Home on start (saved tabs ignored and kept), a new chat hides H
   await page.getByRole('dialog', { name: 'Cuộc trò chuyện mới' }).getByRole('button', { name: 'Tạo' }).click();
   await expect(composer).toBeVisible();
   await expect(home).toHaveCount(0);
-  await expect(page.getByRole('tab')).toHaveCount(1);
-  await expect(page.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs).toHaveCount(1);
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
 
   // Trang chủ with a tab open: Home shows, the tab stays.
   await homeBtn.click();
   await expect(home).toBeVisible();
   await expect(composer).toHaveCount(0);
-  await expect(page.getByRole('tab')).toHaveCount(1);
-  await expect(page.getByRole('tab').first()).toHaveAttribute('aria-selected', 'false');
+  await expect(tabs).toHaveCount(1);
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'false');
 
   // Back to the chat, then close its tab: the last tab closed shows Home.
-  await page.getByRole('tab').first().click();
+  await tabs.first().click();
   await expect(composer).toBeVisible();
-  await page.getByRole('tab').first().getByRole('button', { name: 'Đóng tab' }).click();
+  await tabs.first().getByRole('button', { name: 'Đóng tab' }).click();
   await expect(home).toBeVisible();
-  await expect(page.getByRole('tab')).toHaveCount(0);
+  await expect(tabs).toHaveCount(0);
   await expect(homeBtn).toHaveAttribute('aria-pressed', 'true');
 
   // Opening and closing tabs never wrote the old keys.

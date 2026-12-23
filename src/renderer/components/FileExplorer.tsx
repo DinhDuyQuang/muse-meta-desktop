@@ -5,6 +5,9 @@ import { baseName, samePath } from '../format';
 import { addWorkspace, setExplorerOpen, tagIntoChat, updatePrefs, useStore } from '../store';
 import { IconChevron, IconFile, IconFiles, IconFolder, IconRefresh, IconSearch, IconSend, IconX } from './Icons';
 import { ChangesPanel } from './ChangesPanel';
+import { DiffViewer } from './DiffViewer';
+import type { DiffBase } from '../../shared/diff';
+import type { GitChangeEntry } from '../../shared/git';
 
 /**
  * File Explorer as a sidebar on the right of the chat. It always shows the
@@ -96,6 +99,7 @@ export function ExplorerPanel() {
   const [tab, setTab] = useState<'tree' | 'changes'>('tree');
   const [changesCount, setChangesCount] = useState(0);
   const [changesRefresh, setChangesRefresh] = useState(0);
+  const [diffTarget, setDiffTarget] = useState<{ entries: GitChangeEntry[]; index: number; base: DiffBase } | null>(null);
   const anchor = useRef('');
   const list = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
@@ -374,7 +378,28 @@ export function ExplorerPanel() {
       )}
 
       {tab === 'changes' && root ? (
-        <ChangesPanel root={root} refreshSignal={changesRefresh} onCountChange={setChangesCount} />
+        <>
+          <ChangesPanel
+            root={root}
+            refreshSignal={changesRefresh}
+            onCountChange={setChangesCount}
+            onOpenDiff={(item, groupKey, status) => {
+              const idx = status.entries.findIndex((e) => e.path === item.entry.path);
+              const base: DiffBase = groupKey === 'staged' ? 'index' : 'working';
+              setDiffTarget({ entries: status.entries, index: Math.max(0, idx), base });
+            }}
+          />
+          {diffTarget && (
+            <DiffViewer
+              root={root}
+              entries={diffTarget.entries}
+              initialIndex={diffTarget.index}
+              initialBase={diffTarget.base}
+              open={true}
+              onClose={() => setDiffTarget(null)}
+            />
+          )}
+        </>
       ) : !root ? (
         <p className="small muted explorer-empty">Chọn một dự án hoặc mở một session để xem file.</p>
       ) : !pinned ? (

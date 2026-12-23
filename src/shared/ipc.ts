@@ -5,8 +5,10 @@ import type { CapabilitySnapshot } from './capabilities';
 import type { AuditEntry } from './audit';
 import type { ProjectIcon, ProjectSort } from './project-icon';
 import type { GitStatusResult } from './git';
+import type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow } from './diff';
 
 export type { GitChangeEntry, GitChangeGroup, GitChangeItem, GitFileKind, GitGroupKey, GitStatusResult, GitStatusState } from './git';
+export type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow };
 
 /** How the desktop app found the Muse Code CLI on this machine. */
 export interface CliInfo {
@@ -878,6 +880,8 @@ export interface MuseApi {
   git: {
     /** Git working-tree and index status for a pinned project folder. */
     status(root: string): Promise<GitStatusResult>;
+    /** Read-only unified diff for a file inside a pinned project folder. */
+    diff(root: string, req: GitDiffRequest): Promise<GitDiffResult>;
   };
   docker: {
     /** Engine, container and mounts (read-only `docker version` / `docker inspect`). */
