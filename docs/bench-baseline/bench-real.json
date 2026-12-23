@@ -1,0 +1,59 @@
+{
+  "generatedAt": "2026-12-23T14:28:42.893Z",
+  "provider": "real",
+  "cliVersion": "Muse Code 1.5.4 (1.5.4-R11531.1)",
+  "cases": [
+    {
+      "id": "chat-explain",
+      "category": "chat",
+      "title": "Giải thích hàm clamp",
+      "exitCode": 0,
+      "promptTokens": 0,
+      "outputTokens": 0,
+      "cachedTokens": 0,
+      "calls": 0,
+      "durationMs": 21685,
+      "terminal": null,
+      "testPass": null
+    },
+    {
+      "id": "code-multiply",
+      "category": "code",
+      "title": "Thêm hàm multiply",
+      "exitCode": 0,
+      "promptTokens": 0,
+      "outputTokens": 0,
+      "cachedTokens": 0,
+      "calls": 0,
+      "durationMs": 28078,
+      "terminal": null,
+      "testPass": true
+    },
+    {
+      "id": "debug-edge",
+      "category": "debug",
+      "title": "Kiểm tra biên clamp",
+      "exitCode": 0,
+      "promptTokens": 0,
+      "outputTokens": 0,
+      "cachedTokens": 0,
+      "calls": 0,
+      "durationMs": 23002,
+      "terminal": null,
+      "testPass": true
+    },
+    {
+      "id": "media-svg",
+      "category": "media",
+      "title": "Tạo icon SVG đơn giản",
+      "exitCode": 0,
+      "promptTokens": 0,
+      "outputTokens": 0,
+      "cachedTokens": 0,
+      "calls": 0,
+      "durationMs": 22156,
+      "terminal": null,
+      "testPass": null
+    }
+  ]
+}
