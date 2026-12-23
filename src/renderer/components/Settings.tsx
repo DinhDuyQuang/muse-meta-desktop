@@ -726,22 +726,32 @@ function ConnectionsTab() {
   const [vc, setVc] = useState<{ connected: boolean; restApiOk: boolean; username?: string; email?: string; error?: string } | null>(null);
   const [tg, setTg] = useState<TelegramWorkerStatus | null>(null);
   const [tgMcpInstalled, setTgMcpInstalled] = useState(false);
+  const [remoteHost, setRemoteHost] = useState<RemoteHost | null>(null);
+  const [remoteTg, setRemoteTg] = useState<(TelegramWorkerStatus & { offline?: boolean; error?: string }) | null>(null);
   const [pat, setPat] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
-    const [sec, ghSt, vcSt, tgSt, tgMcp] = await Promise.all([
+    const [sec, ghSt, vcSt, tgSt, tgMcp, remList] = await Promise.all([
       muse.secrets.list(),
       muse.github.status(),
       muse.vercel.status(),
       muse.telegram.status(),
       muse.telegram.mcpStatus(),
+      muse.remote.list(),
     ]);
     setSecrets(sec);
     setGh(ghSt);
     setVc(vcSt);
     setTg(tgSt);
     setTgMcpInstalled(tgMcp.installed);
+    const active = remList.hosts.find((h) => h.id === remList.activeHostId) ?? remList.hosts[0] ?? null;
+    setRemoteHost(active);
+    if (active) {
+      setRemoteTg(await muse.remote.telegramStatus(active.id));
+    } else {
+      setRemoteTg(null);
+    }
   };
   useEffect(() => {
     void load();
@@ -1036,6 +1046,75 @@ function ConnectionsTab() {
           </div>
         )}
       </div>
+
+      {remoteHost && (
+        <div className="mem-card">
+          <div className="row between gap-sm">
+            <strong>Telegram trên Remote Host ({remoteHost.name})</strong>
+            <StatusChip tone={remoteTg?.offline ? 'error' : remoteTg?.running ? (remoteTg.paused ? 'warn' : 'ok') : 'neutral'}>
+              {remoteTg?.offline ? 'Ngoại tuyến' : remoteTg?.running ? (remoteTg.paused ? 'Đang tạm dừng' : 'Đang chạy') : 'Không hoạt động'}
+            </StatusChip>
+          </div>
+          <p className="small muted">
+            {remoteTg?.offline
+              ? remoteTg.error || 'Không kết nối được máy chủ remote.'
+              : `Quản lý Telegram worker chạy trên ${remoteHost.host}:${remoteHost.port}.`}
+          </p>
+          {!remoteTg?.offline && remoteTg && (
+            <>
+              <div className="row gap-sm wrap">
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={async () => setRemoteTg(await muse.remote.telegramPause(remoteHost.id, !remoteTg.paused))}
+                >
+                  {remoteTg.paused ? 'Tiếp tục' : 'Tạm dừng'}
+                </button>
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={async () => {
+                    await muse.remote.telegramPair(remoteHost.id);
+                    setRemoteTg(await muse.remote.telegramStatus(remoteHost.id));
+                  }}
+                >
+                  Tạo mã ghép nối (5 phút)
+                </button>
+                <button
+                  type="button"
+                  className="btn small ghost"
+                  onClick={async () => setRemoteTg(await muse.remote.telegramStatus(remoteHost.id))}
+                >
+                  Làm mới
+                </button>
+              </div>
+              {remoteTg.pairingCode && (
+                <p className="small">
+                  Mã ghép nối: <code>/pair {remoteTg.pairingCode.code}</code>
+                </p>
+              )}
+              {remoteTg.allowedChats?.length > 0 && (
+                <div className="mem-list">
+                  {remoteTg.allowedChats.map((c) => (
+                    <div key={c.chatId} className="row between gap-sm small">
+                      <span>
+                        <code>{c.chatId}</code> {c.username ? `(@${c.username})` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn tiny danger"
+                        onClick={async () => setRemoteTg(await muse.remote.telegramRevoke(remoteHost.id, c.chatId))}
+                      >
+                        Thu hồi
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

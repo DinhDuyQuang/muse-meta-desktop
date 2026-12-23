@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 49
-- **Trạng thái:** Phase 5 đang làm, Task 48 xong, tiếp theo Task 49
-- **Commit cuối:** Task 48 (xem bảng)
+- **Task hiện tại:** 50
+- **Trạng thái:** Phase 5 đang làm, Task 49 xong, tiếp theo Task 50
+- **Commit cuối:** Task 49 (xem bảng)
 
 ## Đang dở
 
@@ -77,7 +77,7 @@ _(không có)_
 | 46 | Tách lớp Transport | 5 | done | (commit "feat: extract MspTransport (StdioTransport & WssTransport with pinned TLS + RFC6455)") | `npm test`: 55 file, 737 test pass (2 test mới trong `msp-transport.test.ts`: `MspClient` chạy trên `MspTransport` giả và round-trip RFC 6455 frame có/không mask với payload 5B/300B/70KB; toàn bộ `msp-client.test.ts` pass); `npm run build`: pass |
 | 47 | Gateway trong muse-host | 5 | done | (commit "feat: muse-host HTTPS/WSS Gateway with self-signed cert, pairing, token refresh/revoke, and HostSecrets") | `npm test`: 56 file, 739 test pass (2 test mới trong `gateway.test.ts`: `initGateway` sinh cert RSA-2048 & SHA-256 fingerprint, `/health` không cần auth, `/pair` + `/auth/refresh` + `/auth/revoke`, chặn fingerprint sai trước khi auth WSS, `/api/fs/list` chỉ cho phép trong `allowedRoots`, `HostSecrets` AES-256-GCM 0600); `npm run build`: pass |
 | 48 | Kết nối Remote từ Desktop | 5 | done | (commit "feat: RemoteManager, WSS runtime in HostManager, and Settings Remote Hosts UI (REMOTE-01)") | `npm test`: 57 file, 740 test pass (1 test mới trong `remote-manager.test.ts`: `probe` đo độ trễ & SHA-256 fingerprint, `pair` lưu access/refresh token vào `SecretStore`, từ chối fingerprint sai, `fsList` qua TLS pinned, `remove` thu hồi token); `npm run build`: pass |
-| 49 | Telegram worker trên server | 5 | todo | | |
+| 49 | Telegram worker trên server | 5 | done | (commit "feat: manage remote Telegram worker via Gateway and Settings ConnectionsTab") | `npm test`: 57 file, 741 test pass (1 test mới trong `gateway.test.ts`: điều khiển `/api/telegram/status`, `/pause`, `/pair`, `/revoke` qua Gateway đã xác thực; `ConnectionsTab` hiện trạng thái trực tuyến/ngoại tuyến và điều khiển worker trên Remote Host); `npm run build`: pass |
 | 50 | Pipeline Runner | 5 | todo | | |
 | 51 | Gói .deb muse-host, phát hành 0.10.0 | 5 | todo | | |
 | 52 | Ảnh nền | 6 | todo | | |

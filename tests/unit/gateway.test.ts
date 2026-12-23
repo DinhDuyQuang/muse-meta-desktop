@@ -129,4 +129,38 @@ describe('muse-host Gateway (Task 47)', () => {
     expect(sec.remove('telegram.botToken')).toBe(true);
     expect(sec.get('telegram.botToken')).toBeNull();
   });
+
+  it('controls Telegram worker over authenticated Gateway endpoints', async () => {
+    let paused = false;
+    let chats = [{ chatId: '111', username: 'alice' }];
+    gw.setTelegramController({
+      status: () => ({ running: true, paused, allowedChats: chats, autoStart: false, activeSessions: 1 }),
+      setPaused: (p) => {
+        paused = p;
+        return { running: true, paused, allowedChats: chats, autoStart: false, activeSessions: 1 };
+      },
+      pair: () => ({ code: '654321', expiresAt: new Date(Date.now() + 300_000).toISOString() }),
+      revoke: (id) => {
+        chats = chats.filter((c) => c.chatId !== id);
+        return { running: true, paused, allowedChats: chats, autoStart: false, activeSessions: 1 };
+      },
+    });
+
+    const pair = gw.createPairingCode(60_000);
+    const paired = await httpsJson(port, 'POST', '/pair', { code: pair.code });
+    const auth = { Authorization: `Bearer ${paired.json.accessToken}` };
+
+    const st = await httpsJson(port, 'GET', '/api/telegram/status', undefined, auth);
+    expect(st.json.running).toBe(true);
+    expect(st.json.allowedChats).toHaveLength(1);
+
+    const pRes = await httpsJson(port, 'POST', '/api/telegram/pause', { paused: true }, auth);
+    expect(pRes.json.paused).toBe(true);
+
+    const pairRes = await httpsJson(port, 'POST', '/api/telegram/pair', {}, auth);
+    expect(pairRes.json.code).toBe('654321');
+
+    const revRes = await httpsJson(port, 'POST', '/api/telegram/revoke', { chatId: '111' }, auth);
+    expect(revRes.json.allowedChats).toHaveLength(0);
+  });
 });
