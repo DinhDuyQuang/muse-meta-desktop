@@ -127,6 +127,8 @@ export interface DesktopPrefs {
   showInternalItems: boolean;
   /** Opt-in Windows auto-start for the Telegram worker (TG-01). */
   telegramAutoStart?: boolean;
+  /** Optional Telegram MCP feature toggle (TG-03). */
+  telegramMcpEnabled?: boolean;
   /** Last subscription-usage observation the host reported (display cache). */
   lastUsage: unknown | null;
   fontScale: number;
@@ -1004,6 +1006,9 @@ export interface MuseApi {
     pair(): Promise<TelegramPairingCode | undefined>;
     revoke(chatId: string): Promise<TelegramWorkerStatus>;
     setAutoStart(enabled: boolean): Promise<TelegramWorkerStatus>;
+    mcpStatus(): Promise<{ installed: boolean }>;
+    mcpInstall(): Promise<OpResult>;
+    mcpRemove(): Promise<OpResult>;
   };
   docker: {
     /** Engine, container and mounts (read-only `docker version` / `docker inspect`). */

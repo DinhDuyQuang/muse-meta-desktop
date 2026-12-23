@@ -165,6 +165,9 @@ const api: MuseApi = {
     pair: () => ipcRenderer.invoke('telegram:pair'),
     revoke: (chatId) => ipcRenderer.invoke('telegram:revoke', chatId),
     setAutoStart: (enabled) => ipcRenderer.invoke('telegram:setAutoStart', enabled),
+    mcpStatus: () => ipcRenderer.invoke('telegram:mcpStatus'),
+    mcpInstall: () => ipcRenderer.invoke('telegram:mcpInstall'),
+    mcpRemove: () => ipcRenderer.invoke('telegram:mcpRemove'),
   },
   voice: {
     transcribe: (wav) => ipcRenderer.invoke('voice:transcribe', wav),

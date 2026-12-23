@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 44
-- **Trạng thái:** Phase 4 đang làm, Task 43 xong, tiếp theo Task 44
-- **Commit cuối:** Task 43 (xem bảng)
+- **Task hiện tại:** 45
+- **Trạng thái:** Phase 4 đang làm, Task 44 xong, tiếp theo Task 45
+- **Commit cuối:** Task 44 (xem bảng)
 
 ## Đang dở
 
@@ -72,7 +72,7 @@ _(không có)_
 | 41 | Catalog MCP | 4 | done | (commit "feat: curated MCP catalog, schema/secret validation, test/toggle/login (EXT-02)") | `npm test`: 51 file, 729 test pass (3 test mới trong `extension-catalog.test.ts`: mọi mục catalog mặc định `mode: 'optional'`, `validateMcpConfig` kiểm tra `stdio`/`streamable_http`, trích `${VAR}` và báo secret thiếu, che secret inline, từ chối cấu hình sai); `npm run build`: pass |
 | 42 | Hook recipes | 4 | done | (commit "feat: curated Hook Recipes catalog with command preview and atomic user/project install (EXT-03)") | `npm test`: 52 file, 731 test pass (2 test mới trong `hook-recipes.test.ts`: `mergeHookRecipe` giữ hook cũ/tách biệt event và cập nhật idempotent, `toggleHookRecipe`/`removeHookRecipe`/`listInstalledRecipes`; cấp người dùng ghi vào `settings.json` và cấp dự án ghi vào `.muse/hooks.json` đều yêu cầu xem trước lệnh + tick xác nhận + `confirmAction` + audit log); `npm run build`: pass |
 | 43 | Telegram worker (Windows) | 4 | done | (commit "feat: Telegram long-polling worker on Windows via ELECTRON_RUN_AS_NODE (TG-01)") | `npm test`: 53 file, 732 test pass (1 test mới trong `telegram-worker.test.ts` với HTTP Bot API giả: từ chối chat chưa ghép nối, `/pair` + `revokeChat` chặn ngay, bỏ qua `update_id` trùng, rate limit, `/pause`/`/resume`, nút inline `Phê duyệt`/`Từ chối`, audit log không lộ token); `npm run build`: pass (bundle thêm `dist/muse-host/index.js`) |
-| 44 | Telegram MCP tuỳ chọn | 4 | todo | | |
+| 44 | Telegram MCP tuỳ chọn | 4 | done | (commit "feat: optional Telegram stdio MCP server (TG-03)") | `npm test`: 54 file, 735 test pass (3 test mới trong `telegram-mcp.test.ts`: `initialize`, `tools/list`, `send_message`/`get_chat` qua HTTP giả, báo lỗi khi thiếu `TELEGRAM_BOT_TOKEN` mà không lộ token; nút Cài/Gỡ MCP Telegram chỉ hiện khi bật `telegramMcpEnabled`, gỡ MCP không ảnh hưởng Telegram worker); `npm run build`: pass (bundle thêm `dist/muse-host/telegram-mcp.js`) |
 | 45 | Phát hành 0.9.0 | 4 | todo | | |
 | 46 | Tách lớp Transport | 5 | todo | | |
 | 47 | Gateway trong muse-host | 5 | todo | | |

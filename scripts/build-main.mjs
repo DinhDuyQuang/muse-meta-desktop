@@ -19,3 +19,4 @@ const common = {
 await build({ ...common, entryPoints: ['src/main/index.ts'], outfile: 'dist/main/index.js' });
 await build({ ...common, entryPoints: ['src/preload/index.ts'], outfile: 'dist/preload/index.js' });
 await build({ ...common, entryPoints: ['packages/muse-host/src/index.ts'], outfile: 'dist/muse-host/index.js' });
+await build({ ...common, entryPoints: ['packages/muse-host/src/telegram-mcp.ts'], outfile: 'dist/muse-host/telegram-mcp.js' });

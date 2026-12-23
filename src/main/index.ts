@@ -965,6 +965,26 @@ function registerIpc(): void {
     audit({ action: 'telegram: tự khởi động', risk: 'write', target: enabled ? 'on' : 'off' }, true);
     return st;
   });
+  ipcMain.handle('telegram:mcpStatus', async () => {
+    const list = await mcpList();
+    return { installed: list.entries.some((e) => e.scope === 'user' && e.name === 'telegram') };
+  });
+  ipcMain.handle('telegram:mcpInstall', async () => {
+    const entry = join(app.getAppPath(), 'dist', 'muse-host', 'telegram-mcp.js');
+    const cfg = {
+      type: 'stdio',
+      command: process.execPath,
+      args: [entry],
+      env: { ELECTRON_RUN_AS_NODE: '1', TELEGRAM_BOT_TOKEN: '${TELEGRAM_BOT_TOKEN}' },
+      mode: 'optional',
+    };
+    return journal('telegram: cài MCP', 'config-write', { target: 'user:telegram' }, async () =>
+      mcpSave(await cliNow(), { name: 'telegram', scope: 'user', json: JSON.stringify(cfg) }),
+    );
+  });
+  ipcMain.handle('telegram:mcpRemove', async () =>
+    journal('telegram: gỡ MCP', 'config-write', { target: 'user:telegram' }, async () => mcpRemove(await cliNow(), 'telegram', 'user')),
+  );
 
   // "Từ máy tính…" of the composer: the picks go into the Library first; the chat references them (LIB-02).
   ipcMain.handle('dialog:pickAttachment', async () => {

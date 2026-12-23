@@ -719,19 +719,28 @@ function SecretsTab() {
 }
 
 function ConnectionsTab() {
+  const prefs = useStore((s) => s.prefs);
   const [secrets, setSecrets] = useState<SecretMeta[]>([]);
   const [gh, setGh] = useState<{ connected: boolean; login?: string; readOnly: boolean; error?: string } | null>(null);
   const [vc, setVc] = useState<{ connected: boolean; restApiOk: boolean; username?: string; email?: string; error?: string } | null>(null);
   const [tg, setTg] = useState<TelegramWorkerStatus | null>(null);
+  const [tgMcpInstalled, setTgMcpInstalled] = useState(false);
   const [pat, setPat] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
-    const [sec, ghSt, vcSt, tgSt] = await Promise.all([muse.secrets.list(), muse.github.status(), muse.vercel.status(), muse.telegram.status()]);
+    const [sec, ghSt, vcSt, tgSt, tgMcp] = await Promise.all([
+      muse.secrets.list(),
+      muse.github.status(),
+      muse.vercel.status(),
+      muse.telegram.status(),
+      muse.telegram.mcpStatus(),
+    ]);
     setSecrets(sec);
     setGh(ghSt);
     setVc(vcSt);
     setTg(tgSt);
+    setTgMcpInstalled(tgMcp.installed);
   };
   useEffect(() => {
     void load();
@@ -963,6 +972,68 @@ function ConnectionsTab() {
             }}
           />
         </div>
+        <div className="row between gap-sm">
+          <span className="small muted">Bật Telegram MCP tuỳ chọn (cho agent gửi tin từ session)</span>
+          <Switch
+            label="Bật Telegram MCP"
+            checked={!!prefs?.telegramMcpEnabled}
+            onChange={(next) => void updatePrefs({ telegramMcpEnabled: next })}
+          />
+        </div>
+        {prefs?.telegramMcpEnabled && (
+          <div className="row gap-sm wrap">
+            {!tgMcpInstalled ? (
+              <button
+                type="button"
+                className="btn small"
+                disabled={busy}
+                onClick={() =>
+                  confirmAction({
+                    title: 'Cài đặt MCP Telegram',
+                    body: 'Thêm MCP server `telegram` (mode: optional) dùng ${TELEGRAM_BOT_TOKEN} từ Bí mật. Không ảnh hưởng tới Telegram worker.',
+                    confirmLabel: 'Cài đặt MCP Telegram',
+                    risk: 'write',
+                    onConfirm: async () => {
+                      const r = await muse.telegram.mcpInstall();
+                      if (!r.ok) toast(r.error || 'Không cài được MCP Telegram.', 'error');
+                      else {
+                        toast('Đã cài đặt MCP Telegram.', 'ok');
+                        setTgMcpInstalled(true);
+                      }
+                    },
+                  })
+                }
+              >
+                Cài đặt MCP Telegram
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn small danger"
+                disabled={busy}
+                onClick={() =>
+                  confirmAction({
+                    title: 'Gỡ MCP Telegram',
+                    body: 'Gỡ MCP server `telegram` khỏi settings.json? Telegram worker vẫn hoạt động độc lập.',
+                    confirmLabel: 'Gỡ MCP Telegram',
+                    danger: true,
+                    risk: 'write',
+                    onConfirm: async () => {
+                      const r = await muse.telegram.mcpRemove();
+                      if (!r.ok) toast(r.error || 'Không gỡ được MCP Telegram.', 'error');
+                      else {
+                        toast('Đã gỡ MCP Telegram.', 'ok');
+                        setTgMcpInstalled(false);
+                      }
+                    },
+                  })
+                }
+              >
+                Gỡ MCP Telegram
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
