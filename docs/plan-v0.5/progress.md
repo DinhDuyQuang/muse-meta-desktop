@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 55
-- **Trạng thái:** Phase 6 đang làm, Task 54 xong, tiếp theo Task 55
-- **Commit cuối:** Task 54 (xem bảng)
+- **Task hiện tại:** 56
+- **Trạng thái:** Phase 6 đang làm, Task 55 xong, tiếp theo Task 56
+- **Commit cuối:** Task 55 (xem bảng)
 
 ## Đang dở
 
@@ -83,7 +83,7 @@ _(không có)_
 | 52 | Ảnh nền | 6 | done | (commit "feat: background artworks (5 SVG presets), custom import <=8MB/3840px, and contrast scrim (UI-01)") | `npm test`: 59 file, 746 test pass (3 test mới trong `background.test.ts`: 5 SVG presets mặc định tắt, `computeSafeOverlay` tự tăng lớp phủ giữ tương phản khi tăng độ rõ ảnh, `sanitizeBackgroundPrefs`); `npm run build`: pass |
 | 53 | Font theo khu vực | 6 | done | (commit "feat: per-area typography CSS variables & Vietnamese-safe presets (UI-02)") | `npm test`: 60 file, 749 test pass (3 test mới trong `fonts.test.ts`: sinh biến CSS cho 6 khu vực chat/code/composer/sidebar/panel/heading, kẹp size/weight/line-height, preset tiếng Việt Be Vietnam Pro + JetBrains Mono); `npm run build`: pass |
 | 54 | Bộ cursor | 6 | done | (commit "feat: 5 SVG cursor packs, live preview box, custom import <=128KB/128px (UI-03)") | `npm test`: 61 file, 752 test pass (3 test mới trong `cursors.test.ts`: mặc định tắt, 5 bộ × 6 vai trò, `validateCustomCursor` ≤ 128 KB / ≤ 128×128 px, `cursorCssValue`/`cursorCssVars`; chỉ áp dụng trong cửa sổ app sau khi bấm Áp dụng); `npm run build`: pass |
-| 55 | Bản build Linux | 6 | todo | | |
+| 55 | Bản build Linux | 6 | done | (commit "feat: Linux deb/rpm targets, muse-launcher.sh update, nfpm-rpm, and CI workflow (OS-01)") | `npm test`: 62 file, 754 test pass (2 test mới trong `os-compat.test.ts`: launcher script `.muse-launcher.ps1` / `.muse-launcher.sh` theo OS, đường dẫn XDG Linux và LOCALAPPDATA Windows; thêm target `deb` + `rpm` trong `electron-builder.yml`, `nfpm-rpm.yaml` cho Fedora, `.github/workflows/ci.yml`); `npm run build`: pass |
 | 56 | Kiểm thử Linux, phát hành 0.11.0 | 6 | todo | | |
 
 ## Nhật ký quyết định

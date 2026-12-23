@@ -1,0 +1,22 @@
+name: "muse-host"
+arch: "amd64"
+platform: "linux"
+version: "0.10.0"
+section: "devel"
+priority: "optional"
+maintainer: "quangdd <quangdd@users.noreply.github.com>"
+description: "Headless WSS Gateway, Telegram worker, and Pipeline runner for Muse Desktop"
+depends:
+  - nodejs
+contents:
+  - src: ../../../dist/muse-host/index.js
+    dst: /usr/lib/muse-host/index.js
+  - src: ../../../dist/muse-host/telegram-mcp.js
+    dst: /usr/lib/muse-host/telegram-mcp.js
+  - src: ./muse-host.service
+    dst: /usr/lib/systemd/system/muse-host.service
+  - dst: /usr/bin/muse-host
+    type: symlink
+    symlink_to: /usr/lib/muse-host/muse-host-bin
+scripts:
+  postinstall: ./postinstall.sh

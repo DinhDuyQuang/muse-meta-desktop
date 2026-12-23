@@ -46,3 +46,14 @@ nsis:
   # A single language: the wizard's own buttons/pages are Vietnamese, no picker.
   installerLanguages: [vi_VN]
   language: "1066"
+linux:
+  target:
+    - target: deb
+      arch: [x64]
+    - target: rpm
+      arch: [x64]
+  category: Development
+  executableName: muse-desktop
+  artifactName: MuseDesktop-${version}-${arch}.${ext}
+  maintainer: quangdd <quangdd@users.noreply.github.com>
+  synopsis: Desktop UI for Muse Code CLI

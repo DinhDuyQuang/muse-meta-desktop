@@ -26,14 +26,21 @@ function channelOf(cli: CliInfo): string {
   return CHANNELS.has(c) ? c : 'muse-stable';
 }
 
+export function launcherScriptName(platform: NodeJS.Platform = process.platform): string[] {
+  return platform === 'win32' ? ['.muse-launcher.ps1'] : ['.muse-launcher.sh', 'muse'];
+}
+
 function launcherScript(cli: CliInfo): string | null {
   if (!cli.installDir) return null;
-  const p = join(cli.installDir, '.muse-launcher.ps1');
-  try {
-    return statSync(p).isFile() ? p : null;
-  } catch {
-    return null;
+  for (const name of launcherScriptName()) {
+    const p = join(cli.installDir, name);
+    try {
+      if (statSync(p).isFile()) return p;
+    } catch {
+      /* continue */
+    }
   }
+  return null;
 }
 
 /** Splits `1.4.12-R6909.1` into comparable numbers. */
@@ -86,14 +93,20 @@ export function runCliUpdate(cli: CliInfo, override: string): Promise<CliUpdateR
 async function doUpdate(cli: CliInfo, override: string): Promise<CliUpdateResult> {
   const from = cli.version;
   const script = launcherScript(cli);
-  if (!script) return { ok: false, from, error: 'Bản cài này không có launcher chính thức (.muse-launcher.ps1), nên không cập nhật tự động được.' };
-  const ps = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  if (!script) return { ok: false, from, error: 'Bản cài này không có launcher chính thức (.muse-launcher.ps1 / .muse-launcher.sh), nên không cập nhật tự động được.' };
+  const isWin = process.platform === 'win32';
+  const runner = isWin
+    ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    : 'bash';
+  const runnerArgs = isWin
+    ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script]
+    : [script];
   const env: NodeJS.ProcessEnv = { ...process.env, MUSE_INTERNAL_UPDATE: '1', MUSE_LOGIN: '0', MUSE_CHANNEL: channelOf(cli) };
   for (const k of Object.keys(env)) if (k.startsWith('ELECTRON_')) delete env[k];
 
   const outcome = await new Promise<{ code: number | null; output: string; error?: string }>((resolve) => {
     let output = '';
-    const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], {
+    const child = spawn(runner, runnerArgs, {
       cwd: cli.installDir,
       env,
       windowsHide: true,
