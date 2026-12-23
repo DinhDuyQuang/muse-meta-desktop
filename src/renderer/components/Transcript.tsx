@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { Item } from '../../shared/msp/msp';
 import { baseName, relTime, samePath, sessionTitle, untilTime } from '../format';
-import { forkSession, openSession, pickProject, seedComposer, unqueue, updatePrefs, useStore, type AutoTurn } from '../store';
+import { forkSession, openSession, seedComposer, unqueue, updatePrefs, useStore, type AutoTurn } from '../store';
 import { KIND_LABEL } from '../auto-model';
 import { INTERNAL_KINDS, ItemView } from './ItemView';
 import { Markdown } from './Markdown';
 import { ApprovalPanel, UserInputPanel } from './Pending';
-import { Logo } from './Logo';
+import { Mascot } from './Mascot';
 import { IconCpu, IconPaperclip } from './Icons';
 import { StatusChip } from './ui';
 import { messageMenuItems, selectionItems, selectionTouching, useChatMenu } from './ChatMenu';
@@ -55,24 +55,26 @@ function UserMessage({ item, prevTurnId, sessionId, autoPick }: { item: Item; pr
 
 function Welcome() {
   const project = useStore((s) => s.project);
+  const generalDir = useStore((s) => s.generalDir);
   const all = useStore((s) => s.sessions);
   const model = useStore((s) => s.draft.modelId);
+  const isGeneral = !project || samePath(project, generalDir);
   const sessions = all.filter((s) => (!s.kind || s.kind === 'root') && samePath(s.workspaceRoot, project)).sort((a, b) => (b.lastActivityAt || b.updatedAt).localeCompare(a.lastActivityAt || a.updatedAt));
-  if (!project) {
+  if (isGeneral) {
     return (
       <div className="welcome">
-        <Logo size={64} />
-        <h2>Thêm một dự án để bắt đầu</h2>
-        <p className="muted">Mỗi dự án là một thư mục trên máy. Session được nhóm theo dự án ở sidebar; bạn có thể mở nhiều session cùng lúc thành các tab.</p>
-        <button className="btn primary" onClick={() => void pickProject()}>
-          Thêm dự án…
-        </button>
+        <Mascot />
+        <h2>Cuộc trò chuyện mới</h2>
+        <p className="muted">
+          Trò chuyện chung không gắn vào dự án nào. Gõ yêu cầu bên dưới, <code>/</code> để xem lệnh và skills.
+          {model ? ` Model cho session mới: ${model}.` : ''}
+        </p>
       </div>
     );
   }
   return (
     <div className="welcome">
-      <Logo size={64} />
+      <Mascot />
       <h2>{`Session mới trong ${baseName(project)}`}</h2>
       <p className="muted">
         Muse Code CLI thực thi mọi thứ trong đúng thư mục bạn chọn. Gõ yêu cầu bên dưới, <code>/</code> để xem lệnh và skills, <code>!lệnh</code> để chạy shell.
