@@ -200,3 +200,12 @@ Bật ở nút model trong khung soạn (mục đầu tiên "Tự động (chọ
 - Dưới tin nhắn của bạn có chip "Tự động · Code → muse-wonder-1.0 · high" (hoặc "giữ model hiện tại").
 - Nếu model trong bảng không còn trong danh sách của Muse CLI, Desktop dùng model mặc định (`defaultModel`).
 - Chọn tay một model ở nút model sẽ tắt chế độ Tự động.
+
+## Bí mật, Kết nối (GitHub, Vercel, Telegram) và Extensions
+
+- **Cài đặt ▸ Bí mật:** lưu Client ID/Secret, PAT hoặc biến môi trường MCP (`mcp.env.<TÊN>`) dưới dạng mã hoá gắn thiết bị.
+- **Cài đặt ▸ Kết nối:**
+  - **GitHub:** kết nối qua trình duyệt (Web Flow / Device Flow) hoặc PAT dự phòng, mở popup quản lý repo/branch/commit/PR/issue/checks.
+  - **Vercel:** Sign in with Vercel (PKCE), xem teams/projects/deployments/logs/domains/env vars (che giá trị) và redeploy/rollback có xác nhận.
+  - **Telegram Worker:** chạy worker long-polling ngay trên Windows, tạo mã ghép nối 5 phút (`/pair <mã>`), thu hồi quyền chat bất kỳ lúc nào, và bật/tắt **Telegram MCP tuỳ chọn** khi cần agent gửi tin từ session.
+- **Cài đặt ▸ Mở rộng:** quản lý Skills, Catalog MCP (có kiểm tra kết nối & `${VAR}`), Catalog Plugins (cảnh báo nguồn lạ, xem thay đổi quyền khi cập nhật), và Hook Recipes (xem trước lệnh shell trước khi cài).

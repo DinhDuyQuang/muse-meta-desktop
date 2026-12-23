@@ -2,6 +2,28 @@
 
 Ghi chú của các bản trước 0.5.0: xem mục Releases trên GitHub.
 
+## 0.9.0 (23/12/2026)
+
+Phase 4 của kế hoạch v0.5 → v0.11: SecretStore gắn thiết bị, tích hợp GitHub & Vercel, Catalog Plugins/MCP/Hooks và Telegram Worker + Telegram MCP tuỳ chọn trên Windows. Đã kiểm thử với Muse Code CLI 1.5.1 / 1.5.4, vẫn hỗ trợ từ 1.4.28.
+
+### Bảo mật & Kết nối (SecretStore, OAuth, GitHub, Vercel)
+
+- **SecretStore (`src/main/secret-store.ts`):** mã hoá bằng Electron `safeStorage` gắn `deviceId` trong `<data>/secrets.json` (tự mã hoá plaintext, ghi atomic, watch thay đổi); không bao giờ trả plaintext sang renderer. Tự động truyền `mcp.env.<VAR>` và `TELEGRAM_BOT_TOKEN` khi spawn `muse serve`. Quản lý tại **Cài đặt ▸ Bí mật & Kết nối**.
+- **OAuth Loopback (`src/main/oauth-loopback.ts`):** PKCE S256, `state` chống CSRF, lắng nghe `127.0.0.1` với trang đóng tab.
+- **GitHub (`GitHubService` & `GitHubPopup.tsx`):** hỗ trợ OAuth Web Flow, Device Flow (tự chép mã), và PAT dự phòng; mặc định scope chỉ đọc, nâng scope ghi có xác nhận; xem repo, branch, commit, PR, issue, checks; clone về máy và merge/close qua `confirmAction` + audit log.
+- **Vercel (`VercelService` & `VercelPopup.tsx`):** Sign in with Vercel (PKCE S256 không client secret, xoay vòng refresh token), kiểm tra REST API ngay khi kết nối, xem teams, projects, deployments, logs, domains, env vars (che `maskedValue`), redeploy/rollback/upsert env có xác nhận.
+
+### Extensions Catalog (Plugins, MCP, Hook Recipes)
+
+- **Catalog Plugins (EXT-01):** hiển thị nhà phát hành, phiên bản, quyền, phụ thuộc, cảnh báo nguồn lạ/marketplace chưa cấu hình; mặc định không tự bật sau khi cài; xem thay đổi quyền trước khi cập nhật.
+- **Catalog MCP (EXT-02):** danh mục MCP curated (mặc định `mode: optional`), lọc theo tên/nhóm/transport (`stdio`, `streamable_http`), kiểm tra schema & tham chiếu `${VAR}` từ SecretStore, che secret inline; hỗ trợ Bật/Tắt, Kiểm tra kết nối, và `muse mcp login`.
+- **Hook Recipes (EXT-03):** danh mục recipe chuẩn (`format-on-edit`, `lint-check`, `notify-on-stop`, `git-push-guard`), bắt buộc xem trước lệnh shell & cấu hình JSON (không chạy lệnh khi preview) và xác nhận rủi ro trước khi ghi vào `settings.json` (toàn cục) hoặc `.muse/hooks.json` (dự án).
+
+### Telegram trên Windows (`packages/muse-host`)
+
+- **Telegram Worker (TG-01):** long-polling chạy bằng `ELECTRON_RUN_AS_NODE=1` (`dist/muse-host/index.js`), mở `muse serve` riêng không dùng `--yolo`; ghép nối qua mã 6 số (`/pair`), thu hồi quyền tức thì, chống `update_id` trùng, rate limit, allow-list lệnh (`/status`, `/pause`, `/resume`, `/stop`, `/new`), phê duyệt tool qua nút inline, audit log đã che token; tự khởi động cùng Windows chỉ khi bật.
+- **Telegram MCP tuỳ chọn (TG-03):** stdio MCP server (`dist/muse-host/telegram-mcp.js`) với `send_message` và `get_chat` dùng `${TELEGRAM_BOT_TOKEN}`; chỉ hiện nút cài đặt khi bật tuỳ chọn trong **Cài đặt ▸ Kết nối**, gỡ MCP không ảnh hưởng Telegram worker.
+
 ## 0.8.0 (23/12/2026)
 
 Phase 3 của kế hoạch v0.5 → v0.11: đo lường token, `ContextComposer`, Cá nhân hoá, Memory, RAG cục bộ và quản lý Cache. Đã kiểm thử với Muse Code CLI 1.5.1 / 1.5.4, vẫn hỗ trợ từ 1.4.28.
