@@ -2,6 +2,16 @@
 
 Ghi chú của các bản trước 0.5.0: xem mục Releases trên GitHub.
 
+## 0.11.3 (24/12/2026)
+
+Bản vá bổ sung cho Telegram Worker.
+
+### Sửa lỗi
+
+- **Telegram Worker (`packages/muse-host/src/telegram.ts`):**
+  - Chuyển `commandId` của `session/start`, `turn/start` và `approval/decide` từ UUIDv4 (`randomUUID()`) sang UUIDv7 (`uuidv7()`) đúng yêu cầu của Muse CLI.
+  - Hỗ trợ thêm lệnh `/start` và `/help` (trả về hướng dẫn sử dụng tiếng Việt và danh sách lệnh hợp lệ).
+
 ## 0.11.2 (24/12/2026)
 
 Bản vá lỗi giao thức MSP cho Telegram Worker (`StdioMuseBridge`).

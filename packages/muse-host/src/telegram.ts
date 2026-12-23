@@ -1,9 +1,9 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { TelegramAllowedChat, TelegramPairingCode, TelegramWorkerStatus } from '../../../src/shared/telegram';
 import { redact } from '../../../src/shared/redact';
+import { uuidv7 } from '../../../src/shared/uuid';
 
 export interface ApprovalPrompt {
   id: string;
@@ -155,7 +155,7 @@ export class StdioMuseBridge implements MuseBridge {
       };
       void this.activeTurnChat.onApproval({ id: reqId, title, detail }).then((approved) => {
         void this.rpc('approval/decide', {
-          commandId: randomUUID(),
+          commandId: uuidv7(),
           sessionId: params.sessionId,
           approvalId: reqId,
           choiceId: pickChoice(approved),
@@ -182,7 +182,7 @@ export class StdioMuseBridge implements MuseBridge {
     let sessionId = this.sessions.get(chatKey);
     if (!sessionId) {
       const started = await this.rpc('session/start', {
-        commandId: randomUUID(),
+        commandId: uuidv7(),
         workspaceRoot: this.opts.cwd,
       });
       sessionId = String(started?.session?.sessionId || started?.sessionId || '');
@@ -191,7 +191,7 @@ export class StdioMuseBridge implements MuseBridge {
     }
     const reply = await new Promise<string>((resolve, reject) => {
       this.activeTurnChat = { chatKey, text: [], agentItemIds: new Set(), onApproval, done: resolve, fail: reject };
-      void this.rpc('turn/start', { commandId: randomUUID(), sessionId, input: [{ type: 'text', text }] }).catch((err) => {
+      void this.rpc('turn/start', { commandId: uuidv7(), sessionId, input: [{ type: 'text', text }] }).catch((err) => {
         if (this.activeTurnChat) {
           this.activeTurnChat = null;
           reject(err);
@@ -236,7 +236,7 @@ export interface TelegramWorkerOptions {
   onStatusChange?: (status: TelegramWorkerStatus) => void;
 }
 
-const ALLOWED_COMMANDS = new Set(['/pair', '/status', '/pause', '/resume', '/stop', '/new']);
+const ALLOWED_COMMANDS = new Set(['/start', '/help', '/pair', '/status', '/pause', '/resume', '/stop', '/new']);
 
 export class TelegramWorker {
   private readonly apiBase: string;
@@ -452,6 +452,13 @@ export class TelegramWorker {
       const cmd = text.split(/\s+/)[0].toLowerCase().split('@')[0];
       if (!ALLOWED_COMMANDS.has(cmd)) {
         await this.sendMessage(chatId, `Lệnh không được hỗ trợ: ${cmd}. Hỗ trợ: /status, /pause, /resume, /stop, /new`);
+        return;
+      }
+      if (cmd === '/start' || cmd === '/help') {
+        await this.sendMessage(
+          chatId,
+          'Muse Desktop Telegram Worker đã sẵn sàng. Hãy gửi tin nhắn bất kỳ để trò chuyện với Muse.\nCác lệnh hỗ trợ: /status, /new, /pause, /resume, /stop, /help',
+        );
         return;
       }
       if (cmd === '/status') {

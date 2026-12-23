@@ -154,10 +154,17 @@ describe('TelegramWorker (TG-01)', () => {
     await turnPromise;
     expect(srv.sent.some((s) => s.method === 'sendMessage' && s.body.text === 'approved-ok')).toBe(true);
 
+    // 5b. /start returns welcome/help message
+    await worker2.handleUpdate({
+      update_id: 107,
+      message: { chat: { id: 111 }, from: { id: 111, username: 'alice' }, text: '/start' },
+    });
+    expect(srv.sent.at(-1)?.body.text).toContain('sẵn sàng');
+
     // 6. Revoke chat 111 -> immediately rejected
     worker2.revokeChat('111');
     await worker2.handleUpdate({
-      update_id: 107,
+      update_id: 108,
       message: { chat: { id: 111 }, text: 'after revoke' },
     });
     expect(srv.sent.at(-1)?.body.text).toContain('chưa được cấp phép');
@@ -172,6 +179,7 @@ describe('StdioMuseBridge MSP protocol compliance (SS1.4.1)', () => {
   it('sends valid machine identifier clientInfo.name, initialized notification, commandId, and handles agentMessage events', async () => {
     const fakeServeScript = `
       const rl = require('readline').createInterface({ input: process.stdin });
+      const uuidV7Re = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
       let gotInitialized = false;
       rl.on('line', (line) => {
         if (!line.trim()) return;
@@ -186,14 +194,14 @@ describe('StdioMuseBridge MSP protocol compliance (SS1.4.1)', () => {
         } else if (msg.method === 'initialized') {
           gotInitialized = true;
         } else if (msg.method === 'session/start') {
-          if (!gotInitialized || !msg.params?.commandId) {
-            process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'missing initialized or commandId' } }) + '\\n');
+          if (!gotInitialized || !uuidV7Re.test(String(msg.params?.commandId || ''))) {
+            process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'invalid session/start commandId: expected UUIDv7' } }) + '\\n');
             return;
           }
           process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { session: { sessionId: 's-msp-1' } } }) + '\\n');
         } else if (msg.method === 'turn/start') {
-          if (!msg.params?.commandId || msg.params?.sessionId !== 's-msp-1') {
-            process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'invalid turn/start' } }) + '\\n');
+          if (!uuidV7Re.test(String(msg.params?.commandId || '')) || msg.params?.sessionId !== 's-msp-1') {
+            process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'invalid turn/start commandId: expected UUIDv7' } }) + '\\n');
             return;
           }
           process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { turnId: 't-1', disposition: 'started' } }) + '\\n');
