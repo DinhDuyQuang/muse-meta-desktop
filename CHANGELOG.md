@@ -2,6 +2,34 @@
 
 Ghi chú của các bản trước 0.5.0: xem mục Releases trên GitHub.
 
+## 0.8.0 (23/12/2026)
+
+Phase 3 của kế hoạch v0.5 → v0.11: đo lường token, `ContextComposer`, Cá nhân hoá, Memory, RAG cục bộ và quản lý Cache. Đã kiểm thử với Muse Code CLI 1.5.1 / 1.5.4, vẫn hỗ trợ từ 1.4.28.
+
+### Đo lường token và tối ưu
+
+- **Đo lường token cục bộ (`turn_telemetry` v6):** tự động ghi nhận `promptTokens`, `outputTokens`, `cachedTokens`, `reasoningTokens`, số lần gọi model, retry và độ trễ theo từng lượt từ `muse serve`, xem tổng quan và lịch sử gần đây tại **Cài đặt ▸ Chẩn đoán ▸ Đo lường token**.
+- **Bộ benchmark (`scripts/bench/`):** chạy `muse exec --json` trên repo mẫu `fixture/` với 4 kịch bản (`chat`, `code`, `debug`, `media`) kèm test gate; đã ghi nhận baseline model thật tại `docs/bench-baseline/bench-real.md` và báo cáo tối ưu tại `docs/token-report.md`.
+- **Không gửi lại phân tích không đổi:** `SentAttachmentTracker` ghi nhận `(sessionId, attachmentId, sha256:version)` để các lượt sau trong cùng session không lặp lại `<muse-desktop-analysis>` nếu file và phiên bản phân tích chưa đổi.
+
+### ContextComposer, Cá nhân hoá, Memory và RAG
+
+- **Cài đặt ▸ Cá nhân hoá:** bật/tắt hồ sơ, nhập hướng dẫn mặc định và chọn ngân sách token (600–4000), lưu trong `userSettings.json` (và tuỳ chọn áp dụng toàn cục vào `run.system_prompt_append` của Muse CLI có xác nhận). `ContextComposer` ghép ngữ cảnh theo độ ưu tiên, bỏ trùng, thoát thẻ đóng `</muse-desktop-context>` và chỉ chèn ở lượt đầu của chat mới, có chip bật/tắt và xem trước trên khung soạn, thu gọn `<details>` trong transcript.
+- **Memory dài hạn:** lưu trong AppData SQLite (`memories` + FTS5 `unicode61 remove_diacritics 2`), tách biệt tuyệt đối phạm vi **Toàn cục / từng Dự án / Chat chung** (Memory dự án A không rò rỉ sang dự án B hay Chat chung). Quản lý trong popup **Memory** trên sidebar trái (tạo, tìm không dấu, ghim, bật/tắt, loại trừ, xoá).
+- **RAG cục bộ trên lịch sử chat:** tự động chunk và lập chỉ mục khi mở session hoặc xong lượt (`rag_chunks` + FTS5, không gọi model, bỏ qua `<muse-desktop-context>`), tách biệt theo namespace dự án/Chat chung, truy xuất top-k trong ngân sách token kèm link mở session nguồn; tab **RAG (Chỉ mục hội thoại)** trong popup Memory cho phép loại trừ, xoá hoặc dựng lại chỉ mục.
+
+### Quản lý Cache theo dự án
+
+- **Cài đặt ▸ Lưu trữ:** mục **Cache theo dự án & Chat chung** tạo tóm tắt dự án tất định (`summary.json`, 0 quota, nằm ngoài thư mục dự án), phát hiện `stale` qua `inputHash` và dọn cache riêng từng dự án không ảnh hưởng tới dự án khác hay Thư viện/Memory/RAG.
+
+### Cho nhà phát triển
+
+- `npm test`: 46 file, 715 test. `npm run e2e`: 40 test (provider `echo`, không tốn hạn mức).
+
+### Đã biết
+
+- `muse exec --json` ở Muse Code 1.5.4 không xuất sự kiện token ra stdout JSONL nên bộ benchmark headless ghi nhận token bằng 0; số liệu token đầy đủ theo lượt được thu qua `muse serve` (MSP) trong `turn_telemetry`.
+
 ## 0.7.0 (23/12/2026)
 
 Phase 2 của kế hoạch v0.5 → v0.11: trải nghiệm chat, xem/sửa ảnh, artifact do CLI tạo, Git Thay đổi và Diff Viewer. Đã kiểm thử với Muse Code CLI 1.5.1 / 1.5.4, vẫn hỗ trợ từ 1.4.28.
