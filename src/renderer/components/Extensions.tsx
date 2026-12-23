@@ -5,7 +5,7 @@ import { muse } from '../api';
 import { baseName } from '../format';
 import { confirmAction, getState, toast, useStore, type ConfirmSpec } from '../store';
 import { marketplaceSource, mcpDiff, pluginSource, reviewMcp } from '../../shared/extension-risk';
-import { diffPluginPermissions, parsePluginRecord, type PluginCatalogItem } from '../../shared/extension-catalog';
+import { diffPluginPermissions, MCP_CATALOG, parsePluginRecord, validateMcpConfig, type McpCatalogEntry, type McpCategory, type PluginCatalogItem } from '../../shared/extension-catalog';
 import { IconVideo } from './Icons';
 import { StatusChip } from './ui';
 
@@ -379,6 +379,15 @@ interface Editing {
   text: string;
 }
 
+const MCP_CATEGORY_LABEL: Record<'all' | McpCategory, string> = {
+  all: 'Tất cả nhóm',
+  browser: 'Trình duyệt',
+  dev: 'Phát triển',
+  data: 'Dữ liệu',
+  search: 'Tìm kiếm',
+  utility: 'Tiện ích',
+};
+
 export function McpTab() {
   const [project, setProject, options] = useProjectPick();
   const dockerMode = useStore((s) => s.prefs?.runtime === 'docker');
@@ -387,28 +396,60 @@ export function McpTab() {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [jsonErr, setJsonErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [busyId, setBusyId] = useState('');
+  const [catQ, setCatQ] = useState('');
+  const [catFilter, setCatFilter] = useState<'all' | McpCategory>('all');
+  const [trFilter, setTrFilter] = useState<'all' | 'stdio' | 'streamable_http'>('all');
+  const [secretKeys, setSecretKeys] = useState<Set<string>>(() => new Set());
 
   const load = async () => {
-    const r = await muse.admin.mcpList(project || undefined);
+    const [r, secs] = await Promise.all([muse.admin.mcpList(project || undefined), muse.secrets.list()]);
     setEntries(r.entries);
     setFiles({ user: r.userFile, project: r.projectFile });
+    const keys = new Set<string>();
+    for (const s of secs) {
+      if (s.status !== 'ok') continue;
+      if (s.name.startsWith('mcp.env.')) keys.add(s.name.slice('mcp.env.'.length));
+      if (s.name === 'telegram.botToken') keys.add('TELEGRAM_BOT_TOKEN');
+    }
+    setSecretKeys(keys);
   };
   useEffect(() => {
     void load();
   }, [project]);
 
   const startEdit = (e: McpEntry) => setEditing({ scope: e.scope, oldName: e.name, name: e.name, text: JSON.stringify(e.config, null, 2) });
-  const startNew = (preset: (typeof PRESETS)[number], scope: 'user' | 'project' = 'user') => setEditing({ scope, name: preset.name, text: JSON.stringify(preset.config, null, 2) });
+  const startNew = (preset: { name: string; config: Record<string, unknown> }, scope: 'user' | 'project' = 'user') => setEditing({ scope, name: preset.name, text: JSON.stringify(preset.config, null, 2) });
+  const startCatalog = (item: McpCatalogEntry) => startNew({ name: item.name, config: item.config }, 'user');
 
   const validate = (text: string) => {
     try {
       const v = JSON.parse(text);
-      if (!v || typeof v !== 'object' || Array.isArray(v)) return 'Phải là một object JSON.';
-      return '';
+      const res = validateMcpConfig(v, secretKeys);
+      return res.ok ? '' : res.errors[0] || 'Cấu hình MCP không hợp lệ.';
     } catch (e) {
       return (e as Error).message;
     }
   };
+
+  const editorValidation = useMemo(() => {
+    if (!editing) return null;
+    try {
+      return validateMcpConfig(JSON.parse(editing.text), secretKeys);
+    } catch {
+      return null;
+    }
+  }, [editing, secretKeys]);
+
+  const catalogShown = useMemo(() => {
+    const needle = catQ.trim().toLowerCase();
+    return MCP_CATALOG.filter(
+      (c) =>
+        (catFilter === 'all' || c.category === catFilter) &&
+        (trFilter === 'all' || c.transport === trFilter) &&
+        (!needle || `${c.name} ${c.label} ${c.description}`.toLowerCase().includes(needle)),
+    );
+  }, [catQ, catFilter, trFilter]);
 
   /** Shows what the server will run or reach, and the change, before Muse CLI writes it. */
   const save = () => {
@@ -505,7 +546,58 @@ export function McpTab() {
                   {what}
                 </div>
               </div>
-              <div className="ext-actions">
+                <div className="ext-actions">
+                <button
+                  className="btn tiny"
+                  disabled={!!busyId}
+                  onClick={async () => {
+                    setBusyId(`t:${e.scope}:${e.name}`);
+                    try {
+                      const r = await muse.admin.mcpToggle(e.name, e.scope, c.enabled === false, project || undefined);
+                      if (!r.ok) toast(r.error || 'Không đổi được trạng thái.', 'error');
+                      else {
+                        await load();
+                        await applyMcpNow();
+                      }
+                    } finally {
+                      setBusyId('');
+                    }
+                  }}
+                >
+                  {c.enabled === false ? 'Bật' : 'Tắt'}
+                </button>
+                <button
+                  className="btn tiny"
+                  disabled={!!busyId}
+                  onClick={async () => {
+                    setBusyId(`k:${e.scope}:${e.name}`);
+                    try {
+                      const r = await muse.admin.mcpTest(e.name, e.scope, project || undefined);
+                      toast(r.ok ? r.details?.[0] || 'Kết nối MCP hợp lệ.' : r.error || 'Kiểm tra thất bại.', r.ok ? 'ok' : 'error');
+                    } finally {
+                      setBusyId('');
+                    }
+                  }}
+                >
+                  {busyId === `k:${e.scope}:${e.name}` ? 'Đang thử…' : 'Kiểm tra'}
+                </button>
+                {c.url && (
+                  <button
+                    className="btn tiny"
+                    disabled={!!busyId}
+                    onClick={async () => {
+                      setBusyId(`l:${e.scope}:${e.name}`);
+                      try {
+                        const r = await muse.admin.mcpLogin(e.name, project || undefined);
+                        toast(r.ok ? r.details?.[0] || 'Đã đăng nhập MCP.' : r.error || 'Đăng nhập MCP thất bại.', r.ok ? 'ok' : 'error');
+                      } finally {
+                        setBusyId('');
+                      }
+                    }}
+                  >
+                    Đăng nhập
+                  </button>
+                )}
                 <button className="btn tiny" onClick={() => startEdit(e)}>
                   Sửa JSON
                 </button>
@@ -559,6 +651,14 @@ export function McpTab() {
             aria-label="Cấu hình JSON"
           />
           {jsonErr && <div className="error-text small">{jsonErr}</div>}
+          {editorValidation && editorValidation.warnings.length > 0 && (
+            <div className="small warn">{editorValidation.warnings.join(' · ')}</div>
+          )}
+          {editorValidation && editorValidation.secretRefs.length > 0 && (
+            <div className="small muted">
+              Tham chiếu secret: {editorValidation.secretRefs.map((k) => `\${${k}}`).join(', ')} (cấu hình tại Cài đặt ▸ Bí mật dưới tên <code>mcp.env.&lt;TÊN&gt;</code>).
+            </div>
+          )}
           <div className="row gap">
             <button className="btn" onClick={() => setEditing(null)}>
               Huỷ
@@ -570,13 +670,59 @@ export function McpTab() {
           </div>
         </div>
       ) : (
-        <div className="row gap wrap">
-          {PRESETS.map((p) => (
-            <button key={p.id} className="btn small" onClick={() => startNew(p)} title={p.desc}>
-              + {p.label}
-            </button>
-          ))}
-        </div>
+        <>
+          <div className="row gap wrap">
+            {PRESETS.map((p) => (
+              <button key={p.id} className="btn small" onClick={() => startNew(p)} title={p.desc}>
+                + {p.label}
+              </button>
+            ))}
+          </div>
+          <h4>Danh mục MCP (mặc định mode: optional)</h4>
+          <div className="row gap wrap">
+            <input className="input grow" placeholder="Tìm MCP theo tên hoặc mô tả…" value={catQ} onChange={(e) => setCatQ(e.target.value)} />
+            <select className="input" aria-label="Lọc nhóm MCP" value={catFilter} onChange={(e) => setCatFilter(e.target.value as 'all' | McpCategory)}>
+              {(Object.keys(MCP_CATEGORY_LABEL) as Array<'all' | McpCategory>).map((k) => (
+                <option key={k} value={k}>
+                  {MCP_CATEGORY_LABEL[k]}
+                </option>
+              ))}
+            </select>
+            <select className="input" aria-label="Lọc transport MCP" value={trFilter} onChange={(e) => setTrFilter(e.target.value as 'all' | 'stdio' | 'streamable_http')}>
+              <option value="all">Mọi transport</option>
+              <option value="stdio">stdio</option>
+              <option value="streamable_http">streamable_http</option>
+            </select>
+          </div>
+          <div className="ext-list">
+            {catalogShown.map((item) => {
+              const missing = item.requiredSecrets.filter((k) => !secretKeys.has(k));
+              return (
+                <div key={item.id} className="ext-row">
+                  <div className="ext-main">
+                    <div className="row gap wrap">
+                      <strong>{item.label}</strong>
+                      <span className="pill">{MCP_CATEGORY_LABEL[item.category]}</span>
+                      <span className="pill">{item.transport}</span>
+                      <span className="pill">optional</span>
+                    </div>
+                    <div className="small muted">{item.description}</div>
+                    {missing.length > 0 && (
+                      <div className="small warn">
+                        Cần thêm tại Cài đặt ▸ Bí mật: {missing.map((k) => `mcp.env.${k}`).join(', ')}
+                      </div>
+                    )}
+                  </div>
+                  <div className="ext-actions">
+                    <button className="btn tiny primary" onClick={() => startCatalog(item)}>
+                      + Thêm
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
       )}
     </div>
   );

@@ -838,6 +838,9 @@ export interface MuseApi {
     mcpList(workspace?: string): Promise<McpSnapshot>;
     mcpSave(req: McpSaveRequest): Promise<OpResult>;
     mcpRemove(name: string, scope: 'user' | 'project', workspace?: string): Promise<OpResult>;
+    mcpTest(name: string, scope: 'user' | 'project', workspace?: string): Promise<OpResult>;
+    mcpToggle(name: string, scope: 'user' | 'project', enabled: boolean, workspace?: string): Promise<OpResult>;
+    mcpLogin(name: string, workspace?: string): Promise<OpResult>;
     pluginsList(): Promise<PluginsSnapshot>;
     pluginOp(op: PluginOp): Promise<OpResult>;
     hooksList(): Promise<HooksSnapshot>;

@@ -3,9 +3,9 @@
 > Quy trình: xem mục "Quy trình chạy tiếp" trong [plan.md](plan.md). Cập nhật file này trong cùng commit với code của task.
 
 - **Nhánh:** `feat/muse-v0.5-upgrade` (base `main` @ `1a33bc2`, 0.4.4)
-- **Task hiện tại:** 41
-- **Trạng thái:** Phase 4 đang làm, Task 40 xong, tiếp theo Task 41
-- **Commit cuối:** Task 40 (xem bảng)
+- **Task hiện tại:** 42
+- **Trạng thái:** Phase 4 đang làm, Task 41 xong, tiếp theo Task 42
+- **Commit cuối:** Task 41 (xem bảng)
 
 ## Đang dở
 
@@ -69,7 +69,7 @@ _(không có)_
 | 38 | Quản lý GitHub | 4 | done | (cùng commit Task 37) | `GitHubPopup.tsx` (repo, branch, commit, PR, issue, checks, clone về máy, merge PR/đóng issue qua `confirmAction` + audit), kiểm tra API trên server giả trong `github-service.test.ts` |
 | 39 | Vercel | 4 | done | (commit "feat: Sign in with Vercel (PKCE) and Vercel management popup (INT-02)") | `npm test`: 50 file, 723 test pass (1 test mới trong `vercel-service.test.ts`: OAuth PKCE S256 không client secret, xoay vòng refresh token khi 401, kiểm tra REST API projects, `listEnvVars` luôn che `maskedValue`, redeploy + revoke token khi ngắt kết nối); `npm run build`: pass |
 | 40 | Catalog Plugins | 4 | done | (commit "feat: plugin catalog metadata, unknown-source warnings, permission diff on update (EXT-01)") | `npm test`: 51 file, 726 test pass (3 test mới trong `extension-catalog.test.ts`: `parsePluginRecord` đọc publisher/version/permissions/dependencies, `isUnknownPluginSource` cảnh báo marketplace lạ hoặc thư mục cục bộ, `diffPluginPermissions` so thay đổi quyền trước khi cập nhật; `autoEnable` mặc định tắt khi cài); `npm run build`: pass |
-| 41 | Catalog MCP | 4 | todo | | |
+| 41 | Catalog MCP | 4 | done | (commit "feat: curated MCP catalog, schema/secret validation, test/toggle/login (EXT-02)") | `npm test`: 51 file, 729 test pass (3 test mới trong `extension-catalog.test.ts`: mọi mục catalog mặc định `mode: 'optional'`, `validateMcpConfig` kiểm tra `stdio`/`streamable_http`, trích `${VAR}` và báo secret thiếu, che secret inline, từ chối cấu hình sai); `npm run build`: pass |
 | 42 | Hook recipes | 4 | todo | | |
 | 43 | Telegram worker (Windows) | 4 | todo | | |
 | 44 | Telegram MCP tuỳ chọn | 4 | todo | | |

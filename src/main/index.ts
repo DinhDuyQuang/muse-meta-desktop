@@ -16,7 +16,7 @@ import { exportSession, gitBranch, openTerminal } from './cli-commands';
 import { checkCliUpdate, runCliUpdate } from './cli-update';
 import { HostManager } from './host-manager';
 import { DEFAULT_EFFORT, DEFAULT_MODEL, getPrefs, prefsEvents, setPrefs, userSettingsPath } from './prefs';
-import { hooksList, mcpList, mcpRemove, mcpSave, pluginOp, pluginsList, skillRemove, skillSet, skillsInstall, skillsList, skillsPreview } from './cli-admin';
+import { hooksList, mcpList, mcpLogin, mcpRemove, mcpSave, mcpTest, mcpToggle, pluginOp, pluginsList, skillRemove, skillSet, skillsInstall, skillsList, skillsPreview } from './cli-admin';
 import type { MethodClass } from '../shared/method-policy';
 import { BROWSER_MCP, withProvider, type SettingsEdit } from '../shared/cli-settings';
 import { resolveTheme } from '../shared/themes';
@@ -546,6 +546,17 @@ function registerIpc(): void {
     journal('muse mcp remove', 'config-write', { target: String(name), details: [`phạm vi ${scope === 'project' ? 'project' : 'user'}`] }, async () =>
       mcpRemove(await cliNow(), String(name), scope === 'project' ? 'project' : 'user', wsOf(ws)),
     ),
+  );
+  ipcMain.handle('admin:mcpTest', async (_e, name: unknown, scope: unknown, ws: unknown) =>
+    mcpTest(await cliNow(), String(name), scope === 'project' ? 'project' : 'user', wsOf(ws)),
+  );
+  ipcMain.handle('admin:mcpToggle', async (_e, name: unknown, scope: unknown, enabled: unknown, ws: unknown) =>
+    journal('muse mcp toggle', 'config-write', { target: String(name), details: [enabled ? 'enable' : 'disable'] }, async () =>
+      mcpToggle(await cliNow(), String(name), scope === 'project' ? 'project' : 'user', !!enabled, wsOf(ws)),
+    ),
+  );
+  ipcMain.handle('admin:mcpLogin', async (_e, name: unknown, ws: unknown) =>
+    journal('muse mcp login', 'config-write', { target: String(name) }, async () => mcpLogin(await cliNow(), String(name), wsOf(ws))),
   );
   ipcMain.handle('admin:pluginsList', async () => journal('muse plugins list', 'read', null, async () => pluginsList(await cliNow())));
   ipcMain.handle('admin:pluginOp', async (_e, op: PluginOp) => journal(`muse plugins ${String(op?.op)}`, 'config-write', pluginFacts(op), async () => pluginOp(await cliNow(), op)));

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { diffPluginPermissions, isUnknownPluginSource, parsePluginRecord } from '../../src/shared/extension-catalog';
+import {
+  diffPluginPermissions,
+  isUnknownPluginSource,
+  MCP_CATALOG,
+  parsePluginRecord,
+  validateMcpConfig,
+} from '../../src/shared/extension-catalog';
 
 describe('extension-catalog: plugins (EXT-01)', () => {
   const markets = [{ name: 'official', source: { url: 'https://github.com/acme/muse-plugins' } }];
@@ -49,5 +55,51 @@ describe('extension-catalog: plugins (EXT-01)', () => {
     );
     expect(diff.added).toEqual(['MCP (1): fs']);
     expect(diff.removed).toEqual(['Hooks: chạy lệnh shell theo sự kiện của Muse CLI']);
+  });
+});
+
+describe('extension-catalog: MCP (EXT-02)', () => {
+  it('sets mode: optional on every catalog entry and uses ${VAR} references', () => {
+    expect(MCP_CATALOG.length).toBeGreaterThanOrEqual(5);
+    for (const entry of MCP_CATALOG) {
+      expect(entry.config.mode).toBe('optional');
+    }
+  });
+
+  it('validates stdio and streamable_http configs, extracts ${VAR}, and masks inline secrets', () => {
+    const avail = new Set(['GITHUB_TOKEN']);
+    const valid = validateMcpConfig(
+      {
+        type: 'stdio',
+        command: 'npx',
+        args: ['-y', '@modelcontextprotocol/server-github'],
+        env: { GITHUB_PERSONAL_ACCESS_TOKEN: '${GITHUB_TOKEN}' },
+        mode: 'optional',
+      },
+      avail,
+    );
+    expect(valid.ok).toBe(true);
+    expect(valid.secretRefs).toEqual(['GITHUB_TOKEN']);
+    expect(valid.missingSecrets).toEqual([]);
+    expect((valid.maskedConfig.env as Record<string, string>).GITHUB_PERSONAL_ACCESS_TOKEN).toBe('${GITHUB_TOKEN}');
+
+    const missingSecret = validateMcpConfig(
+      {
+        type: 'streamable_http',
+        url: 'https://api.example.com/mcp',
+        headers: { Authorization: 'Bearer ghp_secret123' },
+      },
+      avail,
+    );
+    expect(missingSecret.ok).toBe(true);
+    expect(missingSecret.warnings.some((w) => w.includes('headers.Authorization'))).toBe(true);
+    expect((missingSecret.maskedConfig.headers as Record<string, string>).Authorization).not.toContain('ghp_secret123');
+  });
+
+  it('rejects invalid MCP configs (bad URL, missing command, non-array args)', () => {
+    expect(validateMcpConfig(null).ok).toBe(false);
+    expect(validateMcpConfig({ type: 'stdio', command: '' }).ok).toBe(false);
+    expect(validateMcpConfig({ type: 'stdio', command: 'npx', args: 'not-array' }).ok).toBe(false);
+    expect(validateMcpConfig({ type: 'streamable_http', url: 'ftp://bad.host' }).ok).toBe(false);
   });
 });

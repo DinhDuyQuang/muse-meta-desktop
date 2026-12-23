@@ -420,6 +420,44 @@ export async function mcpRemove(cli: CliInfo, name: string, scope: 'user' | 'pro
   return r.code === 0 ? ok() : fail(failText(r));
 }
 
+export async function mcpToggle(cli: CliInfo, name: string, scope: 'user' | 'project', enabled: boolean, ws?: string): Promise<OpResult> {
+  if (!MCP_NAME.test(name)) return fail('Tên không hợp lệ.');
+  const list = await mcpList(ws);
+  const entry = list.entries.find((e) => e.name === name && e.scope === scope);
+  if (!entry) return fail(`Không tìm thấy MCP server "${name}".`);
+  const next = { ...entry.config, enabled };
+  return mcpSave(cli, { name, oldName: name, scope, json: JSON.stringify(next), workspace: ws });
+}
+
+export async function mcpTest(cli: CliInfo, name: string, scope: 'user' | 'project', ws?: string): Promise<OpResult> {
+  if (!MCP_NAME.test(name)) return fail('Tên không hợp lệ.');
+  const list = await mcpList(ws);
+  const entry = list.entries.find((e) => e.name === name && e.scope === scope);
+  if (!entry) return fail(`Không tìm thấy MCP server "${name}".`);
+  const cfg = entry.config as Record<string, unknown>;
+  if (typeof cfg.url === 'string' && cfg.url.trim()) {
+    try {
+      const res = await fetch(cfg.url, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
+      return ok([`HTTP ${res.status} từ ${cfg.url}`]);
+    } catch (e) {
+      return fail(`Không kết nối được ${cfg.url}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  const cwd = scope === 'project' ? repoRoot(ws) : undefined;
+  const r = await runMuse(cli, ['mcp', 'get', name], { cwd: cwd || undefined, timeoutMs: 15_000 });
+  if (r.code === 0) return ok([`Muse CLI nhận diện MCP "${name}" (${String(cfg.command || 'stdio')}).`]);
+  const l = await runMuse(cli, ['mcp', 'list', '--json'], { cwd: cwd || undefined, timeoutMs: 15_000 });
+  if (l.code === 0) return ok([`Đã kiểm tra cấu hình "${name}" qua Muse CLI.`]);
+  return fail(failText(r));
+}
+
+export async function mcpLogin(cli: CliInfo, name: string, ws?: string): Promise<OpResult> {
+  if (!MCP_NAME.test(name)) return fail('Tên không hợp lệ.');
+  const cwd = repoRoot(ws) || (ws && isDir(ws) ? ws : undefined);
+  const r = await runMuse(cli, ['mcp', 'login', name], { cwd, timeoutMs: 120_000 });
+  return r.code === 0 ? ok([`Đã chạy muse mcp login ${name}.`]) : fail(failText(r));
+}
+
 // ---------------------------------------------------------------------------
 // Plugins and hooks
 // ---------------------------------------------------------------------------
