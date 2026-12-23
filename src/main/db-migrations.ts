@@ -93,4 +93,19 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec("CREATE VIRTUAL TABLE memories_fts USING fts5(id UNINDEXED, title, content, tokenize='unicode61 remove_diacritics 2')");
     },
   },
+  {
+    // Local FTS5 RAG over chat history (MEM-03, src/main/rag-store.ts).
+    version: 8,
+    name: 'rag_chunks',
+    up: (db) => {
+      db.exec(
+        'CREATE TABLE rag_chunks (id TEXT PRIMARY KEY, namespace TEXT NOT NULL, session_id TEXT NOT NULL, turn_id TEXT, ' +
+          'role TEXT NOT NULL, session_title TEXT, content TEXT NOT NULL, excluded INTEGER NOT NULL DEFAULT 0, ' +
+          'created_at TEXT NOT NULL, indexed_at TEXT NOT NULL)',
+      );
+      db.exec('CREATE INDEX rag_chunks_ns ON rag_chunks (namespace, excluded)');
+      db.exec('CREATE INDEX rag_chunks_session ON rag_chunks (session_id)');
+      db.exec("CREATE VIRTUAL TABLE rag_chunks_fts USING fts5(id UNINDEXED, content, tokenize='unicode61 remove_diacritics 2')");
+    },
+  },
 ];

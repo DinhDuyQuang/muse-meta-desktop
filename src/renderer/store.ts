@@ -56,6 +56,7 @@ import { hasOwnPreview, isHiddenRoot, placeOf, previewText, wsKey } from './sess
 import { ANALYSIS_PROMPT, withAnalyses } from '../shared/analysis';
 import { partFor } from '../shared/attachments';
 import { imageEditSupport } from '../shared/image-edit';
+import { ragNamespace, type RagMessageInput } from '../shared/rag';
 import { extractMediaPaths } from './media-paths';
 
 export { wsKey };
@@ -696,7 +697,10 @@ export function handleNotification(method: string, p: any): void {
     onAnalysisEvent(p.sessionId, run, method, p);
     return;
   }
-  if (method === 'turn/completed') onImageEditTurn(p);
+  if (method === 'turn/completed') {
+    onImageEditTurn(p);
+    if (typeof p?.sessionId === 'string') queueMicrotask(() => indexSessionForRag(p.sessionId));
+  }
   switch (method) {
     case 'usage/changed':
       // A fresh observation from the host: the figures are current again.
@@ -2087,6 +2091,29 @@ async function loadView(id: string, refresh = false, keepMode = false, onRead?: 
     mode: keepMode ? cur.mode : 'read',
   }));
   if (keepMode && state.views[id]?.mode === 'live') await pullPending(id);
+  indexSessionForRag(id);
+}
+
+/** Indexes a session's messages into local FTS5 RAG (MEM-03, zero model calls). */
+export function indexSessionForRag(id: string): void {
+  const v = state.views[id];
+  if (!v || v.loading) return;
+  const row = state.sessions.find((s) => s.sessionId === id);
+  if (isHiddenRoot(row?.workspaceRoot, state.analysisDir ? [state.analysisDir] : [])) return;
+  const messages: RagMessageInput[] = [];
+  for (const k of v.order) {
+    const it = v.items[k];
+    if (!it) continue;
+    if (it.kind === 'userMessage' && (it.displayText || it.text)) {
+      messages.push({ turnId: it.turnId, role: 'user', text: it.displayText || it.text || '' });
+    } else if (it.kind === 'agentMessage' && it.text && it.status === 'completed') {
+      messages.push({ turnId: it.turnId, role: 'assistant', text: it.text });
+    }
+  }
+  if (!messages.length) return;
+  const ns = ragNamespace(row?.workspaceRoot, state.generalDir);
+  const title = row?.name || row?.title || row?.firstUserPrompt || state.previews[id]?.title || state.previews[id]?.firstPrompt || 'Cuộc trò chuyện';
+  void muse.rag.indexSession({ sessionId: id, namespace: ns, title, messages });
 }
 
 /** Pulls full payloads of anything pending on a loaded session (read-only fold). */

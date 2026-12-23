@@ -4,7 +4,9 @@ import type { LibraryAddResult, LibraryItem } from '../../shared/ipc';
 import { partFor } from '../../shared/attachments';
 import { composeContext, type ContextBlockInput } from '../../shared/context-composer';
 import type { MemoryItem } from '../../shared/memory';
+import { ragNamespace, type RagHit } from '../../shared/rag';
 import { samePath } from '../format';
+import { openSession } from '../store';
 import { muse, read } from '../api';
 import { cancelRecording, startRecording, stopRecording } from '../audio';
 import { EFFORTS, findCommand, SLASH_COMMANDS } from '../commands';
@@ -269,6 +271,7 @@ export function Composer() {
   const [includeContext, setIncludeContext] = useState(true);
   const [previewContext, setPreviewContext] = useState(false);
   const [memories, setMemories] = useState<MemoryItem[]>([]);
+  const [ragHits, setRagHits] = useState<RagHit[]>([]);
   const [rec, setRec] = useState<'idle' | 'recording' | 'transcribing'>('idle');
   const [recStart, setRecStart] = useState(0);
   const [, tick] = useState(0);
@@ -576,24 +579,48 @@ export function Composer() {
     };
   }, [isFirstTurn, project, generalDir, popup]);
 
-  const composed = useMemo(() => {
-    if (!isFirstTurn) return null;
-    const blocks: ContextBlockInput[] = [];
-    if (personalization?.enabled && personalization.instructions.trim()) {
-      blocks.push({ kind: 'profile', label: 'Cá nhân hoá', text: personalization.instructions, priority: 100 });
+  useEffect(() => {
+    const q = text.trim();
+    if (q.length < 4 || q.startsWith('/') || q.startsWith('!')) {
+      setRagHits([]);
+      return;
     }
-    for (const m of memories) {
-      blocks.push({ kind: 'memory', label: `Memory: ${m.title}`, text: m.content, priority: m.pinned ? 80 : 60 });
+    let gone = false;
+    const t = setTimeout(() => {
+      const ns = ragNamespace(project, generalDir);
+      void muse.rag.search({ namespace: ns, query: q, topK: 3, budgetTokens: 450, excludeSessionId: activeId }).then((hits) => {
+        if (!gone) setRagHits(hits);
+      });
+    }, 250);
+    return () => {
+      gone = true;
+      clearTimeout(t);
+    };
+  }, [text, project, generalDir, activeId]);
+
+  const composed = useMemo(() => {
+    const blocks: ContextBlockInput[] = [];
+    if (isFirstTurn) {
+      if (personalization?.enabled && personalization.instructions.trim()) {
+        blocks.push({ kind: 'profile', label: 'Cá nhân hoá', text: personalization.instructions, priority: 100 });
+      }
+      for (const m of memories) {
+        blocks.push({ kind: 'memory', label: `Memory: ${m.title}`, text: m.content, priority: m.pinned ? 80 : 60 });
+      }
+    }
+    for (const h of ragHits) {
+      blocks.push({ kind: 'rag', label: `Hội thoại trước (${h.sessionTitle})`, text: h.snippet, priority: 40 });
     }
     if (!blocks.length) return null;
     return composeContext(blocks, personalization?.tokenBudget ?? 1200);
-  }, [isFirstTurn, personalization, memories]);
+  }, [isFirstTurn, personalization, memories, ragHits]);
 
   const contextSummaryLabel = useMemo(() => {
     if (!composed?.included.length) return 'Cá nhân hoá';
     const kinds: string[] = [];
     if (composed.included.some((x) => x.kind === 'profile')) kinds.push('Cá nhân hoá');
     if (composed.included.some((x) => x.kind === 'memory')) kinds.push('Memory');
+    if (composed.included.some((x) => x.kind === 'rag')) kinds.push('RAG');
     return kinds.join(', ');
   }, [composed]);
 
@@ -890,9 +917,19 @@ export function Composer() {
         </div>
       </div>
       {previewContext && composed?.block && (
-        <pre className="ctx-preview" aria-label="Xem trước ngữ cảnh">
-          {composed.block}
-        </pre>
+        <div className="ctx-preview" aria-label="Xem trước ngữ cảnh">
+          <pre>{composed.block}</pre>
+          {ragHits.length > 0 && (
+            <div className="ctx-sources">
+              <span className="small muted">Nguồn RAG:</span>
+              {ragHits.map((h) => (
+                <button key={h.chunkId} type="button" className="link-btn small" onClick={() => void openSession(h.sessionId)}>
+                  {h.sessionTitle}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

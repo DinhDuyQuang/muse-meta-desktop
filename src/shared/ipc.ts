@@ -9,12 +9,14 @@ import type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, Gi
 import type { TelemetrySnapshot } from './telemetry';
 import type { ComposedContext, ContextBlockInput, ContextKind, PersonalizationPrefs } from './context-composer';
 import type { MemoryCreateInput, MemoryFilter, MemoryItem, MemoryScope, MemorySelectRequest, MemoryUpdatePatch } from './memory';
+import type { RagHit, RagIndexRequest, RagMessageInput, RagSearchRequest, RagSessionRow, RagStats } from './rag';
 
 export type { GitChangeEntry, GitChangeGroup, GitChangeItem, GitFileKind, GitGroupKey, GitStatusResult, GitStatusState } from './git';
 export type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow };
 export type { TelemetrySnapshot, TelemetrySummary, TurnTelemetryRow } from './telemetry';
 export type { ComposedContext, ContextBlockInput, ContextKind, PersonalizationPrefs };
 export type { MemoryCreateInput, MemoryFilter, MemoryItem, MemoryScope, MemorySelectRequest, MemoryUpdatePatch };
+export type { RagHit, RagIndexRequest, RagMessageInput, RagSearchRequest, RagSessionRow, RagStats };
 
 /** How the desktop app found the Muse Code CLI on this machine. */
 export interface CliInfo {
@@ -903,6 +905,16 @@ export interface MuseApi {
     update(id: string, patch: MemoryUpdatePatch): Promise<{ ok: boolean; item?: MemoryItem; error?: string }>;
     remove(id: string): Promise<{ ok: boolean; error?: string }>;
     select(req: MemorySelectRequest): Promise<MemoryItem[]>;
+  };
+  rag: {
+    /** Local FTS5 RAG index over chat history (MEM-03). */
+    indexSession(req: RagIndexRequest): Promise<{ ok: boolean; chunks: number }>;
+    search(req: RagSearchRequest): Promise<RagHit[]>;
+    listSessions(): Promise<RagSessionRow[]>;
+    setExcluded(sessionId: string, excluded: boolean): Promise<{ ok: boolean }>;
+    deleteSession(sessionId: string): Promise<{ ok: boolean }>;
+    clearAll(): Promise<{ ok: boolean }>;
+    stats(): Promise<RagStats>;
   };
   docker: {
     /** Engine, container and mounts (read-only `docker version` / `docker inspect`). */

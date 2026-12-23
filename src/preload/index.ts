@@ -100,6 +100,15 @@ const api: MuseApi = {
     remove: (id) => ipcRenderer.invoke('memory:remove', id),
     select: (req) => ipcRenderer.invoke('memory:select', req),
   },
+  rag: {
+    indexSession: (req) => ipcRenderer.invoke('rag:indexSession', req),
+    search: (req) => ipcRenderer.invoke('rag:search', req),
+    listSessions: () => ipcRenderer.invoke('rag:listSessions'),
+    setExcluded: (sessionId, excluded) => ipcRenderer.invoke('rag:setExcluded', sessionId, excluded),
+    deleteSession: (sessionId) => ipcRenderer.invoke('rag:deleteSession', sessionId),
+    clearAll: () => ipcRenderer.invoke('rag:clearAll'),
+    stats: () => ipcRenderer.invoke('rag:stats'),
+  },
   voice: {
     transcribe: (wav) => ipcRenderer.invoke('voice:transcribe', wav),
   },

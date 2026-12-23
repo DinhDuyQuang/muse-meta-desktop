@@ -31,6 +31,8 @@ import { ImageVersions } from './image-versions';
 import { TelemetryStore } from './telemetry-store';
 import { MemoryStore } from './memory-store';
 import type { MemoryCreateInput, MemoryFilter, MemorySelectRequest, MemoryUpdatePatch } from '../shared/memory';
+import { RagStore } from './rag-store';
+import type { RagIndexRequest, RagSearchRequest } from '../shared/rag';
 import { sourceCopyOf } from '../shared/image-edit';
 import type { ImageChain, ImageNode, ImageVersion } from '../shared/ipc';
 import { clipboardImage, clipboardState, clipboardText } from './clipboard';
@@ -67,6 +69,8 @@ const imageVersions = new ImageVersions(dataPath('image-versions'), () => store.
 const telemetry = new TelemetryStore(() => store.db);
 /** Scoped long-term Memory (src/main/memory-store.ts, MEM-02). */
 const memoryStore = new MemoryStore(() => store.db);
+/** Local FTS5 RAG over chat history (src/main/rag-store.ts, MEM-03). */
+const ragStore = new RagStore(() => store.db);
 
 /** One image of a chain: from Desktop's copy when that image was edited (its content then), else the workspace file. */
 function imageNode(sessionId: string, path: string, versions: ImageVersion[]): ImageNode {
@@ -791,6 +795,14 @@ function registerIpc(): void {
   ipcMain.handle('memory:update', (_e, id: unknown, patch: unknown) => memoryStore.update(String(id ?? ''), (patch as MemoryUpdatePatch) || {}));
   ipcMain.handle('memory:remove', (_e, id: unknown) => memoryStore.remove(String(id ?? '')));
   ipcMain.handle('memory:select', (_e, req: unknown) => memoryStore.selectForContext(req as MemorySelectRequest));
+
+  ipcMain.handle('rag:indexSession', (_e, req: unknown) => ragStore.indexSession(req as RagIndexRequest));
+  ipcMain.handle('rag:search', (_e, req: unknown) => ragStore.search(req as RagSearchRequest));
+  ipcMain.handle('rag:listSessions', () => ragStore.listSessions());
+  ipcMain.handle('rag:setExcluded', (_e, sessionId: unknown, excluded: unknown) => ragStore.setExcluded(String(sessionId ?? ''), excluded === true));
+  ipcMain.handle('rag:deleteSession', (_e, sessionId: unknown) => ragStore.deleteSession(String(sessionId ?? '')));
+  ipcMain.handle('rag:clearAll', () => ragStore.clearAll());
+  ipcMain.handle('rag:stats', () => ragStore.stats());
 
   // "Từ máy tính…" of the composer: the picks go into the Library first; the chat references them (LIB-02).
   ipcMain.handle('dialog:pickAttachment', async () => {
