@@ -169,3 +169,8 @@ Renderer (React, sandbox)  --IPC-->  Main (Electron, Node)  --stdio JSON-RPC--> 
 - **`MspTransport` (`src/main/msp-transport.ts`, `packages/muse-host/src/ws.ts`):** tách `StdioTransport` và `WssTransport` khỏi `MspClient`. `WssTransport` kiểm tra `peer.fingerprint256` trước khi gửi HTTP Upgrade hoặc Bearer token.
 - **`muse-host` Gateway (`packages/muse-host/src/gateway.ts`, `cert.ts`):** HTTPS/WSS Gateway + `HostSecrets` AES-256-GCM (`0600`), ghép nối mã 6 số, xoay vòng/thu hồi token, endpoint fs/git/media chỉ đọc trong `allowedRoots`, và điều khiển Telegram worker từ xa.
 - **Pipeline Runner (`src/main/pipeline-runner.ts`):** chạy `muse exec --json` + gate command (cục bộ hoặc qua Remote Gateway), stream log đã che secret, lưu metadata dưới `<data>/pipelines/<id>/` theo retention.
+
+## Cá nhân hoá giao diện & Linux (Phase 6)
+
+- **Ảnh nền, Font & Cursor (`src/shared/background.ts`, `fonts.ts`, `cursors.ts`):** toàn bộ cấu hình lưu trong `userSettings.json` (mặc định ảnh nền và con trỏ đều tắt). Ảnh nền và con trỏ tuỳ chọn lưu tại `<data>/backgrounds` và `<data>/cursors`.
+- **Đa nền tảng Linux (`OS-01`):** `app-paths.ts` dùng XDG (`XDG_DATA_HOME`, `XDG_CACHE_HOME`), `cli-update.ts` hỗ trợ `.muse-launcher.sh`, `electron-builder.yml` cấu hình `deb`/`rpm`, CI chạy song song Windows và Ubuntu `xvfb-run`.

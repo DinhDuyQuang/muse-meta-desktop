@@ -2,6 +2,20 @@
 
 Ghi chú của các bản trước 0.5.0: xem mục Releases trên GitHub.
 
+## 0.11.0 (23/12/2026)
+
+Phase 6 của kế hoạch v0.5 → v0.11: cá nhân hoá giao diện (ảnh nền bảo vệ độ tương phản, font theo khu vực, bộ con trỏ chuột có vùng xem trước) và hỗ trợ build/CI Linux (`.deb`, `.rpm`). Đã kiểm thử với Muse Code CLI 1.5.1 / 1.5.4, vẫn hỗ trợ từ 1.4.28.
+
+### Cá nhân hoá giao diện
+
+- **Ảnh nền (`src/shared/background.ts`, `UI-01`):** 5 artwork SVG tích hợp sẵn (mặc định tắt), nhập ảnh tuỳ chọn (`png/jpg/webp` ≤ 8 MB, tự thu nhỏ ≤ 3840 px) lưu ngoài dự án, tuỳ chỉnh Fit/Position/Overlay/Blur/Opacity, tự tăng lớp phủ nền giữ độ tương phản chữ, và Khôi phục mặc định.
+- **Font theo khu vực (`src/shared/fonts.ts`, `UI-02`):** tuỳ biến family, cỡ chữ, độ đậm và line-height riêng cho 6 khu vực (`chat`, `code`, `composer`, `sidebar`, `panel`, `heading`), kèm preset tối ưu tiếng Việt (`Be Vietnam Pro` + `JetBrains Mono`) và đặt lại từng khu vực.
+- **Bộ con trỏ chuột (`src/shared/cursors.ts`, `UI-03`):** 5 bộ con trỏ SVG cho 6 vai trò (`default`, `pointer`, `text`, `wait`, `grab`, `resize`), mặc định tắt, có **Vùng xem trước** riêng, Áp dụng/Huỷ/Khôi phục, nhập file `png/svg/cur` ≤ 128 KB và ≤ 128×128 px chỉ áp dụng trong cửa sổ app.
+
+### Linux & CI
+
+- **Hỗ trợ Linux (`OS-01`):** cập nhật `cli-update.ts` chạy `.muse-launcher.sh` qua `bash` trên Linux, bổ sung target `deb` và `rpm` (`x64`) trong `electron-builder.yml`, `nfpm-rpm.yaml` cho `muse-host` trên Fedora, workflow GitHub Actions `.github/workflows/ci.yml` (Windows + Ubuntu `xvfb-run`), và ma trận kiểm thử `docs/linux-matrix.md`.
+
 ## 0.10.0 (23/12/2026)
 
 Phase 5 của kế hoạch v0.5 → v0.11: tách lớp Transport (`StdioTransport` / `WssTransport`), WSS Gateway trong `muse-host`, kết nối Remote từ Desktop, Telegram worker trên server, Pipeline Runner và cấu hình đóng gói `.deb`. Đã kiểm thử với Muse Code CLI 1.5.1 / 1.5.4, vẫn hỗ trợ từ 1.4.28.

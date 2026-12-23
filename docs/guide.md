@@ -215,3 +215,10 @@ Bật ở nút model trong khung soạn (mục đầu tiên "Tự động (chọ
 - **Cài đặt ▸ Runtime ▸ Remote:** nhập `IP:port` của máy chủ chạy `muse-host`, bấm **Kiểm tra** để xem độ trễ và **SHA-256 Fingerprint**, nhập mã pairing 6 số để kết nối qua WSS. Khi đã ghép nối, mục **Cài đặt ▸ Kết nối** hiển thị bảng điều khiển Telegram worker trên Remote Host.
 - **Popup Pipeline (thanh bên trái):** tạo job chạy `muse exec --json` kèm lệnh kiểm tra gate (ví dụ `npm test`), xem log trực tiếp hoặc huỷ job giữa chừng mà không mở tab chat.
 - Xem thêm hướng dẫn cài đặt server Ubuntu tại [muse-host.md](muse-host.md).
+
+## Cá nhân hoá giao diện (Phase 6)
+
+- **Cài đặt ▸ Giao diện:**
+  - **Ảnh nền:** chọn 1 trong 5 mẫu SVG hoặc ảnh từ máy (≤ 8 MB), xem trước độ tương phản và điều chỉnh độ mờ/lớp phủ.
+  - **Font chữ theo khu vực:** chọn preset (bao gồm bộ `Be Vietnam Pro` tối ưu tiếng Việt) hoặc chỉnh riêng từng khu vực Chat, Code, Khung soạn, Sidebar, Panel, Tiêu đề.
+  - **Bộ con trỏ chuột:** thử trực tiếp trong **Vùng xem trước** rồi bấm **Áp dụng** (chỉ có hiệu lực bên trong cửa sổ Muse Desktop).
