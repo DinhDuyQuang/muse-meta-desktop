@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { ActivityEntry, AppPaths, CliInfo, DesktopPrefs, DockerState, DockerStatus, OpResult, Runtime, SecretKind, SecretMeta, TempSnapshot } from '../../shared/ipc';
+import type { TelegramWorkerStatus } from '../../shared/telegram';
 import { isMounted, toContainer } from '../../shared/path-map';
 import type { ReasoningEffort, Session, SessionLimits } from '../../shared/msp/msp';
 import { hostPosture, projectTrust, type SandboxState, type TrustState } from '../../shared/permissions';
@@ -721,14 +722,16 @@ function ConnectionsTab() {
   const [secrets, setSecrets] = useState<SecretMeta[]>([]);
   const [gh, setGh] = useState<{ connected: boolean; login?: string; readOnly: boolean; error?: string } | null>(null);
   const [vc, setVc] = useState<{ connected: boolean; restApiOk: boolean; username?: string; email?: string; error?: string } | null>(null);
+  const [tg, setTg] = useState<TelegramWorkerStatus | null>(null);
   const [pat, setPat] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
-    const [sec, ghSt, vcSt] = await Promise.all([muse.secrets.list(), muse.github.status(), muse.vercel.status()]);
+    const [sec, ghSt, vcSt, tgSt] = await Promise.all([muse.secrets.list(), muse.github.status(), muse.vercel.status(), muse.telegram.status()]);
     setSecrets(sec);
     setGh(ghSt);
     setVc(vcSt);
+    setTg(tgSt);
   };
   useEffect(() => {
     void load();
@@ -856,10 +859,110 @@ function ConnectionsTab() {
 
       <div className="mem-card">
         <div className="row between gap-sm">
-          <strong>Telegram</strong>
-          <StatusChip tone={has('telegram.botToken') ? 'ok' : 'warn'}>{has('telegram.botToken') ? 'Đã có token' : 'Chưa kết nối'}</StatusChip>
+          <strong>Telegram Worker</strong>
+          <StatusChip tone={tg?.running ? (tg.paused ? 'warn' : 'ok') : has('telegram.botToken') ? 'neutral' : 'warn'}>
+            {tg?.running ? (tg.paused ? 'Đang tạm dừng' : `@${tg.botUsername || 'bot'} · Đang chạy`) : has('telegram.botToken') ? 'Đã dừng' : 'Chưa có token'}
+          </StatusChip>
         </div>
-        <p className="small muted">Cần telegram.botToken trong Cài đặt ▸ Bí mật.</p>
+        <p className="small muted">
+          {tg?.lastError || 'Chạy worker Telegram long-polling trên Windows (ELECTRON_RUN_AS_NODE), dùng telegram.botToken trong Bí mật.'}
+        </p>
+        <div className="row gap-sm wrap">
+          {!tg?.running ? (
+            <button
+              type="button"
+              className="btn small primary"
+              disabled={busy || !has('telegram.botToken')}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  const r = await muse.telegram.start();
+                  if (!r.ok) toast(r.error || 'Không khởi động được Telegram worker.', 'error');
+                  else toast('Đã khởi động Telegram worker.', 'ok');
+                  setTg(r.status);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Khởi động Worker
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn small"
+                disabled={busy}
+                onClick={async () => setTg(await muse.telegram.pause(!tg.paused))}
+              >
+                {tg.paused ? 'Tiếp tục' : 'Tạm dừng'}
+              </button>
+              <button
+                type="button"
+                className="btn small"
+                disabled={busy}
+                onClick={async () => {
+                  const p = await muse.telegram.pair();
+                  if (!p) toast('Không tạo được mã ghép nối.', 'error');
+                  setTg(await muse.telegram.status());
+                }}
+              >
+                Tạo mã ghép nối (5 phút)
+              </button>
+              <button
+                type="button"
+                className="btn small danger"
+                disabled={busy}
+                onClick={async () => setTg(await muse.telegram.stop())}
+              >
+                Dừng Worker
+              </button>
+            </>
+          )}
+        </div>
+        {tg?.pairingCode && (
+          <p className="small">
+            Mã ghép nối: <code>/pair {tg.pairingCode.code}</code> (hết hạn lúc {dateTime(tg.pairingCode.expiresAt)})
+          </p>
+        )}
+        {tg && tg.allowedChats.length > 0 && (
+          <div className="mem-list">
+            {tg.allowedChats.map((c) => (
+              <div key={c.chatId} className="row between gap-sm small">
+                <span>
+                  <code>{c.chatId}</code> {c.username ? `(@${c.username})` : ''}
+                </span>
+                <button
+                  type="button"
+                  className="btn tiny danger"
+                  onClick={async () => setTg(await muse.telegram.revoke(c.chatId))}
+                >
+                  Thu hồi
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="row between gap-sm">
+          <span className="small muted">Tự khởi động cùng Windows (chỉ khi bật)</span>
+          <Switch
+            label="Tự khởi động Telegram worker"
+            checked={!!tg?.autoStart}
+            onChange={(next) => {
+              if (!next) {
+                void muse.telegram.setAutoStart(false).then(setTg);
+                return;
+              }
+              confirmAction({
+                title: 'Bật tự khởi động Telegram worker',
+                body: 'Cho phép Muse Desktop tự khởi động cùng Windows để chạy Telegram worker?',
+                confirmLabel: 'Đồng ý',
+                risk: 'write',
+                onConfirm: async () => setTg(await muse.telegram.setAutoStart(true)),
+              });
+            }}
+          />
+        </div>
       </div>
     </div>
   );

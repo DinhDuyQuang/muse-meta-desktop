@@ -13,5 +13,5 @@
     "resolveJsonModule": true,
     "types": ["node"]
   },
-  "include": ["tests", "vitest.config.mts", "playwright.config.ts"]
+  "include": ["tests", "vitest.config.mts", "playwright.config.ts", "packages/muse-host/src"]
 }

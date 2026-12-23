@@ -23,6 +23,7 @@ import type {
   GitHubStatus,
 } from './github';
 import type { VercelDeployment, VercelDomain, VercelEnvVar, VercelProject, VercelStatus, VercelTeam } from './vercel';
+import type { TelegramPairingCode, TelegramWorkerStatus } from './telegram';
 
 export type { GitChangeEntry, GitChangeGroup, GitChangeItem, GitFileKind, GitGroupKey, GitStatusResult, GitStatusState } from './git';
 export type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow };
@@ -124,6 +125,8 @@ export interface DesktopPrefs {
   openTabs: SavedTab[];
   activeTabIndex: number;
   showInternalItems: boolean;
+  /** Opt-in Windows auto-start for the Telegram worker (TG-01). */
+  telegramAutoStart?: boolean;
   /** Last subscription-usage observation the host reported (display cache). */
   lastUsage: unknown | null;
   fontScale: number;
@@ -992,6 +995,15 @@ export interface MuseApi {
     redeploy(deploymentId: string, name: string, teamId?: string): Promise<{ ok: boolean; error?: string }>;
     rollback(projectId: string, deploymentId: string, teamId?: string): Promise<{ ok: boolean; error?: string }>;
     upsertEnvVar(projectId: string, key: string, value: string, target: string[], teamId?: string): Promise<{ ok: boolean; error?: string }>;
+  };
+  telegram: {
+    status(): Promise<TelegramWorkerStatus>;
+    start(): Promise<{ ok: boolean; status: TelegramWorkerStatus; error?: string }>;
+    stop(): Promise<TelegramWorkerStatus>;
+    pause(paused: boolean): Promise<TelegramWorkerStatus>;
+    pair(): Promise<TelegramPairingCode | undefined>;
+    revoke(chatId: string): Promise<TelegramWorkerStatus>;
+    setAutoStart(enabled: boolean): Promise<TelegramWorkerStatus>;
   };
   docker: {
     /** Engine, container and mounts (read-only `docker version` / `docker inspect`). */

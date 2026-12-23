@@ -157,6 +157,15 @@ const api: MuseApi = {
     rollback: (projectId, deploymentId, teamId) => ipcRenderer.invoke('vercel:rollback', projectId, deploymentId, teamId),
     upsertEnvVar: (projectId, key, value, target, teamId) => ipcRenderer.invoke('vercel:upsertEnvVar', projectId, key, value, target, teamId),
   },
+  telegram: {
+    status: () => ipcRenderer.invoke('telegram:status'),
+    start: () => ipcRenderer.invoke('telegram:start'),
+    stop: () => ipcRenderer.invoke('telegram:stop'),
+    pause: (paused) => ipcRenderer.invoke('telegram:pause', paused),
+    pair: () => ipcRenderer.invoke('telegram:pair'),
+    revoke: (chatId) => ipcRenderer.invoke('telegram:revoke', chatId),
+    setAutoStart: (enabled) => ipcRenderer.invoke('telegram:setAutoStart', enabled),
+  },
   voice: {
     transcribe: (wav) => ipcRenderer.invoke('voice:transcribe', wav),
   },

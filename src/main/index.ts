@@ -38,6 +38,7 @@ import { SecretStore, type SecretCipher } from './secret-store';
 import type { SecretSetRequest } from '../shared/secrets';
 import { GitHubService } from './github-service';
 import { VercelService } from './vercel-service';
+import { TelegramManager } from './telegram-manager';
 import { sourceCopyOf } from '../shared/image-edit';
 import type { ImageChain, ImageNode, ImageVersion } from '../shared/ipc';
 import { clipboardImage, clipboardState, clipboardText } from './clipboard';
@@ -102,6 +103,7 @@ const vercelService = new VercelService({
   openExternal: (url) => shell.openExternal(url),
   audit,
 });
+const telegramManager = new TelegramManager(secretStore);
 
 /** One image of a chain: from Desktop's copy when that image was edited (its content then), else the workspace file. */
 function imageNode(sessionId: string, path: string, versions: ImageVersion[]): ImageNode {
@@ -939,6 +941,30 @@ function registerIpc(): void {
       typeof teamId === 'string' ? teamId : undefined,
     ),
   );
+  ipcMain.handle('telegram:status', () => telegramManager.status());
+  ipcMain.handle('telegram:start', async () => {
+    const cli = await cliNow();
+    const res = await telegramManager.start(cli.found ? cli.binaryPath || cli.launcherPath || 'muse' : 'muse');
+    audit({ action: 'telegram: khởi động worker', risk: 'execute', target: 'telegram' }, res.ok, res.error);
+    return res;
+  });
+  ipcMain.handle('telegram:stop', async () => {
+    const st = await telegramManager.stop();
+    audit({ action: 'telegram: dừng worker', risk: 'execute', target: 'telegram' }, true);
+    return st;
+  });
+  ipcMain.handle('telegram:pause', (_e, paused: unknown) => telegramManager.setPaused(!!paused));
+  ipcMain.handle('telegram:pair', () => telegramManager.generatePairingCode());
+  ipcMain.handle('telegram:revoke', (_e, chatId: unknown) => {
+    const st = telegramManager.revokeChat(String(chatId ?? ''));
+    audit({ action: 'telegram: thu hồi chat', risk: 'write', target: String(chatId ?? '') }, true);
+    return st;
+  });
+  ipcMain.handle('telegram:setAutoStart', async (_e, enabled: unknown) => {
+    const st = await telegramManager.setAutoStart(!!enabled);
+    audit({ action: 'telegram: tự khởi động', risk: 'write', target: enabled ? 'on' : 'off' }, true);
+    return st;
+  });
 
   // "Từ máy tính…" of the composer: the picks go into the Library first; the chat references them (LIB-02).
   ipcMain.handle('dialog:pickAttachment', async () => {
