@@ -24,6 +24,7 @@ import type {
 } from './github';
 import type { VercelDeployment, VercelDomain, VercelEnvVar, VercelProject, VercelStatus, VercelTeam } from './vercel';
 import type { TelegramPairingCode, TelegramWorkerStatus } from './telegram';
+import type { RemoteHost, RemotePrefs, RemoteProbeResult } from './remote';
 
 export type { GitChangeEntry, GitChangeGroup, GitChangeItem, GitFileKind, GitGroupKey, GitStatusResult, GitStatusState } from './git';
 export type { DiffBase, DiffHunk, DiffLineItem, DiffLineKind, GitDiffRequest, GitDiffResult, ParsedDiff, SideBySideRow };
@@ -40,7 +41,7 @@ export type { VercelDeployment, VercelDomain, VercelEnvVar, VercelProject, Verce
 export interface CliInfo {
   found: boolean;
   /** Where the CLI was found. `docker`: runs inside `container` through `docker exec`. */
-  source: 'override' | 'path' | 'default' | 'none' | 'docker';
+  source: 'override' | 'path' | 'default' | 'none' | 'docker' | 'remote';
   /** Docker runtime: container name (validated in prefs). */
   container?: string;
   /** `muse.cmd` launcher (official install layout), when present. */
@@ -58,7 +59,7 @@ export interface CliInfo {
 export type LaunchMode = 'launcher' | 'direct';
 
 /** Where `muse serve` and the one-shot commands run. */
-export type Runtime = 'local' | 'docker';
+export type Runtime = 'local' | 'docker' | 'remote';
 
 export interface DockerPrefs {
   /** Container that runs the CLI (`docker exec -i <container> muse serve`). */
@@ -129,6 +130,8 @@ export interface DesktopPrefs {
   telegramAutoStart?: boolean;
   /** Optional Telegram MCP feature toggle (TG-03). */
   telegramMcpEnabled?: boolean;
+  /** Remote hosts for WSS Gateway (REMOTE-01). */
+  remote?: RemotePrefs;
   /** Last subscription-usage observation the host reported (display cache). */
   lastUsage: unknown | null;
   fontScale: number;
@@ -1009,6 +1012,20 @@ export interface MuseApi {
     mcpStatus(): Promise<{ installed: boolean }>;
     mcpInstall(): Promise<OpResult>;
     mcpRemove(): Promise<OpResult>;
+  };
+  remote: {
+    list(): Promise<RemotePrefs>;
+    probe(host: string, port: number): Promise<RemoteProbeResult>;
+    pair(req: { name: string; host: string; port: number; fingerprint256: string; code: string }): Promise<{ ok: boolean; host?: RemoteHost; error?: string }>;
+    select(hostId: string): Promise<{ ok: boolean; error?: string }>;
+    remove(hostId: string): Promise<{ ok: boolean; error?: string }>;
+    fsList(hostId: string, path: string): Promise<any>;
+    gitStatus(hostId: string, path: string): Promise<any>;
+    gitDiff(hostId: string, path: string, file: string, base?: string): Promise<any>;
+    telegramStatus(hostId: string): Promise<any>;
+    telegramPause(hostId: string, paused: boolean): Promise<any>;
+    telegramPair(hostId: string): Promise<any>;
+    telegramRevoke(hostId: string, chatId: string): Promise<any>;
   };
   docker: {
     /** Engine, container and mounts (read-only `docker version` / `docker inspect`). */

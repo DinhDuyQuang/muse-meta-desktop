@@ -7,6 +7,7 @@ import { BLOCKED_METHODS, classify } from '../shared/method-policy';
 import { buildCapabilities, noteMethodNotFound, type CapabilitySnapshot } from '../shared/capabilities';
 import { locateCli, readReleaseInfo } from './cli-locator';
 import { MspClient, RpcError, TransportError, type SpawnSpec } from './msp-client';
+import type { WssTransport } from './msp-transport';
 import {
   HEARTBEAT_IDLE_MS,
   HEARTBEAT_MAX_MISSES,
@@ -104,9 +105,14 @@ export function buildSpawnSpec(info: CliInfo, args: string[], cwd: string, extra
 
 export class HostManager extends EventEmitter {
   private extraEnvFn: () => Record<string, string> = () => ({});
+  private remoteTransportFn: (() => Promise<WssTransport>) | null = null;
 
   setExtraEnv(fn: () => Record<string, string>): void {
     this.extraEnvFn = fn;
+  }
+
+  setRemoteTransport(fn: () => Promise<WssTransport>): void {
+    this.remoteTransportFn = fn;
   }
   private client: MspClient | null = null;
   private state: HostState = { status: 'idle' };
@@ -200,10 +206,14 @@ export class HostManager extends EventEmitter {
       if (st.state !== 'running') return this.publish({ status: 'error', message: redact(st.message), log: [], cli: found });
       this.mounts = st.mounts;
     }
+    if (getPrefs().runtime === 'remote') {
+      found = { found: true, source: 'remote', notes: ['Kết nối qua WSS Gateway (muse-host).'] };
+    }
     if (!found) return this.state;
     let cli: CliInfo = found;
-    const spec = buildSpawnSpec(cli, hostArgs(), homedir(), this.extraEnvFn());
-    if (!spec) return this.publish({ status: 'cli-missing', cli });
+    const isRemote = getPrefs().runtime === 'remote';
+    const spec = isRemote ? null : buildSpawnSpec(cli, hostArgs(), homedir(), this.extraEnvFn());
+    if (!isRemote && !spec) return this.publish({ status: 'cli-missing', cli });
     const client = new MspClient();
     this.client = client;
     client.on('stderr', (line: string) => {
@@ -234,7 +244,13 @@ export class HostManager extends EventEmitter {
     });
 
     try {
-      client.start(spec);
+      if (isRemote) {
+        if (!this.remoteTransportFn) throw new Error('Chưa cấu hình RemoteManager.');
+        const wss = await this.remoteTransportFn();
+        client.startWithTransport(wss);
+      } else {
+        client.start(spec!);
+      }
       // Launcher mode can download an update before serving; allow time.
       const init = await client.request<InitializeResult>(
         'initialize',
@@ -245,7 +261,7 @@ export class HostManager extends EventEmitter {
         10 * 60_000,
       );
       client.notify('initialized');
-      if (cli.source === 'docker') cli = { ...cli, version: init.serverInfo.version };
+      if (cli.source === 'docker' || cli.source === 'remote') cli = { ...cli, version: init.serverInfo.version };
       // Registry first, so a renderer that reads it on `ready` sees this host's.
       this.setCaps(buildCapabilities({ cliVersion: init.serverInfo?.version, granted: init.grantedCapabilities, forceDisabled: testDisabledMethods() }));
       this.startHeartbeat(client);

@@ -39,6 +39,7 @@ import type { SecretSetRequest } from '../shared/secrets';
 import { GitHubService } from './github-service';
 import { VercelService } from './vercel-service';
 import { TelegramManager } from './telegram-manager';
+import { RemoteManager } from './remote-manager';
 import { sourceCopyOf } from '../shared/image-edit';
 import type { ImageChain, ImageNode, ImageVersion } from '../shared/ipc';
 import { clipboardImage, clipboardState, clipboardText } from './clipboard';
@@ -104,6 +105,8 @@ const vercelService = new VercelService({
   audit,
 });
 const telegramManager = new TelegramManager(secretStore);
+const remoteManager = new RemoteManager(secretStore);
+host.setRemoteTransport(() => remoteManager.createWssTransport());
 
 /** One image of a chain: from Desktop's copy when that image was edited (its content then), else the workspace file. */
 function imageNode(sessionId: string, path: string, versions: ImageVersion[]): ImageNode {
@@ -984,6 +987,36 @@ function registerIpc(): void {
   });
   ipcMain.handle('telegram:mcpRemove', async () =>
     journal('telegram: gỡ MCP', 'config-write', { target: 'user:telegram' }, async () => mcpRemove(await cliNow(), 'telegram', 'user')),
+  );
+  ipcMain.handle('remote:list', () => remoteManager.list());
+  ipcMain.handle('remote:probe', (_e, h: unknown, port: unknown) => remoteManager.probe(String(h ?? ''), Number(port ?? 7433)));
+  ipcMain.handle('remote:pair', async (_e, req: any) => {
+    const r = await remoteManager.pair({
+      name: String(req?.name ?? ''),
+      host: String(req?.host ?? ''),
+      port: Number(req?.port ?? 7433),
+      fingerprint256: String(req?.fingerprint256 ?? ''),
+      code: String(req?.code ?? ''),
+    });
+    audit({ action: 'remote: ghép nối máy chủ', risk: 'write', target: `${String(req?.host)}:${String(req?.port)}` }, r.ok, r.error);
+    return r;
+  });
+  ipcMain.handle('remote:select', (_e, hostId: unknown) => remoteManager.select(String(hostId ?? '')));
+  ipcMain.handle('remote:remove', async (_e, hostId: unknown) => {
+    const r = await remoteManager.remove(String(hostId ?? ''));
+    audit({ action: 'remote: thu hồi máy chủ', risk: 'write', target: String(hostId ?? '') }, r.ok, r.error);
+    return r;
+  });
+  ipcMain.handle('remote:fsList', (_e, hostId: unknown, p: unknown) => remoteManager.fsList(String(hostId ?? ''), String(p ?? '')));
+  ipcMain.handle('remote:gitStatus', (_e, hostId: unknown, p: unknown) => remoteManager.gitStatus(String(hostId ?? ''), String(p ?? '')));
+  ipcMain.handle('remote:gitDiff', (_e, hostId: unknown, p: unknown, f: unknown, b: unknown) =>
+    remoteManager.gitDiff(String(hostId ?? ''), String(p ?? ''), String(f ?? ''), typeof b === 'string' ? b : 'working'),
+  );
+  ipcMain.handle('remote:telegramStatus', (_e, hostId: unknown) => remoteManager.telegramStatus(String(hostId ?? '')));
+  ipcMain.handle('remote:telegramPause', (_e, hostId: unknown, paused: unknown) => remoteManager.telegramPause(String(hostId ?? ''), !!paused));
+  ipcMain.handle('remote:telegramPair', (_e, hostId: unknown) => remoteManager.telegramPair(String(hostId ?? '')));
+  ipcMain.handle('remote:telegramRevoke', (_e, hostId: unknown, chatId: unknown) =>
+    remoteManager.telegramRevoke(String(hostId ?? ''), String(chatId ?? '')),
   );
 
   // "Từ máy tính…" of the composer: the picks go into the Library first; the chat references them (LIB-02).

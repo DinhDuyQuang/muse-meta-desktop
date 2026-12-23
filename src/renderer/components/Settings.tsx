@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { ActivityEntry, AppPaths, CliInfo, DesktopPrefs, DockerState, DockerStatus, OpResult, Runtime, SecretKind, SecretMeta, TempSnapshot } from '../../shared/ipc';
 import type { TelegramWorkerStatus } from '../../shared/telegram';
+import type { RemoteHost, RemoteProbeResult } from '../../shared/remote';
 import { isMounted, toContainer } from '../../shared/path-map';
 import type { ReasoningEffort, Session, SessionLimits } from '../../shared/msp/msp';
 import { hostPosture, projectTrust, type SandboxState, type TrustState } from '../../shared/permissions';
@@ -1573,6 +1574,133 @@ function DockerSection() {
   );
 }
 
+function RemoteSection() {
+  const [hosts, setHosts] = useState<RemoteHost[]>([]);
+  const [activeId, setActiveId] = useState('');
+  const [name, setName] = useState('');
+  const [host, setHost] = useState('');
+  const [port, setPort] = useState('7433');
+  const [probe, setProbe] = useState<RemoteProbeResult | null>(null);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    const r = await muse.remote.list();
+    setHosts(r.hosts);
+    setActiveId(r.activeHostId);
+  };
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const check = async () => {
+    setBusy(true);
+    setProbe(null);
+    try {
+      const r = await muse.remote.probe(host.trim(), Number(port) || 7433);
+      setProbe(r);
+      if (!r.ok) toast(r.error || 'Không kiểm tra được máy chủ.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doPair = async () => {
+    if (!probe?.ok || !probe.fingerprint256) return;
+    setBusy(true);
+    try {
+      const r = await muse.remote.pair({
+        name: name.trim() || `${host.trim()}:${port}`,
+        host: host.trim(),
+        port: Number(port) || 7433,
+        fingerprint256: probe.fingerprint256,
+        code: code.trim(),
+      });
+      if (!r.ok) toast(r.error || 'Ghép nối thất bại.', 'error');
+      else {
+        toast('Đã ghép nối máy chủ Remote.', 'ok');
+        setName('');
+        setHost('');
+        setCode('');
+        setProbe(null);
+        await load();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="settings-group">
+      <div className="mem-card">
+        <strong>Thêm máy chủ Remote (muse-host)</strong>
+        <div className="row gap-sm wrap">
+          <input className="input" placeholder="Tên gợi nhớ (vd. Ubuntu Server)" value={name} onChange={(e) => setName(e.target.value)} />
+          <input className="input grow" placeholder="IP hoặc hostname (vd. 192.168.1.50)" value={host} onChange={(e) => { setHost(e.target.value); setProbe(null); }} />
+          <input className="input" style={{ width: 90 }} placeholder="7433" value={port} onChange={(e) => { setPort(e.target.value); setProbe(null); }} />
+          <button type="button" className="btn small" disabled={busy || !host.trim()} onClick={() => void check()}>
+            Kiểm tra
+          </button>
+        </div>
+        {probe?.ok && (
+          <div className="mem-list">
+            <p className="small">
+              Độ trễ: <strong>{probe.latencyMs} ms</strong> · Phiên bản: <code>{probe.version || '0.1.0'}</code>
+            </p>
+            <p className="small">
+              SHA-256 Fingerprint: <code>{probe.fingerprint256}</code>
+            </p>
+            <div className="row gap-sm">
+              <input className="input" placeholder="Mã pairing 6 số" value={code} onChange={(e) => setCode(e.target.value)} />
+              <button type="button" className="btn small primary" disabled={busy || !code.trim()} onClick={() => void doPair()}>
+                Kết nối
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+      {hosts.length > 0 && (
+        <div className="mem-list">
+          {hosts.map((h) => (
+            <div key={h.id} className="mem-card">
+              <div className="row between gap-sm">
+                <div>
+                  <strong>{h.name}</strong> <code className="small">{h.host}:{h.port}</code>
+                  {h.id === activeId && <span className="pill cls-read">Đang chọn</span>}
+                </div>
+                <div className="row gap-sm">
+                  {h.id !== activeId && (
+                    <button type="button" className="btn tiny" onClick={() => void muse.remote.select(h.id).then(() => load())}>
+                      Chọn
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn tiny danger"
+                    onClick={() =>
+                      confirmAction({
+                        title: `Thu hồi máy chủ "${h.name}"`,
+                        body: 'Ngắt kết nối và thu hồi token truy cập máy chủ Remote này?',
+                        confirmLabel: 'Thu hồi',
+                        danger: true,
+                        risk: 'write',
+                        onConfirm: () => void muse.remote.remove(h.id).then(() => load()),
+                      })
+                    }
+                  >
+                    Thu hồi
+                  </button>
+                </div>
+              </div>
+              <div className="small muted">Fingerprint: <code>{h.fingerprint256}</code></div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function RuntimeTab() {
   const prefs = useStore((s) => s.prefs);
   const [path, setPath] = useState(prefs?.cliPathOverride || '');
@@ -1583,12 +1711,19 @@ function RuntimeTab() {
   }, [updated]);
   if (!prefs) return null;
   const docker = prefs.runtime === 'docker';
+  const remote = prefs.runtime === 'remote';
   return (
     <>
       <div className="settings-group">
         <Field
           label="Muse CLI chạy ở đâu"
-          hint={docker ? 'Desktop chạy docker exec -i <container> muse serve; lệnh một lần (skills, MCP, plugins, giọng nói) cũng chạy trong container.' : 'Desktop chạy muse serve của bản cài trên máy này.'}
+          hint={
+            remote
+              ? 'Desktop kết nối qua WSS Gateway tới muse-host trên máy chủ từ xa.'
+              : docker
+                ? 'Desktop chạy docker exec -i <container> muse serve; lệnh một lần (skills, MCP, plugins, giọng nói) cũng chạy trong container.'
+                : 'Desktop chạy muse serve của bản cài trên máy này.'
+          }
         >
           <Segmented
             label="Muse CLI chạy ở đâu"
@@ -1597,10 +1732,17 @@ function RuntimeTab() {
             options={[
               { value: 'local', label: 'CLI trên máy tính' },
               { value: 'docker', label: 'CLI trên Docker' },
+              { value: 'remote', label: 'Remote' },
             ]}
           />
         </Field>
       </div>
+      {remote && (
+        <>
+          <h3 className="settings-sub">Máy chủ Remote (WSS Gateway)</h3>
+          <RemoteSection />
+        </>
+      )}
       {docker && (
         <>
           <h3 className="settings-sub">CLI trên Docker</h3>
